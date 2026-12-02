@@ -7,7 +7,20 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 tools="$sdk/build-tools/35.0.0"
 android="$sdk/platforms/android-35/android.jar"
 key="${FOCUS_GARDEN_KEYSTORE:-$HOME/.local/share/focus-garden-dev/focus-garden-test.jks}"
-out="$project/app/build/outputs/apk/local/focus-garden.apk"
+case "$#:${1:-}" in
+    0:)
+        debug=false
+        out="$project/app/build/outputs/apk/local/focus-garden.apk"
+        ;;
+    1:--debug)
+        debug=true
+        out="$project/app/build/outputs/apk/local/focus-garden-debug.apk"
+        ;;
+    *)
+        printf '%s\n' '用法：sh ./build-local-apk.sh [--debug]' >&2
+        exit 2
+        ;;
+esac
 version_code="$(sed -n 's/^versionCode=//p' version.properties)"
 version_name="$(sed -n 's/^versionName=//p' version.properties)"
 if [ ! -x "$tools/aapt2" ] || [ ! -f "$android" ]; then
@@ -45,6 +58,13 @@ sed 's/<manifest /<manifest package="com.focusgarden.app" /' \
 "$tools/aapt2" link --manifest "$work/AndroidManifest.xml" -I "$android" \
     --java "$work/gen" --min-sdk-version 27 --target-sdk-version 35 \
     --version-code "$version_code" --version-name "$version_name" -o "$work/unsigned.apk" "$work/resources.zip"
+cat > "$work/gen/com/focusgarden/app/BuildConfig.java" <<EOF
+package com.focusgarden.app;
+
+public final class BuildConfig {
+    public static final boolean DEBUG = $debug;
+}
+EOF
 find app/src/main/java "$work/gen" -name '*.java' -print0 |
     xargs -0 javac --release 17 -cp "$android:$zxing" -d "$work/classes"
 jar cf "$work/classes.jar" -C "$work/classes" .

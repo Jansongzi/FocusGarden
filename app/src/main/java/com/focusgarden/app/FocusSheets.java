@@ -3275,10 +3275,12 @@ final class FocusSheets {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onFeedback.run();
                 });
-        installDebugHold(feedback, () -> showDebugPassword(activity, () -> {
-            if (sheetRef[0] != null) sheetRef[0].dismiss();
-            onDebug.run();
-        }));
+        if (BuildConfig.DEBUG) {
+            installDebugHold(feedback, () -> showDebugPassword(activity, () -> {
+                if (sheetRef[0] != null) sheetRef[0].dismiss();
+                onDebug.run();
+            }));
+        }
         body.addView(feedback);
         gap(body, 8);
 

@@ -632,15 +632,15 @@ final class OnboardingUi {
 
     static Dialog showSleepProtectionPrompt(Activity activity, java.util.function.Consumer<Boolean> choice) {
         Dialog dialog = openMascotPrompt(activity, R.drawable.guide_mascot_calm, "该休息啦！", REST_PROMPT,
-                "继续自律（无收益）", "开启早睡模式", () -> choice.accept(false), () -> choice.accept(true));
+                "我知道了", "开启早睡模式", () -> choice.accept(false), () -> choice.accept(true));
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         return dialog;
     }
 
-    static View sleepProtectionPromptView(Context context, Runnable continueAction, Runnable sleepAction) {
+    static View sleepProtectionPromptView(Context context, Runnable acknowledgeAction, Runnable sleepAction) {
         View body = mascotPromptView(context, R.drawable.guide_mascot_calm, "该休息啦！", REST_PROMPT,
-                "继续自律（无收益）", "开启早睡模式", continueAction, sleepAction);
+                "我知道了", "开启早睡模式", acknowledgeAction, sleepAction);
         body.setBackgroundColor(isDark() ? 0xa6000000 : 0x75000000);
         return body;
     }
