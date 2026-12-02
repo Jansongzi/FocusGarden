@@ -77,7 +77,8 @@ final class BackupUi {
         }
         gap(body, 12);
         var folder = primaryButton(activity, directory == null ? "选择目录并开启" : "更换备份目录");
-        var restore = secondaryButton(activity, "选择备份文件恢复");
+        var restore = secondaryButton(activity, store.state.isRuleLockActive(System.currentTimeMillis())
+                ? "锁定期间暂不可恢复" : "选择备份文件恢复");
         body.addView(folder);
         gap(body, 8);
         body.addView(restore);
@@ -106,6 +107,10 @@ final class BackupUi {
 
     private boolean pick(int request) {
         if (picking != 0 || reading) return false;
+        if (request == PICK_FILE && store.state.isRuleLockActive(System.currentTimeMillis())) {
+            RuleLockUi.showBackupLockedNotice(activity, store.state);
+            return false;
+        }
         if (request == PICK_FILE && activity.imageImportInProgress()) {
             toast("图片仍在载入，请稍后恢复备份");
             return false;
@@ -210,9 +215,14 @@ final class BackupUi {
         var previousImages = FocusStore.imageDirectory(activity);
         boolean restored = false;
         try {
+            long now = System.currentTimeMillis();
             restored = store.restoreBackup(backup.state(), backup.capturedAt(), backup.images(),
-                    System.currentTimeMillis(), ZoneId.systemDefault());
-            toast(restored ? "已恢复备份" : "这份备份较旧，会回退本机已有的领取记录或余额。请选择更新的备份。");
+                    now, ZoneId.systemDefault());
+            if (!restored && store.state.isRuleLockActive(now)) {
+                RuleLockUi.showBackupLockedNotice(activity, store.state);
+            } else {
+                toast(restored ? "已恢复备份" : "这份备份较旧，会回退本机已有的领取记录或余额。请选择更新的备份。");
+            }
         } catch (Exception e) {
             Log.w("BackupUi", "Cannot restore backup", e);
             toast("恢复失败，当前数据仍可继续使用");

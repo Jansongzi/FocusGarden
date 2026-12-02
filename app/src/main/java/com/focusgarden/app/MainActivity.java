@@ -105,6 +105,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private float lastPiggyRatio = -1f;
     private FrameLayout homeVaultWrap;
     private LinearLayout homeVaultCard;
+    private LinearLayout homeRuleLockBanner;
+    private TextView homeRuleLockCountdown;
+    private long rulesLockUntil;
     private LinearLayout homeContentRoot;
     private ValueAnimator vaultToggleAnimator;
     private View homeScrim;
@@ -542,6 +545,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
         if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            if (!canChangeKeepAliveWallpaper()) return;
             if (KeepAliveManager.saveWallpaperUri(this, data.getData())) {
                 toast("已载入自选壁纸，请在系统页面设为壁纸");
                 KeepAliveManager.openLiveWallpaperChooser(this);
@@ -689,6 +693,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         homePiggyBank = null;
         homeVaultWrap = null;
         homeVaultCard = null;
+        homeRuleLockBanner = null;
+        homeRuleLockCountdown = null;
         homeContentRoot = null;
         homeVaultBig = null;
         homeCreditBig = null;
@@ -1238,7 +1244,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         });
 
         RedeemUi.Pressable3DButton withdrawBtn = new RedeemUi.Pressable3DButton(this, 38, 13, 13, 8, R.drawable.ic_withdraw);
-        withdrawBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "提取 " + state.vaultStepMinutes + " 分");
+        boolean withdrawLocked = state.isRuleLocked(RuleLock.Item.VAULT_WITHDRAW, now);
+        withdrawBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED,
+                withdrawLocked ? "只存不取" : "提取 " + state.vaultStepMinutes + " 分");
         withdrawBtn.setEnabledColors(ON_ACCENT,
                 switch (colorTheme()) {
                     case FocusState.PALETTE_SAGE -> 0xffc2d6b6;
@@ -1251,7 +1259,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     default -> 0xff9cb9eb;
                 },
                 withdrawInk);
+        if (withdrawLocked) {
+            withdrawBtn.setIcon(R.drawable.ic_lock);
+            withdrawBtn.setEnabledColors(SURFACE_SUBTLE, BORDER, MUTED);
+        }
         withdrawBtn.setActionListener(() -> {
+            if (RuleLockUi.rejectIfLocked(this, state, RuleLock.Item.VAULT_WITHDRAW)) return;
             if (state.isLayFlat()) {
                 haptic(withdrawBtn, state.hapticFeedback, HapticKind.REJECT);
                 toast("躺平模式期间储蓄罐时长保持不变，明日 04:00 后恢复");
@@ -1283,6 +1296,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
         homeVaultWrap.addView(vaultCard, new FrameLayout.LayoutParams(-1, -2));
         homeVaultWrap.setVisibility(state.vaultCardCollapsed ? View.GONE : View.VISIBLE);
         content.addView(homeVaultWrap, new LinearLayout.LayoutParams(-1, -2));
+
+        if (state.isRuleLockActive(now)) {
+            homeRuleLockBanner = ruleLockEntry(true, now, zone);
+            content.addView(homeRuleLockBanner);
+            gap(content, 12);
+        }
 
         // 3. 可用时长 & 限制应用卡 (Becomes countdown to 04:00 reset during 躺平模式)
         LinearLayout budgetCard = surfaceCard();
@@ -2775,6 +2794,20 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void updateHomeLive() {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
+        if (state.evaluateRuleLock(now, zone)) {
+            TimerReceiver.changed(this);
+            redraw();
+            return;
+        }
+        boolean ruleLockActive = state.isRuleLockActive(now);
+        if ((homeRuleLockBanner != null && !ruleLockActive)
+                || (tab == RULES_PAGE && rulesLockUntil != (ruleLockActive ? state.ruleLock.untilMs : 0L))) {
+            redraw();
+            return;
+        }
+        if (homeRuleLockCountdown != null) {
+            setTextIfChanged(homeRuleLockCountdown, "剩 " + RuleLockUi.formatLiveCountdown(state.ruleLock.remainingMs(now)));
+        }
         LocalDate today = FocusState.today();
         boolean activeCountdown = state.active();
         boolean activeStopwatch = state.offlineActive();
@@ -3094,6 +3127,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     // TAB 1: 规则 (Apps & Rules)
     // =========================================================================
     private void rules() {
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        rulesLockUntil = state.isRuleLockActive(now) ? state.ruleLock.untilMs : 0L;
         boolean enabled = lastAccessibilityEnabled;
         LinearLayout head = row(this);
         FrameLayout back = topBarBtn(R.drawable.ic_chevron_right, INK,
@@ -3180,7 +3216,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         });
         pages.addView(addRule, -1, -2);
         gap(pages, 8);
-        TextView allowlist = secondaryButton(this, "全局白名单 · " + state.globalAllowlist.size() + " 个应用");
+        TextView allowlist = secondaryButton(this, "全局白名单 · " + state.globalAllowlist.size() + " 个应用"
+                + (state.canAddToGlobalAllowlist(now) ? "" : " · 禁止新增"));
         allowlist.setOnClickListener(v -> SoberModeUi.showGlobalAllowlist(this, state, this::changed));
         pages.addView(allowlist, -1, -2);
         gap(pages, 22);
@@ -3209,6 +3246,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 return;
             }
             sleepSw.setChecked(true, false);
+            if (RuleLockUi.rejectIfLocked(this, state, RuleLock.Item.EARLY_SLEEP)) return;
             if (state.isLayFlat()) {
                 FocusSheets.confirmSuspendBedtime(this, state, this::changed);
                 return;
@@ -3217,7 +3255,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     state.earlySleepRewardMinutes, false);
             boolean forcePaid = state.isSleepLocked(tNow, tZone);
             FocusSheets.confirmPaidChange(this, state, "sleep_config", "放弃睡眠时段锁定",
-                    "关闭后将解除睡眠时段全应用强制锁定，并判定今日早睡挑战失败", cost, forcePaid, () -> {
+                    "关闭后将解除睡眠时段全应用强制锁定，并判定今日早睡挑战失败", cost, forcePaid,
+                    () -> !RuleLockUi.rejectIfLocked(this, state, RuleLock.Item.EARLY_SLEEP), () -> {
                         state.failEarlySleepByConfigChange(System.currentTimeMillis(),
                                 ZoneId.systemDefault(), "关闭夜间强制锁定", true);
                         changed();
@@ -3255,6 +3294,43 @@ public final class MainActivity extends Activity implements SensorEventListener 
         });
         rates.addView(switchBtn, -1, -2);
         pages.addView(rates);
+        gap(pages, 12);
+        pages.addView(ruleLockEntry(false, now, zone));
+    }
+
+    private LinearLayout ruleLockEntry(boolean home, long now, ZoneId zone) {
+        boolean active = state.isRuleLockActive(now);
+        LinearLayout banner = row(this);
+        banner.setBackground(touchCard(this, active ? AMBER_SOFT : SURFACE_SUBTLE,
+                active ? amberStroke() : BORDER, 16));
+        banner.setPadding(dp(this, 12), dp(this, 10), dp(this, 12), dp(this, 10));
+        banner.addView(iconBadge(this, R.drawable.ic_lock, active ? CARD : BLUE_SOFT, active ? AMBER : BLUE,
+                32, 15, 11));
+        space(banner, 9);
+        LinearLayout copy = column(this);
+        copy.addView(text(this, active ? "锁定模式生效中 · 已锁 " + state.ruleLock.lockedCount(now) + " 项"
+                : "锁定模式", 13, INK, true));
+        gap(copy, 2);
+        copy.addView(text(this, active ? "解锁于 " + RuleLockUi.formatUnlockTime(state.ruleLock.untilMs, zone)
+                : "选择到期前要锁定的规则", 11, MUTED, false));
+        weight(banner, copy);
+        space(banner, 5);
+        if (home) {
+            homeRuleLockCountdown = text(this, "剩 " + RuleLockUi.formatLiveCountdown(state.ruleLock.remainingMs(now)),
+                    10, AMBER, true);
+            homeRuleLockCountdown.setFontFeatureSettings("tnum");
+            homeRuleLockCountdown.setBackground(shape(this, CARD, 8));
+            homeRuleLockCountdown.setPadding(dp(this, 7), dp(this, 4), dp(this, 7), dp(this, 4));
+            banner.addView(homeRuleLockCountdown);
+        } else {
+            banner.addView(iconView(this, R.drawable.ic_chevron_right, 16, MUTED));
+        }
+        banner.setFocusable(true);
+        banner.setOnClickListener(v -> {
+            tapHaptic(v);
+            RuleLockUi.showLockModeSheet(this, state, this::changed, null);
+        });
+        return banner;
     }
 
     private LinearLayout ruleCard(String pkg, FocusState.Rule rule) {
@@ -3840,14 +3916,28 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     void accessibilityNotice() {
+        if (!canOpenAccessibilitySettings()) return;
         confirmDialog(this, R.drawable.ic_shield, BLUE_SOFT, BLUE,
                 "启用前了解用途",
                 getString(R.string.accessibility_description),
                 "取消", "打开系统设置", false,
-                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                () -> {
+                    if (canOpenAccessibilitySettings()) startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                });
+    }
+
+    private boolean canOpenAccessibilitySettings() {
+        return KeepAliveManager.allowGuardSettings(this, RuleLock.Item.ACCESSIBILITY,
+                FocusService.isConnected() && KeepAliveManager.hasAccessibilityPermission(this));
+    }
+
+    private boolean canChangeKeepAliveWallpaper() {
+        return KeepAliveManager.allowGuardSettings(this, RuleLock.Item.KEEP_ALIVE_WALLPAPER,
+                KeepAliveManager.isLiveWallpaperActive(this));
     }
 
     private void launchWallpaperPicker() {
+        if (!canChangeKeepAliveWallpaper()) return;
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
@@ -3868,6 +3958,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         });
         FocusSheets.showSettings(this, state, KeepAliveManager.cachedStatus(this),
                 () -> openRules(true),
+                () -> RuleLockUi.showLockModeSheet(this, state, this::changed, reopenSettings),
                 () -> liveKeepAliveSheet = FocusSheets.showKeepAliveSheet(
                         this, state, this::changed, this::launchWallpaperPicker,
                         this::pinWidget, this::addQuickTile, () -> {

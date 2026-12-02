@@ -753,13 +753,6 @@ final class TimeShopUi {
 
             int faceTop, faceBot, borderColor, rimColor, emblemColor;
             switch (key) {
-                case "streak_protect" -> {
-                    faceTop = 0xffdfeee2;
-                    faceBot = 0xffc0dec8;
-                    borderColor = 0xff7eb38e;
-                    rimColor = 0xfff3fbf5;
-                    emblemColor = 0xff5a966e;
-                }
                 case "vault_expand" -> {
                     faceTop = 0xffe4effc;
                     faceBot = 0xffc8def8;
@@ -815,30 +808,6 @@ final class TimeShopUi {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(emblemColor);
             switch (key) {
-                case "streak_protect" -> {
-                    float sw = cw * 0.34f;
-                    float sh = cw * 0.40f;
-                    path.reset();
-                    path.moveTo(cx, cy - sh);
-                    path.lineTo(cx + sw, cy - sh * 0.65f);
-                    path.lineTo(cx + sw * 0.86f, cy + sh * 0.15f);
-                    path.quadTo(cx + sw * 0.55f, cy + sh * 0.72f, cx, cy + sh * 0.95f);
-                    path.quadTo(cx - sw * 0.55f, cy + sh * 0.72f, cx - sw * 0.86f, cy + sh * 0.15f);
-                    path.lineTo(cx - sw, cy - sh * 0.65f);
-                    path.close();
-                    canvas.drawPath(path, paint);
-
-                    strokePaint.setStyle(Paint.Style.STROKE);
-                    strokePaint.setColor(0xffffffff);
-                    strokePaint.setStrokeWidth(dp(ctx, 2.2f));
-                    strokePaint.setStrokeCap(Paint.Cap.ROUND);
-                    strokePaint.setStrokeJoin(Paint.Join.ROUND);
-                    path2.reset();
-                    path2.moveTo(cx - sw * 0.40f, cy - sh * 0.02f);
-                    path2.lineTo(cx - sw * 0.10f, cy + sh * 0.28f);
-                    path2.lineTo(cx + sw * 0.45f, cy - sh * 0.28f);
-                    canvas.drawPath(path2, strokePaint);
-                }
                 case "vault_expand" -> {
                     float prx = cw * 0.34f;
                     float pry = cw * 0.27f;
@@ -2485,8 +2454,8 @@ final class TimeShopUi {
             if (tab == TAB_RECOMMEND) {
                 // 1. 自律好物
                 addShelfSection(activity, shelfContentWrap, "自律好物",
-                        buildStreakProtectShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        null);
 
                 // 2. 新造型精选
                 addShelfSection(activity, shelfContentWrap, "新造型精选",
@@ -2518,8 +2487,8 @@ final class TimeShopUi {
                 }
             } else if (tab == TAB_PROP) {
                 addShelfSection(activity, shelfContentWrap, "自律好物",
-                        buildStreakProtectShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        null);
 
                 int beforeSpecial = shelfContentWrap.getChildCount();
                 addShelfSection(activity, shelfContentWrap, "特殊卡券",
@@ -2773,11 +2742,6 @@ final class TimeShopUi {
                                                                    Runnable onUpdated) {
         List<ShopCandidate> list = new ArrayList<>();
         if (includeProps) {
-            boolean spFull = state.streakProtectCards >= FocusState.MAX_STREAK_PROTECT_CARDS;
-            list.add(new ShopCandidate(GROUP_PROP, FocusState.STREAK_PROTECT_CARD_COST_MINUTES, false,
-                    spFull, false, !spFull && state.canAffordReward(FocusState.STREAK_PROTECT_CARD_COST_MINUTES * FocusState.MINUTE),
-                    buildStreakProtectShelfItem(activity, state, busy, flyOverlay, bagTarget, onUpdated)));
-
             boolean veFull = !state.canBuyVaultExpandCard();
             list.add(new ShopCandidate(GROUP_PROP, FocusState.VAULT_EXPAND_CARD_COST_MINUTES, false,
                     veFull, false, !veFull && state.canAffordReward(FocusState.VAULT_EXPAND_CARD_COST_MINUTES * FocusState.MINUTE),
@@ -2919,45 +2883,6 @@ final class TimeShopUi {
         col.addView(btn, new LinearLayout.LayoutParams(-1, -2));
         col.setContentDescription(item.name() + "，" + item.subtitle() + "，" + item.btnLabel());
         return col;
-    }
-
-    private static ShelfItem buildStreakProtectShelfItem(MainActivity activity, FocusState state,
-                                                          boolean[] busy, ShopFlyOverlay flyOverlay,
-                                                          View bagTarget, Runnable onUpdated) {
-        ShopIllustrationView art = new ShopIllustrationView(
-                activity, ShopIllustrationView.Kind.CARD, "streak_protect", -4.5f);
-        int cost = FocusState.STREAK_PROTECT_CARD_COST_MINUTES;
-        boolean full = state.streakProtectCards >= FocusState.MAX_STREAK_PROTECT_CARDS;
-        boolean afford = state.canAffordReward(cost * FocusState.MINUTE);
-        RedeemUi.Pressable3DButton.Mode mode = (!full && afford)
-                ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
-        String btnTxt = full ? "库存已满" : cost + " 分钟";
-        String sub = state.streakProtectCards > 0
-                ? "已有 " + state.streakProtectCards + " 张 · 补护连签"
-                : "补护连签一次";
-
-        return new ShelfItem(art, "打卡保护卡", sub, mode, btnTxt, () -> {
-            if (busy[0]) return;
-            tapHaptic(art);
-            showConsumableConfirmDialog(activity, state,
-                    new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "streak_protect", -3f),
-                    "打卡保护卡",
-                    "保护一次连续早睡或自律达标记录；购买后放入「背包 → 道具」，可在需要时手动选择要守护或补签的记录（最多持有 " + FocusState.MAX_STREAK_PROTECT_CARDS + " 张，当前 " + state.streakProtectCards + " 张）。",
-                    cost, full ? "已达持有上限（10 张）" : null,
-                    () -> {
-                        if (!state.buyStreakProtectCard(System.currentTimeMillis(), ZoneId.systemDefault())) return false;
-                        FocusStore.get(activity).save();
-                        busy[0] = true;
-                        flyOverlay.playCollect(art, bagTarget, 0xff5a966e, () -> {
-                            busy[0] = false;
-                            CardCraftUi.bouncePill(bagTarget);
-                            onUpdated.run();
-                            Toast.makeText(activity, "已购买「打卡保护卡」并放入背包", Toast.LENGTH_SHORT).show();
-                        });
-                        return true;
-                    });
-        });
     }
 
     private static ShelfItem buildVaultExpandShelfItem(MainActivity activity, FocusState state,
@@ -3167,7 +3092,11 @@ final class TimeShopUi {
         head.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 6));
         weight(head, titleWithInfo(activity, "自律宝箱与卡牌合成", 12, ShopColors.muted(),
                 "宝箱与卡牌",
-                "正常自律 3 天开箱得放纵卡（1:2，上限 5 张）；2 张放纵卡合成 1 张躺平卡（免限，上限 2 张）。"));
+                "常规模式下，每次获得可用时长时，须开启无障碍服务、使用量统计、防冲动卸载和「自律中防关闭设置」。"
+                        + "系统设置须移出全局白名单。"
+                        + "这些时长在同一个逻辑日内累计满 " + FocusState.INDULGENT_DAILY_GOAL_MS / FocusState.MINUTE
+                        + " 分钟记 1 天，凌晨 04:00 换日。累计达标 3 天可开箱领取 1 张放纵卡。\n\n"
+                        + "2 张放纵卡可合成 1 张躺平卡。"));
         TextView craftStockTv = text(activity, "放纵 " + state.indulgentPasses + "/5 · 躺平 " + state.layFlatCards + "/2",
                 11, ShopColors.warmInk(), true);
         craftStockTv.setSingleLine(true);
@@ -3210,6 +3139,18 @@ final class TimeShopUi {
         CardCraftUi.MilestoneTrackView trackView = new CardCraftUi.MilestoneTrackView(
                 activity, trackDays, state.pendingIndulgentRewards, chestAtMax, openChest);
         parent.addView(trackView, -1, -2);
+        gap(parent, 8);
+
+        FocusState.Day today = state.days.get(FocusState.today().toString());
+        long eligibleMs = today == null ? 0L : today.indulgentEligibleEarnedMs;
+        String dailyStatus = eligibleMs >= FocusState.INDULGENT_DAILY_GOAL_MS ? "今日已达标"
+                : "今日已计入 " + eligibleMs / FocusState.MINUTE + " / "
+                        + FocusState.INDULGENT_DAILY_GOAL_MS / FocusState.MINUTE + " 分钟";
+        parent.addView(text(activity, dailyStatus, 12, ShopColors.muted(), true), -1, -2);
+        if (eligibleMs < FocusState.INDULGENT_DAILY_GOAL_MS && !state.hasIndulgentLockProtection()) {
+            parent.addView(text(activity, "请在「强力守护与系统」开启宝箱所需的锁机保护。", 11,
+                    ShopColors.muted(), false), -1, -2);
+        }
         gap(parent, 8);
 
         if (chestClaimable) {
@@ -4465,18 +4406,6 @@ final class TimeShopUi {
                     listWrap.addView(text(activity, "消耗道具", 12, MUTED, true));
                     gap(listWrap, 6);
                 }
-                // 打卡保护卡
-                listWrap.addView(buildWarehouseRow(activity,
-                        new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "streak_protect", 0f),
-                        "打卡保护卡 × " + state.streakProtectCards,
-                        "补护早睡/自律连签 · 上限 " + FocusState.MAX_STREAK_PROTECT_CARDS + " 张",
-                        state.streakProtectCards > 0 ? "使用" : "暂无",
-                        state.streakProtectCards > 0, BLUE, () -> showStreakProtectPickerDialog(activity, state, () -> {
-                            onUpdated.run();
-                            rebuild[0].run();
-                        })));
-                gap(listWrap, 8);
-
                 // 储蓄扩容卡
                 boolean canUseExpand = state.vaultExpandCards > 0 && state.canExpandVault();
                 listWrap.addView(buildWarehouseRow(activity,
@@ -4519,16 +4448,20 @@ final class TimeShopUi {
                 }
                 boolean indActive = state.rateMode == FocusState.RateMode.INDULGENT;
                 boolean canInd = state.canActivateIndulgent(now, zone);
+                boolean indLocked = !indActive && state.isRuleLocked(RuleLock.Item.SPECIAL_MODES, now);
                 listWrap.addView(buildWarehouseRow(activity,
                         new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "indulgent_card", 0f),
                         "放纵卡 × " + state.indulgentPasses + "/" + FocusState.MAX_INDULGENT_CARDS,
                         indActive ? "生效中（1:2）· 明日04:00恢复"
                                 : "当日 1:2 · 分期 " + state.indulgentPaidMinutes + "/1200分",
-                        indActive ? "生效中" : canInd ? "开启 1:2" : "暂无",
-                        canInd, AMBER, () -> confirmDialog(activity, R.drawable.ic_gift, AMBER_SOFT, AMBER,
+                        indActive ? "生效中" : indLocked ? "已锁定" : canInd ? "开启 1:2" : "暂无",
+                        canInd || indLocked, indLocked ? AMBER : AMBER, () -> {
+                            if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
+                            confirmDialog(activity, R.drawable.ic_gift, AMBER_SOFT, AMBER,
                                 "消耗 1 张放纵卡开启（1:2）？",
                                 "开启后今日所有自律与正向学习按 1:2 双倍兑换，明日 04:00 自动恢复正常模式。",
                                 "取消", "立即开启", false, () -> {
+                                    if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                                     if (state.activateIndulgentMode(System.currentTimeMillis(), ZoneId.systemDefault())) {
                                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                                         suppressClose[0] = true;
@@ -4538,22 +4471,27 @@ final class TimeShopUi {
                                         if (onGoHome != null) onGoHome.run();
                                         else activity.returnToHome();
                                     }
-                                })));
+                                });
+                        }));
                 gap(listWrap, 8);
 
                 boolean layActive = state.rateMode == FocusState.RateMode.LAY_FLAT;
                 boolean canLay = state.canActivateLayFlat(now, zone);
+                boolean layLocked = !layActive && state.isRuleLocked(RuleLock.Item.SPECIAL_MODES, now);
                 listWrap.addView(buildWarehouseRow(activity,
                         new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "lay_flat_card", 0f),
                         "躺平卡 × " + state.layFlatCards + "/" + FocusState.MAX_LAY_FLAT_CARDS,
                         layActive ? "生效中 · 明日04:00恢复"
                                 : "受限额度放开 · 暂停当日兑换",
-                        layActive ? "生效中" : canLay ? "开启免限" : "暂无",
-                        canLay, PURPLE, () -> confirmDialog(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
+                        layActive ? "生效中" : layLocked ? "已锁定" : canLay ? "开启免限" : "暂无",
+                        canLay || layLocked, layLocked ? AMBER : PURPLE, () -> {
+                            if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
+                            confirmDialog(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
                                 "消耗 1 张躺平卡开启躺平？",
                                 "开启后放开受限应用额度，早睡锁机继续生效。时间消费仅从储蓄罐扣除，明日 04:00 恢复正常模式。"
                                         + FocusSheets.layFlatAbstinenceNotice(state),
                                 "取消", "立即躺平", false, () -> {
+                                    if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                                     if (state.activateLayFlatMode(System.currentTimeMillis(), ZoneId.systemDefault())) {
                                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                                         suppressClose[0] = true;
@@ -4563,7 +4501,8 @@ final class TimeShopUi {
                                         if (onGoHome != null) onGoHome.run();
                                         else activity.returnToHome();
                                     }
-                                })));
+                                });
+                        }));
                 gap(listWrap, 12);
                 anyShown = true;
             }
@@ -4728,73 +4667,6 @@ final class TimeShopUi {
         });
         r.addView(btn);
         return r;
-    }
-
-    private static void showStreakProtectPickerDialog(MainActivity activity, FocusState state, Runnable onUsed) {
-        long now = System.currentTimeMillis();
-        ZoneId zone = ZoneId.systemDefault();
-        boolean canSleep = state.canUseStreakProtectForEarlySleep(now, zone);
-        boolean canDisc = state.canUseStreakProtectForDiscipline(now, zone);
-
-        if (!canSleep && !canDisc) {
-            infoDialog(activity, R.drawable.ic_check, GREEN_SOFT, GREEN,
-                    "今日连签记录均已达标",
-                    "今日早睡记录与自律达标记录均处于完整状态，暂无需消耗打卡保护卡。",
-                    "知道了");
-            return;
-        }
-
-        LinearLayout wrap = column(activity);
-        wrap.addView(text(activity, "选择要使用 1 张打卡保护卡保护的记录（剩余 "
-                + state.streakProtectCards + " 张）：", 13, INK_SUB, false));
-        gap(wrap, 10);
-
-        Dialog[] dlgRef = new Dialog[1];
-        if (canSleep) {
-            LinearLayout sleepCard = row(activity);
-            sleepCard.setBackground(touchCard(activity, BLUE_SOFT, blueStroke(), 14));
-            sleepCard.setPadding(dp(activity, 12), dp(activity, 11), dp(activity, 12), dp(activity, 11));
-            LinearLayout cp = column(activity);
-            cp.addView(text(activity, "早睡打卡连续记录", 14, BLUE, true));
-            cp.addView(text(activity, "修复今日早睡失败、补签昨日或守护今日记录", 11, INK_SUB, false));
-            weight(sleepCard, cp);
-            sleepCard.addView(text(activity, "使用", 12, BLUE, true));
-            sleepCard.setOnClickListener(v -> {
-                String msg = state.useStreakProtectForEarlySleep(System.currentTimeMillis(), ZoneId.systemDefault());
-                if (msg != null) {
-                    haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-                    if (dlgRef[0] != null) dlgRef[0].dismiss();
-                    onUsed.run();
-                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
-                }
-            });
-            wrap.addView(sleepCard, -1, -2);
-            gap(wrap, 8);
-        }
-
-        if (canDisc) {
-            LinearLayout discCard = row(activity);
-            discCard.setBackground(touchCard(activity, GREEN_SOFT, greenStroke(), 14));
-            discCard.setPadding(dp(activity, 12), dp(activity, 11), dp(activity, 12), dp(activity, 11));
-            LinearLayout cp = column(activity);
-            cp.addView(text(activity, "自律连续达标记录", 14, GREEN, true));
-            cp.addView(text(activity, "补签昨日或守护今日自律连续天数不断档", 11, INK_SUB, false));
-            weight(discCard, cp);
-            discCard.addView(text(activity, "使用", 12, GREEN, true));
-            discCard.setOnClickListener(v -> {
-                String msg = state.useStreakProtectForDiscipline(System.currentTimeMillis(), ZoneId.systemDefault());
-                if (msg != null) {
-                    haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-                    if (dlgRef[0] != null) dlgRef[0].dismiss();
-                    onUsed.run();
-                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
-                }
-            });
-            wrap.addView(discCard, -1, -2);
-        }
-
-        dlgRef[0] = cardDialog(activity, R.drawable.ic_shield, BLUE_SOFT, BLUE,
-                "使用打卡保护卡", null, wrap, "取消", null, false, true, null);
     }
 
     private static String formatVoucherTime(long ms) {

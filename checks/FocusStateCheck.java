@@ -357,14 +357,55 @@ final class FocusStateCheck {
         equal(0L, sw.creditMs);
         equal(5 * MINUTE, sw.vaultMs);
 
-        // 3 cumulative normal disciplined days unlock INDULGENT chest (claimed manually), 1-day activation & auto-restore at next 04:00 AM
+        // Only new credit earned while lock protections are active counts towards a daily chest milestone.
+        var chest = new FocusState();
+        long chestDay = at("2026-11-10T12:00:00Z");
+        chest.applyFreshInstallDefaults(chestDay, UTC);
+        equal(60 * MINUTE, chest.creditMs);
+        boolean[] systemProtection = {true};
+        chest.indulgentLockPermissions = () -> systemProtection[0];
+        chest.pendingLearningMs = 60 * MINUTE;
+        equal(60 * MINUTE, chest.claimLearning(chestDay, UTC)); // Settings guard off.
+        chest.guardSettingsDuringFocus = true;
+        systemProtection[0] = false;
+        chest.pendingLearningMs = 60 * MINUTE;
+        equal(60 * MINUTE, chest.claimLearning(chestDay + MINUTE, UTC)); // System permission missing.
+        equal(0L, chest.day("2026-11-10").indulgentEligibleEarnedMs);
+        systemProtection[0] = true;
+        chest.globalAllowlist.add("com.android.settings");
+        chest.pendingLearningMs = 60 * MINUTE;
+        equal(60 * MINUTE, chest.claimLearning(chestDay + 90_000L, UTC));
+        equal(0L, chest.day("2026-11-10").indulgentEligibleEarnedMs);
+        chest.globalAllowlist.clear();
+        chest.pendingLearningMs = 49 * MINUTE;
+        equal(49 * MINUTE, chest.claimLearning(chestDay + 2 * MINUTE, UTC));
+        equal(true, chest.signIn(chestDay + 3 * MINUTE, UTC));
+        chest.vaultMs = 15 * MINUTE;
+        equal(15 * MINUTE, chest.withdrawFromVault(15 * MINUTE, chestDay + 4 * MINUTE, UTC));
+        equal(59 * MINUTE, chest.day("2026-11-10").indulgentEligibleEarnedMs);
+        equal(0, chest.disciplinedProgress);
+        chest.pendingLearningMs = MINUTE;
+        equal(MINUTE, chest.claimLearning(at("2026-11-11T03:59:59Z"), UTC));
+        equal(1, chest.disciplinedProgress);
+        chest.pendingLearningMs = MINUTE;
+        equal(MINUTE, chest.claimLearning(at("2026-11-11T04:00:00Z"), UTC));
+        equal(MINUTE, chest.day("2026-11-11").indulgentEligibleEarnedMs);
+        equal(1, chest.disciplinedProgress);
+
+        // 3 cumulative qualifying days unlock a manual chest; ordinary earning can qualify at most once per day.
         var ind = new FocusState();
         ind.rateMode = FocusState.RateMode.SCHOLAR;
         ind.previousMode = FocusState.RateMode.SCHOLAR;
+        ind.guardSettingsDuringFocus = true;
+        ind.indulgentLockPermissions = () -> true;
         for (int d = 0; d < 3; d++) {
-            long t = at("2026-11-10T12:00:00Z") + d * 24L * 60 * MINUTE;
-            ind.start(12, 0, 1, t);
-            equal(FocusState.Transition.FINISHED, ind.advance(t + 12 * MINUTE, UTC));
+            long t = at("2026-11-10T07:00:00Z") + d * 24L * 60 * MINUTE;
+            ind.start(120, 0, 1, t);
+            equal(FocusState.Transition.FINISHED, ind.advance(t + 120 * MINUTE, UTC));
+            equal(d, ind.disciplinedProgress);
+            ind.start(120, 0, 1, t + 120 * MINUTE);
+            equal(FocusState.Transition.FINISHED, ind.advance(t + 240 * MINUTE, UTC));
+            equal(true, ind.signIn(t + 241 * MINUTE, UTC));
             if (d < 2) {
                 equal(d + 1, ind.disciplinedProgress);
                 equal(0, ind.pendingIndulgentRewards);
@@ -389,9 +430,11 @@ final class FocusStateCheck {
         // Double earning under 1:2 while active
         ind.creditMs = 0L;
         ind.vaultMs = 30 * MINUTE;
-        ind.start(10, 0, 1, day5Time);
-        equal(FocusState.Transition.FINISHED, ind.advance(day5Time + 10 * MINUTE, UTC));
-        equal(20 * MINUTE, ind.creditMs);
+        ind.start(31, 0, 1, day5Time);
+        equal(FocusState.Transition.FINISHED, ind.advance(day5Time + 31 * MINUTE, UTC));
+        equal(62 * MINUTE, ind.creditMs);
+        equal(0L, ind.day("2026-11-14").indulgentEligibleEarnedMs);
+        equal(0, ind.disciplinedProgress);
         // Before 04:00 AM next day -> still INDULGENT
         ind.syncResetDay(at("2026-11-15T03:59:59Z"), UTC);
         equal(FocusState.RateMode.INDULGENT, ind.rateMode);
@@ -1245,7 +1288,7 @@ final class FocusStateCheck {
         equal(false, g.canExchangeLayFlatCard());
         equal(false, g.exchangeLayFlatCard(gNow, UTC));
 
-        // 8. Time Shop (时光杂货铺): vault expansion (15m -> 120m), streak protection, 20h installment, cosmetics, wish vouchers
+        // 8. Time Shop (时光杂货铺): vault expansion (15m -> 120m), 20h installment, cosmetics, wish vouchers
         var shop = new FocusState();
         long shopNow = at("2026-11-24T12:00:00Z");
         equal(15, shop.vaultCapacityMinutes());
@@ -1266,28 +1309,6 @@ final class FocusStateCheck {
         equal(120, shop.vaultCapacityMinutes());
         equal(false, shop.canExpandVault());
         equal(false, shop.useVaultExpandCard(shopNow, UTC));
-
-        // Streak protection card (10m, max 10) repairs early sleep / discipline streak without farming disciplinedProgress
-        var protect = new FocusState();
-        protect.creditMs = 200 * MINUTE;
-        for (int k = 0; k < FocusState.MAX_STREAK_PROTECT_CARDS; k++) {
-            equal(true, protect.buyStreakProtectCard(shopNow, UTC));
-        }
-        equal(10, protect.streakProtectCards);
-        equal(false, protect.buyStreakProtectCard(shopNow, UTC));
-        protect.earlySleepFailed.add("2026-11-24");
-        equal(true, protect.canUseStreakProtectForEarlySleep(shopNow, UTC));
-        equal(true, protect.useStreakProtectForEarlySleep(shopNow, UTC) != null);
-        equal(false, protect.earlySleepFailedOn(java.time.LocalDate.of(2026, 11, 24)));
-        equal(true, protect.earlySleepChecked(java.time.LocalDate.of(2026, 11, 24)));
-        equal(9, protect.streakProtectCards);
-        int progBefore = protect.disciplinedProgress;
-        protect.disciplinedDays.add("2026-11-22");
-        equal(true, protect.canUseStreakProtectForDiscipline(shopNow, UTC));
-        equal(true, protect.useStreakProtectForDiscipline(shopNow, UTC) != null);
-        equal(true, protect.disciplinedDays.contains("2026-11-23"));
-        equal(progBefore, protect.disciplinedProgress); // Must not farm free indulgent chest progress
-        equal(8, protect.streakProtectCards);
 
         // Indulgent card 20h (1200m) installment + Lay-Flat vault-only rule
         var inst = new FocusState();
@@ -1411,12 +1432,12 @@ final class FocusStateCheck {
         lfShop.creditMs = 200 * MINUTE;
         long nextDayAfterReset = at("2026-11-25T04:05:00Z");
         // Note: syncResetDay zeroes old creditMs when crossing 04:00; verify syncResetDay restores SCHOLAR and normal spend applies
-        equal(false, lfShop.buyStreakProtectCard(nextDayAfterReset, UTC));
+        equal(false, lfShop.buyVaultExpandCard(nextDayAfterReset, UTC));
         equal(FocusState.RateMode.SCHOLAR, lfShop.rateMode);
-        lfShop.creditMs = 50 * MINUTE;
-        equal(true, lfShop.buyStreakProtectCard(nextDayAfterReset + 1_000, UTC));
-        equal(40 * MINUTE, lfShop.creditMs);
-        equal(1, lfShop.streakProtectCards);
+        lfShop.creditMs = 80 * MINUTE;
+        equal(true, lfShop.buyVaultExpandCard(nextDayAfterReset + 1_000, UTC));
+        equal(20 * MINUTE, lfShop.creditMs);
+        equal(1, lfShop.vaultExpandCards);
 
         // Abstinence anti-inflation rules: daily cap clamp, backdate 24h guard, config cost, stage progression, runs & undo
         var ac = new FocusState();

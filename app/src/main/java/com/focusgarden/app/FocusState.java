@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 final class FocusState {
     static final long MINUTE = 60_000L;
@@ -32,8 +33,6 @@ final class FocusState {
     static final int MAX_VAULT_MINUTES = 120;
     static final long MAX_VAULT_MS = MAX_VAULT_MINUTES * MINUTE;
     static final int MAX_VAULT_EXPANSION_COUNT = (MAX_VAULT_MINUTES - INITIAL_VAULT_MINUTES) / VAULT_EXPANSION_STEP_MINUTES;
-    static final int STREAK_PROTECT_CARD_COST_MINUTES = 10;
-    static final int MAX_STREAK_PROTECT_CARDS = 10;
     static final int VAULT_EXPAND_CARD_COST_MINUTES = 60;
     static final int INDULGENT_INSTALLMENT_TOTAL_MINUTES = 20 * 60;
     static final int SHOP_INSTALLMENT_THRESHOLD_MINUTES = 150;
@@ -51,6 +50,7 @@ final class FocusState {
     static final int MODE_SWITCH_COST_MINUTES = 30;
     static final int DAILY_CAP_CHANGE_COST_MINUTES = 30;
     static final int INDULGENT_UNLOCK_DAYS = 3;
+    static final long INDULGENT_DAILY_GOAL_MS = 60 * MINUTE;
     static final int MAX_INDULGENT_CARDS = 5;
     static final int INDULGENT_CARDS_PER_LAY_FLAT = 2;
     static final int MAX_LAY_FLAT_CARDS = 2;
@@ -88,7 +88,7 @@ final class FocusState {
     enum Restriction { NONE, FOCUS, BEDTIME, BUDGET, SOBER }
     enum Transition { NONE, BREAK, WORK, FINISHED }
     enum CheckInResult { OK, OK_CAPPED, ALREADY_DONE, COOLING_DOWN, NOT_FOUND }
-    enum ModeSwitchCheck { OK, SAME_MODE, INDULGENT_LOCKED, DAILY_LIMIT_REACHED, INSUFFICIENT_TIME }
+    enum ModeSwitchCheck { OK, SAME_MODE, INDULGENT_LOCKED, DAILY_LIMIT_REACHED, INSUFFICIENT_TIME, RULE_LOCKED }
     enum InstallmentResult { PAID, COMPLETED, FULL_INVENTORY, INSUFFICIENT_TIME, INVALID }
 
     enum RateMode {
@@ -96,7 +96,7 @@ final class FocusState {
         EASY("简单模式", "2:1", "每自律 / 学习 2 分钟兑换 1 分钟", 1, 2, 50),
         MODERATE("适中模式", "3:1", "每自律 / 学习 3 分钟兑换 1 分钟", 1, 3, 33),
         SCHOLAR("学霸模式", "4:1", "每自律 / 学习 4 分钟兑换 1 分钟", 1, 4, 25),
-        INDULGENT("放纵模式", "1:2", "每自律 / 学习 1 分钟兑换 2 分钟 · 3 天正常自律获 1 张放纵卡", 2, 1, 200),
+        INDULGENT("放纵模式", "1:2", "每自律 / 学习 1 分钟兑换 2 分钟 · 3 个达标日可领取放纵卡", 2, 1, 200),
         LAY_FLAT("躺平模式", "免限", "受限额度放开 · 次日 04:00 自动恢复", 1, 1, 100);
 
         final String label;
@@ -344,6 +344,7 @@ final class FocusState {
         long focusMs;
         long offlineMs;
         long earnedMs;
+        long indulgentEligibleEarnedMs;
         long spentMs;
         int checkIns;
         long learningEarnedMs;
@@ -399,12 +400,12 @@ final class FocusState {
     int pendingIndulgentRewards;
     int layFlatCards;
     int disciplinedProgress;
+    BooleanSupplier indulgentLockPermissions = () -> false;
     int totalDisciplineSessions;
     final TreeSet<String> disciplinedDays = new TreeSet<>();
     String lastResetDate = "";
 
     int vaultExpansionCount;
-    int streakProtectCards;
     int vaultExpandCards;
     int indulgentPaidMinutes;
     final Set<String> ownedShopItems = new LinkedHashSet<>();
@@ -474,6 +475,7 @@ final class FocusState {
     boolean floatingBall;
     boolean excludeFromRecents;
     boolean guardSettingsDuringFocus;
+    final RuleLock ruleLock = new RuleLock();
     boolean hapticFeedback = true;
     boolean vaultCardCollapsed;
     boolean rewardsSeeded;
@@ -866,7 +868,7 @@ final class FocusState {
         if (stats.signedIn) return false;
         stats.signedIn = true;
         long gain = DAILY_SIGN_IN_MINUTES * MINUTE;
-        grant(stats, gain);
+        grant(stats, gain, date, now);
         logEvent(date, now, "SIGN_IN", "每日签到", "领取 " + DAILY_SIGN_IN_MINUTES + " 分钟可用时长", gain);
         return true;
     }
@@ -945,6 +947,7 @@ final class FocusState {
     }
 
     void changeSleepSchedule(int start, int end, long now, ZoneId zone) {
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return;
         if (bedtime) checkpointDisciplineReward(now, zone);
         sleepStart = start;
         sleepEnd = end;
@@ -1168,10 +1171,151 @@ final class FocusState {
         if (key != null && !key.isEmpty()) freeConfigUsedKeys.add(key);
     }
 
+    boolean isRuleLockActive(long now) {
+        return ruleLock.isActive(now);
+    }
+
+    boolean isRuleLocked(RuleLock.Item item, long now) {
+        return ruleLock.isLocked(item, now);
+    }
+
+    boolean activateRuleLock(Collection<RuleLock.Item> items, int days, long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        ruleLock.expireIfNeeded(now);
+        if (!ruleLock.activate(items, days, now)) return false;
+        applyRuleLockLinks(now, zone);
+        logEvent(date(now, zone), now, "CONFIG", "开启锁定模式",
+                "锁定 " + ruleLock.lockedCount(now) + " 项 · " + days + " 天", 0L);
+        return true;
+    }
+
+    boolean strengthenRuleLock(Collection<RuleLock.Item> addItems, int extraDays, long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        if (evaluateRuleLock(now, zone)) return false;
+        int previousCount = ruleLock.lockedCount(now);
+        if (!ruleLock.strengthen(addItems, extraDays, now)) return false;
+        applyRuleLockLinks(now, zone);
+        logEvent(date(now, zone), now, "CONFIG", "加严锁定模式",
+                "新增 " + (ruleLock.lockedCount(now) - previousCount) + " 项 · 延长 " + extraDays + " 天", 0L);
+        return true;
+    }
+
+    private void applyRuleLockLinks(long now, ZoneId zone) {
+        if (isRuleLocked(RuleLock.Item.SETTINGS_GUARD, now)) guardSettingsDuringFocus = true;
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) {
+            if (!bedtime) enableBedtime(now, zone);
+            bedtimeSuspendedOn = "";
+            sleepLockBypassEndMs = 0L;
+        }
+    }
+
+    boolean evaluateRuleLock(long now, ZoneId zone) {
+        if (!ruleLock.expireIfNeeded(now)) return false;
+        syncResetDay(now, zone);
+        logEvent(date(now, zone), now, "CONFIG", "锁定模式已到期解锁", "", 0L);
+        return true;
+    }
+
+    boolean canRemoveLimitedRule(Rule existing, long now) {
+        return existing == null || existing.category != Category.LIMITED
+                || !isRuleLocked(RuleLock.Item.LIMITED_APPS, now);
+    }
+
+    boolean canConvertLimitedToLearning(Rule existing, boolean newIsLearning, long now) {
+        return !newIsLearning || canRemoveLimitedRule(existing, now);
+    }
+
+    boolean canAddLearningRule(Rule existing, long now) {
+        return existing != null || !isRuleLocked(RuleLock.Item.LEARNING_APPS, now);
+    }
+
+    boolean canAddToGlobalAllowlist(long now) {
+        return !isRuleLocked(RuleLock.Item.GLOBAL_ALLOWLIST, now);
+    }
+
+    boolean setGlobalAllowlist(Collection<String> packages, long now) {
+        if (!canAddToGlobalAllowlist(now) && !globalAllowlist.containsAll(packages)) return false;
+        if (packages == globalAllowlist) return true;
+        globalAllowlist.clear();
+        globalAllowlist.addAll(packages);
+        return true;
+    }
+
+    boolean canChangeDailyCap(int oldCap, int newCap, long now) {
+        return newCap <= oldCap || !isRuleLocked(RuleLock.Item.DAILY_CAPS, now);
+    }
+
+    boolean canChangeStepConfig(int oldSteps, int oldReward, int newSteps, int newReward, long now) {
+        return !isRuleLocked(RuleLock.Item.STEP_CONFIG, now) || (newSteps >= oldSteps && newReward <= oldReward);
+    }
+
+    boolean canModifyAbstinence(Abstinence existing, int newTargetMinutes, int newRewardMinutes,
+                                String newCustomReward, Collection<String> newLinkedPackages, long now) {
+        if (existing == null || !isRuleLocked(RuleLock.Item.ABSTINENCE, now)) return true;
+        String prevGift = existing.customReward == null ? "" : existing.customReward;
+        String nextGift = newCustomReward == null ? "" : newCustomReward.trim();
+        boolean raisesReward = nextGift.isEmpty() && (!prevGift.isEmpty() || newRewardMinutes > existing.rewardMinutes);
+        return newTargetMinutes >= existing.targetMinutes() && !raisesReward
+                && newLinkedPackages != null && newLinkedPackages.containsAll(existing.linkedPackages);
+    }
+
+    boolean canDeleteAbstinence(long now) {
+        return !isRuleLocked(RuleLock.Item.ABSTINENCE, now);
+    }
+
+    boolean canModifyOrDeleteAreaPoint(long now) {
+        return !isRuleLocked(RuleLock.Item.AREA_POINTS, now);
+    }
+
+    boolean canDisableDeviceAdmin(long now) {
+        return !isRuleLocked(RuleLock.Item.DEVICE_ADMIN, now);
+    }
+
+    boolean canOpenGuardSettings(RuleLock.Item item, boolean enabled, long now) {
+        return !enabled || !isRuleLocked(item, now);
+    }
+
+    boolean setFloatingBall(boolean enabled, long now) {
+        if (!enabled && isRuleLocked(RuleLock.Item.KEEP_ALIVE, now)) return false;
+        floatingBall = enabled;
+        return true;
+    }
+
+    boolean setExcludeFromRecents(boolean enabled, long now) {
+        if (!enabled && isRuleLocked(RuleLock.Item.KEEP_ALIVE, now)) return false;
+        excludeFromRecents = enabled;
+        return true;
+    }
+
+    boolean setGuardSettingsDuringFocus(boolean enabled, long now) {
+        if (!enabled && isSettingsBypassBlocked(now)) return false;
+        guardSettingsDuringFocus = enabled;
+        return true;
+    }
+
+    boolean isSettingsBypassBlocked(long now) {
+        return isRuleLocked(RuleLock.Item.SETTINGS_GUARD, now);
+    }
+
+    static int rateStrictness(RateMode mode) {
+        if (mode == null) return -1;
+        return switch (mode) {
+            case RELAXED -> 0;
+            case EASY -> 1;
+            case MODERATE -> 2;
+            case SCHOLAR -> 3;
+            default -> -1;
+        };
+    }
+
     ModeSwitchCheck checkSwitchMode(RateMode target, long now, ZoneId zone) {
         if (target == null || target == rateMode) return ModeSwitchCheck.SAME_MODE;
         if (!target.isNormal()) return ModeSwitchCheck.INDULGENT_LOCKED;
         syncResetDay(now, zone);
+        RateMode base = rateMode.isNormal() ? rateMode : previousMode;
+        if (isRuleLocked(RuleLock.Item.RATE_MODE, now) && rateStrictness(target) < rateStrictness(base)) {
+            return ModeSwitchCheck.RULE_LOCKED;
+        }
         if (hasSwitchedModeToday(now, zone)) return ModeSwitchCheck.DAILY_LIMIT_REACHED;
         if (!isFirstConfigModifyFree("mode_switch") && !canAfford(MODE_SWITCH_COST_MINUTES * MINUTE)) {
             return ModeSwitchCheck.INSUFFICIENT_TIME;
@@ -1199,7 +1343,7 @@ final class FocusState {
         return ModeSwitchCheck.OK;
     }
 
-    boolean isDisciplinedDayQualified(String logicDateStr) {
+    private boolean qualifiesForDisciplineStats(String logicDateStr) {
         if (logicDateStr == null || logicDateStr.isEmpty()) return false;
         LocalDate ld;
         try {
@@ -1233,20 +1377,17 @@ final class FocusState {
         }
     }
 
-    boolean evaluateDisciplinedDay(long now, ZoneId zone) {
+    private void recordDisciplineStatsDay(long now, ZoneId zone) {
         String d = date(now, zone);
-        if (disciplinedDays.contains(d) || !isDisciplinedDayQualified(d)) return false;
-        disciplinedDays.add(d);
-        if (!rateMode.isNormal()) return false;
-        disciplinedProgress++;
-        int beforePending = pendingIndulgentRewards;
-        normalizeIndulgentProgress();
-        boolean unlocked = pendingIndulgentRewards > beforePending;
-        if (unlocked) {
-            logEvent(d, now, "HABIT", "解锁放纵卡宝箱",
-                    "正常模式累计自律满 " + INDULGENT_UNLOCK_DAYS + " 天 · 可开启宝箱领取放纵卡", 0L);
-        }
-        return unlocked;
+        if (!disciplinedDays.contains(d) && qualifiesForDisciplineStats(d)) disciplinedDays.add(d);
+    }
+
+    boolean isFocusSettingsGuardEnabled() {
+        return guardSettingsDuringFocus && !globalAllowlist.contains("com.android.settings");
+    }
+
+    boolean hasIndulgentLockProtection() {
+        return isFocusSettingsGuardEnabled() && indulgentLockPermissions.getAsBoolean();
     }
 
     boolean hasPendingIndulgentReward() {
@@ -1293,7 +1434,8 @@ final class FocusState {
 
     boolean canActivateIndulgent(long now, ZoneId zone) {
         syncResetDay(now, zone);
-        return rateMode != RateMode.INDULGENT && indulgentPasses > 0;
+        return !isRuleLocked(RuleLock.Item.SPECIAL_MODES, now)
+                && rateMode != RateMode.INDULGENT && indulgentPasses > 0;
     }
 
     boolean activateIndulgentMode(long now, ZoneId zone) {
@@ -1331,7 +1473,8 @@ final class FocusState {
 
     boolean canActivateLayFlat(long now, ZoneId zone) {
         syncResetDay(now, zone);
-        return rateMode != RateMode.LAY_FLAT && layFlatCards > 0;
+        return !isRuleLocked(RuleLock.Item.SPECIAL_MODES, now)
+                && rateMode != RateMode.LAY_FLAT && layFlatCards > 0;
     }
 
     boolean activateLayFlatMode(long now, ZoneId zone) {
@@ -1484,84 +1627,6 @@ final class FocusState {
         return count;
     }
 
-    boolean buyStreakProtectCard(long now, ZoneId zone) {
-        if (streakProtectCards >= MAX_STREAK_PROTECT_CARDS) return false;
-        long costMs = STREAK_PROTECT_CARD_COST_MINUTES * MINUTE;
-        if (!spendForShop(costMs, "购买打卡保护卡",
-                "保护一次连续早睡或自律记录（库存 " + (streakProtectCards + 1) + "/" + MAX_STREAK_PROTECT_CARDS + "）",
-                now, zone)) {
-            return false;
-        }
-        streakProtectCards++;
-        return true;
-    }
-
-    boolean canUseStreakProtectForEarlySleep(long now, ZoneId zone) {
-        if (streakProtectCards <= 0) return false;
-        LocalDate today = logicDate(now, zone);
-        LocalDate yesterday = today.minusDays(1);
-        return earlySleepFailedOn(today)
-                || !earlySleepChecked(today)
-                || (!earlySleepChecked(yesterday) && earlySleepChecked(yesterday.minusDays(1)));
-    }
-
-    String useStreakProtectForEarlySleep(long now, ZoneId zone) {
-        if (streakProtectCards <= 0) return null;
-        syncResetDay(now, zone);
-        LocalDate today = logicDate(now, zone);
-        LocalDate yesterday = today.minusDays(1);
-        String todayStr = today.toString();
-        String yesterdayStr = yesterday.toString();
-        String actionDetail;
-        if (earlySleepFailed.remove(todayStr)) {
-            earlySleepDays.add(todayStr);
-            actionDetail = "已修复今日早睡连续记录";
-        } else if (!earlySleepChecked(yesterday) && earlySleepChecked(yesterday.minusDays(1))) {
-            earlySleepFailed.remove(yesterdayStr);
-            earlySleepDays.add(yesterdayStr);
-            actionDetail = "已补签昨日早睡连续记录";
-        } else if (!earlySleepChecked(today)) {
-            earlySleepDays.add(todayStr);
-            actionDetail = "已守护今日早睡打卡记录";
-        } else {
-            return null;
-        }
-        streakProtectCards--;
-        logEvent(date(now, zone), now, "HABIT", "使用打卡保护卡", actionDetail, 0L);
-        return actionDetail;
-    }
-
-    boolean canUseStreakProtectForDiscipline(long now, ZoneId zone) {
-        if (streakProtectCards <= 0) return false;
-        LocalDate today = logicDate(now, zone);
-        LocalDate yesterday = today.minusDays(1);
-        return !disciplinedDays.contains(today.toString())
-                || (!disciplinedDays.contains(yesterday.toString())
-                        && disciplinedDays.contains(yesterday.minusDays(1).toString()));
-    }
-
-    String useStreakProtectForDiscipline(long now, ZoneId zone) {
-        if (streakProtectCards <= 0) return null;
-        syncResetDay(now, zone);
-        LocalDate today = logicDate(now, zone);
-        LocalDate yesterday = today.minusDays(1);
-        String todayStr = today.toString();
-        String yesterdayStr = yesterday.toString();
-        String actionDetail;
-        if (!disciplinedDays.contains(yesterdayStr) && disciplinedDays.contains(yesterday.minusDays(1).toString())) {
-            disciplinedDays.add(yesterdayStr);
-            actionDetail = "已补签昨日连续自律记录";
-        } else if (!disciplinedDays.contains(todayStr)) {
-            disciplinedDays.add(todayStr);
-            actionDetail = "已守护今日连续自律记录";
-        } else {
-            return null;
-        }
-        streakProtectCards--;
-        logEvent(date(now, zone), now, "HABIT", "使用打卡保护卡", actionDetail, 0L);
-        return actionDetail;
-    }
-
     boolean buyVaultExpandCard(long now, ZoneId zone) {
         if (!canBuyVaultExpandCard()) return false;
         long costMs = VAULT_EXPAND_CARD_COST_MINUTES * MINUTE;
@@ -1682,8 +1747,7 @@ final class FocusState {
     }
 
     int warehouseBadgeCount() {
-        return Math.max(0, streakProtectCards)
-                + Math.max(0, vaultExpandCards)
+        return Math.max(0, vaultExpandCards)
                 + Math.max(0, indulgentPasses)
                 + Math.max(0, layFlatCards)
                 + Math.max(0, pendingIndulgentRewards)
@@ -1697,9 +1761,21 @@ final class FocusState {
     }
 
     void putRule(String pkg, Rule rule) {
-        if (pkg == null || rule == null) return;
+        putRule(pkg, rule, System.currentTimeMillis());
+    }
+
+    boolean putRule(String pkg, Rule rule, long now) {
+        if (pkg == null || rule == null) return false;
+        Rule existing = rules.get(pkg);
+        if (rule.category == Category.LEARNING
+                && (!canConvertLimitedToLearning(existing, true, now) || !canAddLearningRule(existing, now))) return false;
         rules.put(pkg, rule);
         if (rule.category == Category.LEARNING) freeLearningSlotUsed = true;
+        return true;
+    }
+
+    boolean removeRule(String pkg, long now) {
+        return canRemoveLimitedRule(rules.get(pkg), now) && rules.remove(pkg) != null;
     }
 
     int batchRuleChangeCostMinutes(Collection<String> pkgs, boolean targetLearning) {
@@ -1829,7 +1905,7 @@ final class FocusState {
             totalDisciplineSessions++;
             logEvent(d, now, "OFFLINE", "完成自律正计时", "累计自律 " + (elapsed / MINUTE) + " 分钟", 0L);
         }
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return elapsed;
     }
 
@@ -1880,10 +1956,10 @@ final class FocusState {
         offlineUnredeemedMs = Math.max(0L, offlineUnredeemedMs - consumed);
         Day stats = day(d);
         stats.offlineEarnedMs += granted;
-        grant(stats, granted);
+        grant(stats, granted, d, now);
         logEvent(d, now, "OFFLINE", "兑换自律模式奖励",
                 "结算 " + (consumed / MINUTE) + " 分钟自律", granted);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return granted;
     }
 
@@ -1952,7 +2028,7 @@ final class FocusState {
                 if (isSoberAllowed(pkg)) duration -= Math.min(duration, purposeMs);
                 stats.learningMs += duration;
                 pendingLearningMs += rewardByMode(duration);
-                if (stats.learningMs >= 10 * MINUTE) evaluateDisciplinedDay(sliceEnd - 1, zone);
+                if (stats.learningMs >= 10 * MINUTE) recordDisciplineStatsDay(sliceEnd - 1, zone);
             } else {
                 long purposeCharge = isSoberAllowed(pkg) ? Math.min(duration, purposeMs) : 0L;
                 long charge = globalAllowlist.contains(pkg) || isLayFlat() ? 0L : duration - purposeCharge;
@@ -1990,14 +2066,27 @@ final class FocusState {
         String date = date(now, zone);
         Day stats = day(date);
         stats.learningEarnedMs += granted;
-        grant(stats, granted);
+        grant(stats, granted, date, now);
         logEvent(date, now, "LEARNING", "兑换正向学习时长", "", granted);
         return granted;
     }
 
-    private void grant(Day day, long value) {
+    private void grant(Day day, long value, String date, long now) {
         creditMs += value;
         day.earnedMs += value;
+        if (value <= 0L || day.indulgentEligibleEarnedMs >= INDULGENT_DAILY_GOAL_MS
+                || !rateMode.isNormal() || !hasIndulgentLockProtection()) return;
+
+        day.indulgentEligibleEarnedMs += Math.min(value, INDULGENT_DAILY_GOAL_MS - day.indulgentEligibleEarnedMs);
+        if (day.indulgentEligibleEarnedMs == INDULGENT_DAILY_GOAL_MS) {
+            disciplinedProgress++;
+            int beforePending = pendingIndulgentRewards;
+            normalizeIndulgentProgress();
+            if (pendingIndulgentRewards > beforePending) {
+                logEvent(date, now, "HABIT", "解锁放纵卡宝箱",
+                        "累计达标 " + INDULGENT_UNLOCK_DAYS + " 天 · 可开启宝箱领取放纵卡", 0L);
+            }
+        }
     }
 
     long vaultRemainingCapacityMs() {
@@ -2024,6 +2113,7 @@ final class FocusState {
     long withdrawFromVault(long requestedMs, long now, ZoneId zone) {
         syncResetDay(now, zone);
         if (rateMode == RateMode.LAY_FLAT) return 0L;
+        if (isRuleLocked(RuleLock.Item.VAULT_WITHDRAW, now)) return 0L;
         long moved = Math.max(0L, Math.min(requestedMs, vaultMs));
         if (moved <= 0L) return 0L;
         vaultMs -= moved;
@@ -2062,10 +2152,10 @@ final class FocusState {
         long raw = Math.max(0, habit.rewardMinutes) * MINUTE;
         long reward = rateMode == RateMode.LAY_FLAT ? 0L : Math.min(raw, capLeft);
         day.habitEarnedMs += reward;
-        if (reward > 0L) grant(day, reward);
+        if (reward > 0L) grant(day, reward, date, now);
         String detail = "连续 " + habit.streak(today) + " 天" + (reward < raw ? " · 今日习惯已达上限" : "");
         logEvent(date, now, "HABIT", "习惯打卡 · " + habit.name, detail, reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward < raw ? CheckInResult.OK_CAPPED : CheckInResult.OK;
     }
 
@@ -2159,10 +2249,10 @@ final class FocusState {
         if (earlySleepFailed.contains(date) || !earlySleepDays.add(date)) return false;
         long reward = Math.max(0, earlySleepRewardMinutes) * MINUTE;
         Day day = day(date);
-        grant(day, reward);
+        grant(day, reward, date, now);
         String target = String.format(Locale.ROOT, "%02d:%02d", sleepStart / 60, sleepStart % 60);
         logEvent(date, now, "SLEEP", "早睡挑战打卡", "目标入睡 " + target, reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return true;
     }
 
@@ -2255,9 +2345,9 @@ final class FocusState {
         earlySleepDays.add(d);
         long reward = Math.max(0, earlySleepRewardMinutes) * MINUTE;
         Day day = day(d);
-        if (reward > 0L) grant(day, reward);
+        if (reward > 0L) grant(day, reward, d, now);
         logEvent(d, now, "SLEEP", "领取早睡挑战奖励", "完成夜间锁机后主动领取", reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward;
     }
 
@@ -2266,6 +2356,7 @@ final class FocusState {
     }
 
     boolean suspendBedtimeForToday(long now, ZoneId zone) {
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
         syncResetDay(now, zone);
         if (!bedtime || !isLayFlat()) return false;
         failEarlySleepByConfigChange(now, zone, "躺平模式 · 暂停睡眠锁定", false);
@@ -2274,6 +2365,7 @@ final class FocusState {
     }
 
     boolean exitActiveSleepLock(long now, ZoneId zone) {
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
         if (!isSleepLocked(now, zone)) return false;
         long winEnd = currentSleepWindowEndMs(now, zone);
         if (isLayFlat()) return suspendBedtimeForToday(now, zone);
@@ -2296,6 +2388,7 @@ final class FocusState {
     }
 
     boolean delayActiveSleepLock(int newSleepStart, int newSleepEnd, long now, ZoneId zone) {
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
         if (!isValidSleepSchedule(newSleepStart, newSleepEnd)) return false;
         long prevWinEnd = currentSleepWindowEndMs(now, zone);
         long prevTarget = sleepTargetEndMs;
@@ -2318,6 +2411,7 @@ final class FocusState {
     }
 
     boolean failEarlySleepByConfigChange(long now, ZoneId zone, String reason, boolean disableBedtime) {
+        if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
         String date = date(now, zone);
         long prevTarget = sleepTargetEndMs;
         long activeWinEnd = currentSleepWindowEndMs(now, zone);
@@ -2458,6 +2552,9 @@ final class FocusState {
         String trimmed = name.trim();
         if (trimmed.isEmpty()) return;
         int clampedTarget = Math.max(60, Math.min(8760 * 60, targetMinutes));
+        int clampedReward = Math.max(5, Math.min(480, rewardMinutes));
+        if (!canModifyAbstinence(a, clampedTarget, clampedReward, customReward,
+                linkedPackages == null ? a.linkedPackages : linkedPackages, now)) return;
         boolean backdatedOrShortened = protectBackdate
                 && (startedMs < a.startedMs - ABSTINENCE_BACKDATE_GRACE_MS || clampedTarget < a.targetMinutes());
         a.name = trimmed;
@@ -2469,7 +2566,7 @@ final class FocusState {
         a.startedMs = startedMs;
         a.setTargetMinutes(clampedTarget);
         a.customReward = customReward;
-        a.rewardMinutes = Math.max(5, Math.min(480, rewardMinutes));
+        a.rewardMinutes = clampedReward;
         a.reason = reason == null ? "" : reason.trim();
         a.dailySavingYuan = (Double.isFinite(dailySavingYuan) && dailySavingYuan > 0.0)
                 ? Math.min(100_000.0, dailySavingYuan) : 0.0;
@@ -2489,8 +2586,8 @@ final class FocusState {
         }
     }
 
-    void removeAbstinence(String id) {
-        abstinences.remove(id);
+    boolean removeAbstinence(String id, long now) {
+        return canDeleteAbstinence(now) && abstinences.remove(id) != null;
     }
 
     long pendingAbstinenceRewardMs(long now) {
@@ -2548,10 +2645,20 @@ final class FocusState {
         String creditDay = date(now, zone);
         Day stats = day(creditDay);
         stats.wakeEarnedMs += reward;
-        grant(stats, reward);
+        grant(stats, reward, creditDay, now);
         logEvent(creditDay, now, "WAKE", "领取早起挑战奖励", plan.task.label, reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward;
+    }
+
+    AreaCheckIn.Point saveAreaPoint(AreaCheckIn.Point point, String name, int radiusMeters, AreaCheckIn.Fix center,
+                                  long nowElapsed, long now) {
+        if (point != null && !canModifyOrDeleteAreaPoint(now)) return null;
+        return areaCheckIn.savePoint(point, name, radiusMeters, center, nowElapsed);
+    }
+
+    boolean removeAreaPoint(AreaCheckIn.Point point, long now) {
+        return canModifyOrDeleteAreaPoint(now) && areaCheckIn.removePoint(point);
     }
 
     AreaCheckIn.Result checkInArea(AreaCheckIn.Point point, AreaCheckIn.Fix fix, long elapsed, long now, ZoneId zone) {
@@ -2574,9 +2681,9 @@ final class FocusState {
         String date = date(now, zone);
         Day stats = day(date);
         stats.areaEarnedMs += reward;
-        grant(stats, reward);
+        grant(stats, reward, date, now);
         logEvent(date, now, "AREA", "领取区域打卡奖励", "", reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward;
     }
 
@@ -2687,11 +2794,11 @@ final class FocusState {
         Day day = day(d);
         day.checkIns++;
         day.habitEarnedMs += reward;
-        grant(day, reward);
+        grant(day, reward, d, now);
         String capNote = reward < raw ? "（受每日戒断 " + habitDailyCapMinutes + "m 上限约束）" : "";
         logEvent(d, now, "HABIT", "达成戒断目标 · " + a.name,
                 "已坚持 " + a.targetMinutes() + " 分钟（第 " + a.completedCount + " 次达成）" + capNote, reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward;
     }
 
@@ -3085,9 +3192,9 @@ final class FocusState {
         String d = today.toString();
         Day day = day(d);
         day.todoEarnedMs += total;
-        grant(day, total);
+        grant(day, total, d, now);
         logEvent(d, now, "TODO", "领取待办奖励", "完成 " + count + " 项待办", total);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return total;
     }
 
@@ -3141,9 +3248,9 @@ final class FocusState {
         if (reward <= 0L) return 0L;
         day.stepsClaimed += consumed;
         day.stepsEarnedMs += reward;
-        grant(day, reward);
+        grant(day, reward, today.toString(), now);
         logEvent(today.toString(), now, "STEPS", "兑换步数奖励", "兑换 " + consumed + " 步", reward);
-        evaluateDisciplinedDay(now, zone);
+        recordDisciplineStatsDay(now, zone);
         return reward;
     }
 
@@ -3246,11 +3353,11 @@ final class FocusState {
                 totalDisciplineSessions++;
                 checkpointCountdown(completedAt, zone);
                 long earned = rewardByMode(phaseEligibleMs);
-                grant(stats, earned);
+                grant(stats, earned, d, completedAt);
                 stats.focusEarnedMs += earned;
                 logEvent(d, completedAt, "FOCUS", "完成自律倒计时",
                         (phaseDuration / MINUTE) + " 分钟倒计时 · 有效收益时长 " + (phaseEligibleMs / MINUTE) + " 分钟", earned);
-                evaluateDisciplinedDay(completedAt, zone);
+                recordDisciplineStatsDay(completedAt, zone);
                 if (--roundsLeft == 0) {
                     cancel();
                     return Transition.FINISHED;
@@ -3293,7 +3400,8 @@ final class FocusState {
         sleepTargetEndMs = 0L;
         sleepLockBypassEndMs = 0L;
         stopSober(now, zone);
-        logEvent(date(now, zone), now, "DEBUG", "调试一键解锁", "已解除全部自律、睡眠与目的模式锁定", 0L);
+        ruleLock.clearForDebug();
+        logEvent(date(now, zone), now, "DEBUG", "调试一键解锁", "已解除自律、睡眠、目的模式与规则锁定", 0L);
     }
 
     void debugSeedRedeemables(long now, ZoneId zone) {

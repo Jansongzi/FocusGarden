@@ -40,7 +40,8 @@ import java.util.function.Consumer;
 
 final class KeepAliveManager {
     record StatusSnapshot(boolean usageOk, boolean overlayOk, boolean notifOk, boolean accOk,
-                          boolean batteryOk, boolean wallpaperOk, boolean adminOk, int readyCount) {}
+                          boolean batteryOk, boolean wallpaperOk, boolean adminOk,
+                          boolean accessibilityConnected, int readyCount) {}
 
     private static final ExecutorService STATUS_IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -70,6 +71,7 @@ final class KeepAliveManager {
     }
 
     static void openUsageStatsSettings(Activity activity) {
+        if (!allowGuardSettings(activity, RuleLock.Item.USAGE_ACCESS, hasUsageStatsPermission(activity))) return;
         openPackageSetting(activity, Settings.ACTION_USAGE_ACCESS_SETTINGS);
     }
 
@@ -78,6 +80,7 @@ final class KeepAliveManager {
     }
 
     static void openOverlaySettings(Activity activity) {
+        if (!allowGuardSettings(activity, RuleLock.Item.OVERLAY_PERMISSION, hasOverlayPermission(activity))) return;
         openPackageSetting(activity, Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
     }
 
@@ -92,6 +95,7 @@ final class KeepAliveManager {
     }
 
     static void openNotificationSettings(Activity activity) {
+        if (!allowGuardSettings(activity, RuleLock.Item.NOTIFICATION_PERMISSION, hasNotificationPermission(activity))) return;
         if (Build.VERSION.SDK_INT >= 33
                 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 12);
@@ -119,12 +123,20 @@ final class KeepAliveManager {
         return false;
     }
 
+    static boolean hasIndulgentLockPermissions(Context context) {
+        return FocusService.isConnected()
+                && hasAccessibilityPermission(context)
+                && hasUsageStatsPermission(context)
+                && isDeviceAdminActive(context);
+    }
+
     static boolean isIgnoringBatteryOptimizations(Context context) {
         PowerManager pm = context.getSystemService(PowerManager.class);
         return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
     }
 
     static void requestIgnoreBatteryOptimizations(Activity activity) {
+        if (!allowGuardSettings(activity, RuleLock.Item.BATTERY_EXEMPTION, isIgnoringBatteryOptimizations(activity))) return;
         try {
             activity.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:" + activity.getPackageName())));
@@ -147,6 +159,12 @@ final class KeepAliveManager {
         return info != null
                 && context.getPackageName().equals(info.getPackageName())
                 && KeepAliveWallpaperService.class.getName().equals(info.getServiceName());
+    }
+
+    static boolean allowGuardSettings(Activity activity, RuleLock.Item item, boolean enabled) {
+        FocusState state = FocusStore.get(activity).state;
+        return RuleLockUi.allowChange(activity, state, item,
+                state.canOpenGuardSettings(item, enabled, System.currentTimeMillis()));
     }
 
     static boolean saveWallpaperUri(Context context, Uri uri) {
@@ -224,6 +242,7 @@ final class KeepAliveManager {
     }
 
     static void removeDeviceAdmin(Context context) {
+        if (!FocusStore.get(context).state.canDisableDeviceAdmin(System.currentTimeMillis())) return;
         DevicePolicyManager dpm = context.getSystemService(DevicePolicyManager.class);
         if (dpm != null && isDeviceAdminActive(context)) {
             dpm.removeActiveAdmin(new ComponentName(context, FocusDeviceAdmin.class));
@@ -375,7 +394,7 @@ final class KeepAliveManager {
         if (batteryOk) count++;
         if (wallpaperOk) count++;
         StatusSnapshot snap = new StatusSnapshot(usageOk, overlayOk, notifOk, accOk,
-                batteryOk, wallpaperOk, adminOk, count);
+                batteryOk, wallpaperOk, adminOk, FocusService.isConnected(), count);
         cached = snap;
         return snap;
     }
@@ -384,7 +403,7 @@ final class KeepAliveManager {
         StatusSnapshot snap = cached;
         if (snap != null) return snap;
         refreshStatusAsync(context, null);
-        return new StatusSnapshot(false, false, false, false, false, false, false, 0);
+        return new StatusSnapshot(false, false, false, false, false, false, false, false, 0);
     }
 
     static void refreshStatusAsync(Context context, Consumer<StatusSnapshot> onReady) {

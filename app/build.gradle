@@ -15,6 +15,7 @@ android {
         targetSdk 35
         versionCode releaseVersion.getProperty('versionCode').toInteger()
         versionName releaseVersion.getProperty('versionName')
+        buildConfigField 'boolean', 'LOCAL_EMULATOR_DEBUG', 'false'
     }
 
     buildFeatures {

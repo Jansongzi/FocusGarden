@@ -1404,7 +1404,7 @@ final class GardenUi {
                 title, null, extra, null, null, false, false, null);
     }
 
-    private static final class MaxHeightScrollView extends ScrollView {
+    static final class MaxHeightScrollView extends ScrollView {
         private final int maxHeightPx;
 
         MaxHeightScrollView(Context context, int maxHeightPx) {

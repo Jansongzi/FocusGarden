@@ -14,7 +14,6 @@ final class ShopCatalog {
     enum Category { PROP, APPEARANCE }
 
     enum ItemType {
-        STREAK_PROTECT,
         VAULT_EXPAND,
         INDULGENT_INSTALLMENT,
         LAY_FLAT_CRAFT,

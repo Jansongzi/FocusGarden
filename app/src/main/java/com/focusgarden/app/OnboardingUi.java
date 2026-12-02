@@ -578,7 +578,11 @@ final class OnboardingUi {
                 KeepAliveManager.openOverlaySettings(activity);
                 return;
             }
-            state.floatingBall = on;
+            if (!state.setFloatingBall(on, System.currentTimeMillis())) {
+                sw.setChecked(state.floatingBall, false);
+                RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.KEEP_ALIVE);
+                return;
+            }
             FocusStore.get(activity).save();
             KeepAliveManager.syncServiceState(activity);
             if (onChanged != null) onChanged.run();

@@ -62,6 +62,7 @@ public final class FocusService extends AccessibilityService {
     private long lastHeartbeatSaved;
     private long lastUsageSync;
     private long settingsBypassUntil;
+    private long settingsGuardOverlayUnlockAt;
     private final Set<String> coreExemptPackages = new HashSet<>();
     private final Set<String> launcherPackages = new HashSet<>();
     private final Set<String> imePackages = new HashSet<>();
@@ -463,10 +464,11 @@ public final class FocusService extends AccessibilityService {
         }
 
         boolean layFlatNow = store.state.rateMode == FocusState.RateMode.LAY_FLAT;
+        boolean bypassBlocked = store.state.isSettingsBypassBlocked(now);
+        if (bypassBlocked) settingsBypassUntil = 0L;
         boolean focusGuardActive = !layFlatNow && !sleepLock
-                && store.state.guardSettingsDuringFocus
+                && (bypassBlocked || store.state.isFocusSettingsGuardEnabled())
                 && store.state.isDisciplineLocked(now)
-                && !store.state.globalAllowlist.contains(foreground)
                 && "com.android.settings".equals(foreground)
                 && now > settingsBypassUntil;
 
@@ -474,7 +476,8 @@ public final class FocusService extends AccessibilityService {
             hideRestPrompt();
             hideAwarenessBar();
             hideSoberPill();
-            if (!showingGuard || overlay == null) {
+            long unlockAt = bypassBlocked ? store.state.ruleLock.untilMs : 0L;
+            if (!showingGuard || overlay == null || settingsGuardOverlayUnlockAt != unlockAt) {
                 flushUsage();
                 showSettingsGuardOverlay();
             }
@@ -946,12 +949,29 @@ public final class FocusService extends AccessibilityService {
         card.addView(backHome, -1, -2);
         GardenUi.gap(card, 8);
 
-        TextView bypass = GardenUi.secondaryButton(this, "临时放行 30 秒");
-        bypass.setOnClickListener(v -> {
-            settingsBypassUntil = System.currentTimeMillis() + 30_000L;
-            hideOverlay();
-        });
-        card.addView(bypass, -1, -2);
+        settingsGuardOverlayUnlockAt = store.state.isSettingsBypassBlocked(System.currentTimeMillis())
+                ? store.state.ruleLock.untilMs : 0L;
+        if (settingsGuardOverlayUnlockAt != 0L) {
+            String unlock = RuleLockUi.formatUnlockTime(settingsGuardOverlayUnlockAt, ZoneId.systemDefault());
+            TextView notice = GardenUi.text(this, "锁定模式生效中 · 暂不可临时放行\n" + unlock + " 解锁",
+                    12, GardenUi.AMBER, true);
+            notice.setGravity(Gravity.CENTER);
+            notice.setPadding(inset / 2, inset / 2, inset / 2, inset / 2);
+            notice.setBackground(GardenUi.cardBg(this, GardenUi.AMBER_SOFT, GardenUi.amberStroke(), 14));
+            card.addView(notice, -1, -2);
+        } else {
+            TextView bypass = GardenUi.secondaryButton(this, "临时放行 30 秒");
+            bypass.setOnClickListener(v -> {
+                long now = System.currentTimeMillis();
+                if (store.state.isSettingsBypassBlocked(now)) {
+                    requestWindowRefresh();
+                    return;
+                }
+                settingsBypassUntil = now + 30_000L;
+                hideOverlay();
+            });
+            card.addView(bypass, -1, -2);
+        }
 
         background.addView(card, -1, -2);
         attachOverlay(background);

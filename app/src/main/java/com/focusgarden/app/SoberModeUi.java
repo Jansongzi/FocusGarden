@@ -27,7 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static com.focusgarden.app.GardenUi.*;
 
@@ -79,6 +79,7 @@ final class SoberModeUi {
                 chosen.clear();
                 chosen.putAll(picked);
                 refreshChosenUi.run();
+                return true;
             });
         });
         body.addView(chosenPreview);
@@ -214,15 +215,18 @@ final class SoberModeUi {
         Map<String, String> existing = new LinkedHashMap<>();
         for (String pkg : state.globalAllowlist) existing.put(pkg, pkg);
         pickApps(activity, "全局白名单", true, existing, picked -> {
-            state.globalAllowlist.clear();
-            state.globalAllowlist.addAll(picked.keySet());
+            if (!state.setGlobalAllowlist(picked.keySet(), System.currentTimeMillis())) {
+                RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.GLOBAL_ALLOWLIST);
+                return false;
+            }
             onChanged.run();
+            return true;
         });
     }
 
     private static void pickApps(MainActivity activity, String title, boolean allowEmpty,
                                  Map<String, String> initialSelected,
-                                 Consumer<Map<String, String>> onPicked) {
+                                 Predicate<Map<String, String>> onPicked) {
         List<AppCatalog.Entry> apps = AppCatalog.launchable(activity);
         if (apps.isEmpty()) {
             message(activity, "未找到可用应用");
@@ -324,8 +328,7 @@ final class SoberModeUi {
                 return;
             }
             tapHaptic(v);
-            onPicked.accept(new LinkedHashMap<>(selected));
-            picker.dismiss();
+            if (onPicked.test(new LinkedHashMap<>(selected))) picker.dismiss();
         });
     }
 

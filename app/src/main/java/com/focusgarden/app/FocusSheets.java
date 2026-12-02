@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 import static com.focusgarden.app.GardenUi.*;
@@ -439,10 +440,12 @@ final class FocusSheets {
 
         Dialog[] sheetRef = new Dialog[1];
         KeepAliveManager.StatusSnapshot[] lastRendered = {null};
+        boolean[] lastRenderedLockActive = {false};
 
         Consumer<KeepAliveManager.StatusSnapshot> renderSnap = snap -> {
             lastRendered[0] = snap;
             long now = System.currentTimeMillis();
+            lastRenderedLockActive[0] = state.isRuleLockActive(now);
 
             boolean usageOk = snap.usageOk();
             boolean overlayOk = snap.overlayOk();
@@ -455,12 +458,13 @@ final class FocusSheets {
             topPerms.removeAllViews();
             topPerms.addView(permCheckRow(activity, "使用量统计权限",
                     "使用量统计", "校准学习与受限应用前台时长，防止漏记。", usageOk,
+                    state.isRuleLocked(RuleLock.Item.USAGE_ACCESS, now),
                     () -> KeepAliveManager.openUsageStatsSettings(activity)));
             View sep0 = new View(activity);
             sep0.setBackgroundColor(LINE);
             topPerms.addView(sep0, -1, dp(activity, 1));
             topPerms.addView(permCheckRow(activity, "悬浮窗",
-                    null, null, overlayOk,
+                    null, null, overlayOk, state.isRuleLocked(RuleLock.Item.OVERLAY_PERMISSION, now),
                     () -> KeepAliveManager.openOverlaySettings(activity)));
 
             boolean daemonOn = state.floatingBall || state.offlineRunning() || state.active() || accOk;
@@ -471,17 +475,21 @@ final class FocusSheets {
 
             guardList.removeAllViews();
             guardList.addView(permCheckRow(activity, "通知权限", null, null, notifOk,
+                    state.isRuleLocked(RuleLock.Item.NOTIFICATION_PERMISSION, now),
                     () -> KeepAliveManager.openNotificationSettings(activity)));
             addLine(guardList);
+            boolean accessibilityLocked = state.isRuleLocked(RuleLock.Item.ACCESSIBILITY, now);
             guardList.addView(permCheckRow(activity, "无障碍服务",
-                    null, null, accOk,
+                    null, null, accOk && (!accessibilityLocked || snap.accessibilityConnected()), accessibilityLocked,
                     activity::accessibilityNotice));
             addLine(guardList);
             guardList.addView(permCheckRow(activity, "保活壁纸",
                     "保活壁纸", "设为动态壁纸，降低后台被系统清理的概率。", wpOk,
+                    state.isRuleLocked(RuleLock.Item.KEEP_ALIVE_WALLPAPER, now),
                     onPickWallpaper));
             addLine(guardList);
             guardList.addView(permCheckRow(activity, "关闭省电优化", null, null, batteryOk,
+                    state.isRuleLocked(RuleLock.Item.BATTERY_EXEMPTION, now),
                     () -> KeepAliveManager.requestIgnoreBatteryOptimizations(activity)));
             addLine(guardList);
 
@@ -495,7 +503,11 @@ final class FocusSheets {
                             KeepAliveManager.openOverlaySettings(activity);
                             return;
                         }
-                        state.floatingBall = on;
+                        if (!state.setFloatingBall(on, System.currentTimeMillis())) {
+                            sw.setChecked(state.floatingBall, false);
+                            RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.KEEP_ALIVE);
+                            return;
+                        }
                         onChanged.run();
                         KeepAliveManager.syncServiceState(activity);
                     }));
@@ -504,7 +516,11 @@ final class FocusSheets {
             // Toggle: Exclude from recents
             guardList.addView(toggleGuardRow(activity, "从最近任务隐藏",
                     "隐藏最近任务", "建议先锁定后台任务再开启隐藏。", state.excludeFromRecents, (sw, on) -> {
-                        state.excludeFromRecents = on;
+                        if (!state.setExcludeFromRecents(on, System.currentTimeMillis())) {
+                            sw.setChecked(state.excludeFromRecents, false);
+                            RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.KEEP_ALIVE);
+                            return;
+                        }
                         KeepAliveManager.applyExcludeFromRecents(activity, on);
                         onChanged.run();
                     }));
@@ -522,6 +538,11 @@ final class FocusSheets {
             // Toggle: Device Admin
             guardList.addView(toggleGuardRow(activity, "防冲动卸载",
                     "防卸载保护", "需先取消设备管理器授权才可卸载。", adminOk, (sw, on) -> {
+                        if (!on && !state.canDisableDeviceAdmin(System.currentTimeMillis())) {
+                            sw.setChecked(true, false);
+                            RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.DEVICE_ADMIN);
+                            return;
+                        }
                         if (on) {
                             sw.setChecked(false, false);
                             KeepAliveManager.requestDeviceAdmin(activity);
@@ -536,7 +557,11 @@ final class FocusSheets {
             // Toggle: Settings guard during focus
             guardList.addView(toggleGuardRow(activity, "自律中防关闭设置",
                     null, null, state.guardSettingsDuringFocus, (sw, on) -> {
-                        state.guardSettingsDuringFocus = on;
+                        if (!state.setGuardSettingsDuringFocus(on, System.currentTimeMillis())) {
+                            sw.setChecked(state.guardSettingsDuringFocus, false);
+                            RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.SETTINGS_GUARD);
+                            return;
+                        }
                         onChanged.run();
                     }));
             addLine(guardList);
@@ -567,7 +592,8 @@ final class FocusSheets {
         FocusStore.get(activity).save();
 
         Runnable triggerRefresh = () -> KeepAliveManager.refreshStatusAsync(activity, snap -> {
-            if (sheetRef[0] != null && sheetRef[0].isShowing() && !snap.equals(lastRendered[0])) {
+            if (sheetRef[0] != null && sheetRef[0].isShowing() && (!snap.equals(lastRendered[0])
+                    || lastRenderedLockActive[0] != state.isRuleLockActive(System.currentTimeMillis()))) {
                 renderSnap.accept(snap);
             }
         });
@@ -588,7 +614,7 @@ final class FocusSheets {
     }
 
     private static LinearLayout permCheckRow(Activity activity, String title, String infoTitle, String infoMsg,
-                                             boolean granted, Runnable onClick) {
+                                             boolean granted, boolean locked, Runnable onClick) {
         LinearLayout r = row(activity);
         r.setPadding(0, dp(activity, 12), 0, dp(activity, 12));
         if (granted) {
@@ -603,9 +629,10 @@ final class FocusSheets {
                 ? titleWithInfo(activity, title, 15, INK, infoTitle, infoMsg)
                 : text(activity, title, 15, INK, true);
         weight(r, titleView);
-        if (!granted) {
-            TextView go = text(activity, "去设置", 12, BLUE, true);
-            go.setBackground(shape(activity, BLUE_SOFT, 8));
+        if (!granted || locked) {
+            String label = granted ? "已锁定" : locked ? "去补开" : "去设置";
+            TextView go = text(activity, label, 12, granted ? AMBER : BLUE, true);
+            go.setBackground(shape(activity, granted ? AMBER_SOFT : BLUE_SOFT, 8));
             go.setPadding(dp(activity, 9), dp(activity, 4), dp(activity, 9), dp(activity, 4));
             r.addView(go);
         }
@@ -650,6 +677,13 @@ final class FocusSheets {
 
     static void confirmPaidChange(MainActivity activity, FocusState state, String configKey, String title,
                                   String detail, int costMinutes, boolean forcePaid, Runnable onApply) {
+        confirmPaidChange(activity, state, configKey, title, detail, costMinutes, forcePaid, () -> true, onApply);
+    }
+
+    static void confirmPaidChange(MainActivity activity, FocusState state, String configKey, String title,
+                                  String detail, int costMinutes, boolean forcePaid, BooleanSupplier canApply,
+                                  Runnable onApply) {
+        if (!canApply.getAsBoolean()) return;
         if (costMinutes <= 0) {
             onApply.run();
             return;
@@ -666,6 +700,7 @@ final class FocusSheets {
                     "首次修改免费提醒",
                     detail + "\n\n本次为首次修改此项设置，不消耗任何自由时间；后续再次修改需消耗 " + costMinutes + " 分钟。",
                     freeBox, "取消", "免费确认修改", false, true, () -> {
+                        if (!canApply.getAsBoolean()) return;
                         state.markFirstConfigModifyUsed(configKey);
                         long now = System.currentTimeMillis();
                         state.logEvent(FocusState.date(now, ZoneId.systemDefault()), now,
@@ -701,6 +736,7 @@ final class FocusSheets {
                     "确认消耗 " + costMinutes + " 分钟修改配置？",
                     detail + (state.isLayFlat() ? "\n\n仅从储蓄罐扣除。" : "\n\n优先扣除今日可用时长，不足部分从储蓄罐扣除。"),
                     costBox, "取消", "消耗 " + costMinutes + " 分钟并修改", false, true, () -> {
+                        if (!canApply.getAsBoolean()) return;
                         long now = System.currentTimeMillis();
                         if (!state.spendTime(costMs, "CONFIG", title, detail, now, ZoneId.systemDefault())) {
                             haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
@@ -1011,6 +1047,7 @@ final class FocusSheets {
     }
 
     static void confirmSuspendBedtime(MainActivity activity, FocusState state, Runnable onChanged) {
+        if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP)) return;
         OnboardingUi.showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
                 "暂停早睡锁机？", "躺平期间可免费暂停，凌晨 04:00 重置后恢复执行。",
                 "保留锁机", "暂停至重置", () -> {
@@ -1072,6 +1109,7 @@ final class FocusSheets {
                 return;
             }
             sw.setChecked(true, false);
+            if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP)) return;
             if (state.isLayFlat()) {
                 confirmSuspendBedtime(activity, state, () -> {
                     sw.setChecked(false, true);
@@ -1084,7 +1122,8 @@ final class FocusSheets {
                     state.earlySleepRewardMinutes, false);
             boolean forcePaid = state.isSleepLocked(tNow, tZone);
             confirmPaidChange(activity, state, "sleep_config", "关闭睡眠时段锁定",
-                    "关闭锁定将解除夜间强制锁，并判定今日早睡挑战失败", cost, forcePaid, () -> {
+                    "关闭锁定将解除夜间强制锁，并判定今日早睡挑战失败", cost, forcePaid,
+                    () -> !RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP), () -> {
                         state.failEarlySleepByConfigChange(System.currentTimeMillis(), ZoneId.systemDefault(),
                                 "关闭了睡眠强制锁定", true);
                         sw.setChecked(false, true);
@@ -1129,13 +1168,15 @@ final class FocusSheets {
                         active ? BLUE : INK_SUB, 12, 38);
                 if (!active) c.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 12));
                 c.setOnClickListener(v -> {
-                    if (mins == state.earlySleepRewardMinutes) return;
+                    if (mins == state.earlySleepRewardMinutes
+                            || RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP)) return;
                     long tNow = System.currentTimeMillis();
                     int cost = state.earlySleepConfigCostMinutes(false, state.earlySleepRewardMinutes, mins, false);
                     boolean forcePaid = state.isSleepLocked(tNow, ZoneId.systemDefault());
                     confirmPaidChange(activity, state, "sleep_config", "调整早睡奖励时长",
                             "早睡奖励从 " + state.earlySleepRewardMinutes + " 分钟改为 " + mins + " 分钟",
-                            cost, forcePaid, () -> {
+                            cost, forcePaid, () -> !RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP),
+                            () -> {
                                 state.earlySleepRewardMinutes = mins;
                                 onChanged.run();
                                 rebuildRewards[0].run();
@@ -1234,7 +1275,7 @@ final class FocusSheets {
                 "可自由设置入睡与起床时间，睡眠时长为 6–10 小时。完成整个睡眠锁机时段后可手动领奖。");
     }
 
-    private static String sleepScheduleLabel(int start, int end) {
+    static String sleepScheduleLabel(int start, int end) {
         return clock(start) + " – " + (end < start ? "次日 " : "") + clock(end);
     }
 
@@ -1252,6 +1293,7 @@ final class FocusSheets {
     }
 
     private static void showSleepScheduleEditor(MainActivity activity, FocusState state, Runnable onChanged) {
+        if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP)) return;
         int[] times = {
                 FocusState.clampSleepStart(state.sleepStart),
                 FocusState.clampSleepEnd(state.sleepEnd)
@@ -1293,6 +1335,7 @@ final class FocusSheets {
         refresh.run();
         Dialog sheet = bottomSheet(activity, "编辑作息", null, body);
         save.setOnClickListener(v -> {
+            if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP)) return;
             FocusState.SleepScheduleIssue issue = FocusState.sleepScheduleIssue(times[0], times[1]);
             if (issue != FocusState.SleepScheduleIssue.NONE) {
                 haptic(v, state.hapticFeedback, HapticKind.REJECT);
@@ -1319,7 +1362,7 @@ final class FocusSheets {
             boolean forcePaid = state.isSleepLocked(System.currentTimeMillis(), ZoneId.systemDefault());
             confirmPaidChange(activity, state, "sleep_config", "调整作息时段",
                     sleepScheduleLabel(times[0], times[1]) + "（修改时段将判定本轮早睡挑战失败）",
-                    cost, forcePaid, apply);
+                    cost, forcePaid, () -> !RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP), apply);
         });
     }
 
@@ -1488,7 +1531,9 @@ final class FocusSheets {
             int cost = state.batchRuleChangeCostMinutes(selected.keySet(), targetLearning[0]);
             String typeLabel = targetLearning[0] ? "正向学习应用" : "受限管控应用";
             String detail = "将已选 " + selected.size() + " 个应用设为" + typeLabel;
-            confirmPaidChange(activity, state, "app_rule", "批量添加" + typeLabel, detail, cost, false, () -> {
+            confirmPaidChange(activity, state, "app_rule", "批量添加" + typeLabel, detail, cost, false,
+                    () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.LEARNING_APPS,
+                            !targetLearning[0] || state.canAddLearningRule(null, System.currentTimeMillis())), () -> {
                 if (cost == 0) haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                 for (Map.Entry<String, String> item : selected.entrySet()) {
                     String pkg = item.getKey();
@@ -1545,12 +1590,21 @@ final class FocusSheets {
             TextView delBtn = dangerButton(activity, delCost > 0
                     ? "消耗 " + delCost + " 分钟 · 移除此规则"
                     : "移除此规则");
-            delBtn.setOnClickListener(v -> confirmPaidChange(activity, state, "app_rule", "移除应用规则 · " + label,
-                    "将「" + label + "」移出应用规则名单", delCost, delCost > 0, () -> {
-                        state.rules.remove(pkg);
-                        onChanged.run();
-                        if (sheetRef[0] != null) sheetRef[0].dismiss();
-                    }));
+            if (!state.canRemoveLimitedRule(existing, System.currentTimeMillis())) {
+                delBtn.setText("移除规则 · 已锁定");
+                delBtn.setTextColor(AMBER);
+                delBtn.setBackground(touchCard(activity, AMBER_SOFT, amberStroke(), 14));
+            }
+            delBtn.setOnClickListener(v -> {
+                confirmPaidChange(activity, state, "app_rule", "移除应用规则 · " + label,
+                        "将「" + label + "」移出应用规则名单", delCost, delCost > 0,
+                        () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.LIMITED_APPS,
+                                state.canRemoveLimitedRule(state.rules.get(pkg), System.currentTimeMillis())), () -> {
+                            if (!state.removeRule(pkg, System.currentTimeMillis())) return;
+                            onChanged.run();
+                            if (sheetRef[0] != null) sheetRef[0].dismiss();
+                        });
+            });
             body.addView(delBtn, -1, -2);
         }
 
@@ -1565,7 +1619,10 @@ final class FocusSheets {
             typeWrap.addView(seg);
 
             int cost = state.ruleChangeCostMinutes(existing, isLearning[0]);
-            saveBtn.setText(cost > 0
+            boolean canSave = ruleEditLock(state, pkg, isLearning[0]) == null;
+            saveBtn.setTextColor(canSave ? ON_ACCENT : AMBER);
+            saveBtn.setBackground(canSave ? touch(activity, BLUE, 14) : touchCard(activity, AMBER_SOFT, amberStroke(), 14));
+            saveBtn.setText(!canSave ? "保存规则 · 已锁定" : cost > 0
                     ? (!forceRemovalCost && state.isFirstConfigModifyFree("app_rule") ? "首次免费 · 保存规则" : "消耗 " + cost + " 分钟 · 保存规则")
                     : "保存规则");
 
@@ -1596,6 +1653,9 @@ final class FocusSheets {
                     ? "将「" + label + "」设为正向学习应用"
                     : "将「" + label + "」设为受限应用，共用今日可用时长";
             confirmPaidChange(activity, state, "app_rule", actionTitle, actionDetail, cost, forceRemovalCost, () -> {
+                RuleLock.Item lock = ruleEditLock(state, pkg, isLearning[0]);
+                return lock == null || RuleLockUi.allowChange(activity, state, lock, false);
+            }, () -> {
                 if (cost == 0) haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                 if (isLearning[0]) {
                     state.putRule(pkg, new FocusState.Rule(label, FocusState.Category.LEARNING));
@@ -1608,6 +1668,14 @@ final class FocusSheets {
                 sheet.dismiss();
             });
         });
+    }
+
+    private static RuleLock.Item ruleEditLock(FocusState state, String pkg, boolean learning) {
+        long now = System.currentTimeMillis();
+        FocusState.Rule current = state.rules.get(pkg);
+        if (!state.canConvertLimitedToLearning(current, learning, now)) return RuleLock.Item.LIMITED_APPS;
+        if (learning && !state.canAddLearningRule(current, now)) return RuleLock.Item.LEARNING_APPS;
+        return null;
     }
 
     static String formatAbstinenceTarget(FocusState.Abstinence item) {
@@ -1946,12 +2014,19 @@ final class FocusSheets {
             gap(body, 10);
             TextView delBtn = dangerButton(activity, "删除此戒断项目");
             delBtn.setOnClickListener(v -> {
+                if (!state.canDeleteAbstinence(System.currentTimeMillis())) {
+                    RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.ABSTINENCE);
+                    return;
+                }
                 tapHaptic(v);
                 confirmDialog(activity, R.drawable.ic_close, RED_SOFT, RED,
                         "删除「" + existing.name + "」？",
                         "删除后该戒断项目的当前计数与配置将移除（历史统计仍保留）。",
                         "取消", "删除", true, () -> {
-                            state.removeAbstinence(id);
+                            if (!state.removeAbstinence(id, System.currentTimeMillis())) {
+                                RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.ABSTINENCE);
+                                return;
+                            }
                             onChanged.run();
                             if (sheetRef[0] != null) sheetRef[0].dismiss();
                         });
@@ -2010,7 +2085,10 @@ final class FocusSheets {
                 int cost = state.abstinenceConfigCostForMinutes(existing, targetMinutes[0], rewardMinutes[0], gift);
                 double finalSaving = savingVal;
                 String detail = "调整「" + nameValue + "」目标时长或奖励，需确保不被用于反复缩短周期刷分。";
-                confirmPaidChange(activity, state, "abstinence_config", "调整戒断目标/奖励", detail, cost, false, () -> {
+                confirmPaidChange(activity, state, "abstinence_config", "调整戒断目标/奖励", detail, cost, false,
+                        () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.ABSTINENCE,
+                                state.canModifyAbstinence(state.abstinences.get(id), targetMinutes[0], rewardMinutes[0],
+                                        gift, selectedLinks, System.currentTimeMillis())), () -> {
                     if (cost == 0) haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                     state.updateAbstinenceMinutes(id, nameValue, startVal, targetMinutes[0], rewardMinutes[0],
                             reasonVal, finalSaving, iconChoice[0], selectedLinks, System.currentTimeMillis(), true, gift);
@@ -2206,7 +2284,10 @@ final class FocusSheets {
                     int cost = state.stepConfigChangeCostMinutes(state.stepsPerReward, state.stepRewardMinutes,
                             th, state.stepRewardMinutes);
                     confirmPaidChange(activity, state, "step_config", "修改步数兑换门槛",
-                            "步数门槛从 " + state.stepsPerReward + " 步改为 " + th + " 步", cost, false, () -> {
+                            "步数门槛从 " + state.stepsPerReward + " 步改为 " + th + " 步", cost, false,
+                            () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.STEP_CONFIG,
+                                    state.canChangeStepConfig(state.stepsPerReward, state.stepRewardMinutes,
+                                            th, state.stepRewardMinutes, System.currentTimeMillis())), () -> {
                                 state.stepsPerReward = th;
                                 onChanged.run();
                                 rebuildCfg[0].run();
@@ -2231,7 +2312,10 @@ final class FocusSheets {
                     int cost = state.stepConfigChangeCostMinutes(state.stepsPerReward, state.stepRewardMinutes,
                             state.stepsPerReward, rw);
                     confirmPaidChange(activity, state, "step_config", "修改步数单次奖励",
-                            "每次步数奖励从 " + state.stepRewardMinutes + " 分钟改为 " + rw + " 分钟", cost, false, () -> {
+                            "每次步数奖励从 " + state.stepRewardMinutes + " 分钟改为 " + rw + " 分钟", cost, false,
+                            () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.STEP_CONFIG,
+                                    state.canChangeStepConfig(state.stepsPerReward, state.stepRewardMinutes,
+                                            state.stepsPerReward, rw, System.currentTimeMillis())), () -> {
                                 state.stepRewardMinutes = rw;
                                 onChanged.run();
                                 rebuildCfg[0].run();
@@ -2347,10 +2431,11 @@ final class FocusSheets {
                 weight(card, text(activity, mode.label, 15, active ? BLUE : INK, true));
                 space(card, 8);
 
-                String rightText = active ? "当前" : switchedToday ? "今日已切换" : "切换";
-                int rightBg = active ? BLUE : switchedToday ? SURFACE_SUBTLE : BLUE_SOFT;
-                int rightStroke = active ? BLUE : switchedToday ? BORDER : BLUE;
-                int rightInk = active ? ON_ACCENT : switchedToday ? MUTED : BLUE;
+                boolean locked = state.checkSwitchMode(mode, now, zone) == FocusState.ModeSwitchCheck.RULE_LOCKED;
+                String rightText = active ? "当前" : locked ? "已锁定" : switchedToday ? "今日已切换" : "切换";
+                int rightBg = active ? BLUE : locked ? AMBER_SOFT : switchedToday ? SURFACE_SUBTLE : BLUE_SOFT;
+                int rightStroke = active ? BLUE : locked ? amberStroke() : switchedToday ? BORDER : BLUE;
+                int rightInk = active ? ON_ACCENT : locked ? AMBER : switchedToday ? MUTED : BLUE;
                 TextView statusBadge = text(activity, rightText, 13, rightInk, true);
                 statusBadge.setSingleLine(true);
                 statusBadge.setGravity(Gravity.CENTER);
@@ -2366,6 +2451,11 @@ final class FocusSheets {
                     long curNow = System.currentTimeMillis();
                     ZoneId curZone = ZoneId.systemDefault();
                     FocusState.ModeSwitchCheck check = state.checkSwitchMode(mode, curNow, curZone);
+                    if (check == FocusState.ModeSwitchCheck.RULE_LOCKED) {
+                        RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.RATE_MODE);
+                        rebuild[0].run();
+                        return;
+                    }
                     if (check == FocusState.ModeSwitchCheck.DAILY_LIMIT_REACHED) {
                         haptic(v, state.hapticFeedback, HapticKind.REJECT);
                         infoDialog(activity, R.drawable.ic_clock, AMBER_SOFT, AMBER,
@@ -2406,6 +2496,9 @@ final class FocusSheets {
                                     Toast.makeText(activity,
                                             (firstFree ? "首次免费已切换为" : "已切换为") + mode.label + "（" + mode.ratioText + "）",
                                             Toast.LENGTH_SHORT).show();
+                                } else if (res == FocusState.ModeSwitchCheck.RULE_LOCKED) {
+                                    RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.RATE_MODE);
+                                    rebuild[0].run();
                                 } else {
                                     haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
                                     Toast.makeText(activity, "切换未完成，请重试", Toast.LENGTH_SHORT).show();
@@ -2418,6 +2511,7 @@ final class FocusSheets {
 
             // 5th special mode: 放纵模式 1:2 (card acquisition & 3-day chest live in Time Shop)
             boolean indulgentActive = state.rateMode == FocusState.RateMode.INDULGENT;
+            boolean specialLocked = state.isRuleLocked(RuleLock.Item.SPECIAL_MODES, now);
             boolean hasPass = state.indulgentPasses > 0;
             boolean chestClaimable = state.canClaimIndulgentReward();
 
@@ -2457,7 +2551,7 @@ final class FocusSheets {
             String indActionTxt = indulgentActive
                     ? "生效中 · 明日04:00恢复" + state.previousMode.label
                     : hasPass
-                    ? "开启（耗 1 张放纵卡）"
+                    ? (specialLocked ? "锁定中暂不可开启" : "开启（耗 1 张放纵卡）")
                     : chestClaimable
                     ? "宝箱待领 · 去商店开启"
                     : "去时间商店获取";
@@ -2474,7 +2568,9 @@ final class FocusSheets {
             indActionBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
             indActionBtn.setGravity(Gravity.CENTER);
             indActionBtn.setMinHeight(dp(activity, 38));
-            indActionBtn.setBackground(indBtnBg);
+            boolean indLocked = specialLocked && !indulgentActive && state.indulgentPasses > 0;
+            indActionBtn.setBackground(indLocked ? touchCard(activity, AMBER_SOFT, amberStroke(), 11) : indBtnBg);
+            if (indLocked) indActionBtn.setTextColor(AMBER);
             indActionBtn.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
             indActionBtn.setOnClickListener(v -> {
                 tapHaptic(v);
@@ -2487,6 +2583,7 @@ final class FocusSheets {
                     return;
                 }
                 if (state.indulgentPasses > 0) {
+                    if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                     FocusState.RateMode restoreTarget = state.rateMode.isNormal()
                             ? state.rateMode : state.previousMode;
                     confirmDialog(activity, R.drawable.ic_gift, AMBER_SOFT, AMBER,
@@ -2494,6 +2591,7 @@ final class FocusSheets {
                             "开启后今日所有自律与正向学习按 1:2 双倍兑换；明日凌晨 04:00 自动恢复为「"
                                     + restoreTarget.label + "」。",
                             "稍后", "立即开启（1 天）", false, () -> {
+                                if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                                 if (state.activateIndulgentMode(System.currentTimeMillis(), ZoneId.systemDefault())) {
                                     haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                                     finishModeSwitchAndGoHome.run();
@@ -2552,7 +2650,7 @@ final class FocusSheets {
             String layActionTxt = layFlatActive
                     ? "生效中 · 明日04:00恢复" + state.previousMode.label
                     : hasLayCard
-                    ? "开启（耗 1 张躺平卡）"
+                    ? (specialLocked ? "锁定中暂不可开启" : "开启（耗 1 张躺平卡）")
                     : canCraft
                     ? "材料已齐 · 去商店合成"
                     : "去时间商店合成";
@@ -2567,7 +2665,9 @@ final class FocusSheets {
             layActionBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
             layActionBtn.setGravity(Gravity.CENTER);
             layActionBtn.setMinHeight(dp(activity, 38));
-            layActionBtn.setBackground(layBtnBg);
+            boolean layLocked = specialLocked && !layFlatActive && state.layFlatCards > 0;
+            layActionBtn.setBackground(layLocked ? touchCard(activity, AMBER_SOFT, amberStroke(), 11) : layBtnBg);
+            if (layLocked) layActionBtn.setTextColor(AMBER);
             layActionBtn.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
             layActionBtn.setOnClickListener(v -> {
                 tapHaptic(v);
@@ -2579,6 +2679,7 @@ final class FocusSheets {
                     return;
                 }
                 if (state.layFlatCards > 0) {
+                    if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                     FocusState.RateMode restoreTarget = state.rateMode.isNormal()
                             ? state.rateMode : state.previousMode;
                     confirmDialog(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
@@ -2586,6 +2687,7 @@ final class FocusSheets {
                             "开启后放开受限应用额度，早睡锁机会按作息执行。明日凌晨 04:00 自动恢复为「"
                                     + restoreTarget.label + "」。" + layFlatAbstinenceNotice(state),
                             "稍后", "立即躺平（今天）", false, () -> {
+                                if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                                 if (state.activateLayFlatMode(System.currentTimeMillis(), ZoneId.systemDefault())) {
                                     haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                                     finishModeSwitchAndGoHome.run();
@@ -2608,7 +2710,9 @@ final class FocusSheets {
                             state.todoDailyCapMinutes, 5, 120, n -> {
                                 int cost = state.dailyCapChangeCostMinutes(state.todoDailyCapMinutes, n);
                                 confirmPaidChange(activity, state, "cap_todo", "调整待办每日上限",
-                                        "待办每日上限由 " + state.todoDailyCapMinutes + " 分改为 " + n + " 分", cost, false, () -> {
+                                        "待办每日上限由 " + state.todoDailyCapMinutes + " 分改为 " + n + " 分", cost, false,
+                                        () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.DAILY_CAPS,
+                                                state.canChangeDailyCap(state.todoDailyCapMinutes, n, System.currentTimeMillis())), () -> {
                                             state.todoDailyCapMinutes = n;
                                             onChanged.run();
                                             rebuild[0].run();
@@ -2620,7 +2724,9 @@ final class FocusSheets {
                             state.habitDailyCapMinutes, 5, 120, n -> {
                                 int cost = state.dailyCapChangeCostMinutes(state.habitDailyCapMinutes, n);
                                 confirmPaidChange(activity, state, "cap_habit", "调整戒断每日上限",
-                                        "戒断 / 习惯每日上限由 " + state.habitDailyCapMinutes + " 分改为 " + n + " 分", cost, false, () -> {
+                                        "戒断 / 习惯每日上限由 " + state.habitDailyCapMinutes + " 分改为 " + n + " 分", cost, false,
+                                        () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.DAILY_CAPS,
+                                                state.canChangeDailyCap(state.habitDailyCapMinutes, n, System.currentTimeMillis())), () -> {
                                             state.habitDailyCapMinutes = n;
                                             onChanged.run();
                                             rebuild[0].run();
@@ -2632,7 +2738,9 @@ final class FocusSheets {
                             state.stepDailyCapMinutes, 5, 120, n -> {
                                 int cost = state.dailyCapChangeCostMinutes(state.stepDailyCapMinutes, n);
                                 confirmPaidChange(activity, state, "cap_step", "调整步数每日上限",
-                                        "步数每日上限由 " + state.stepDailyCapMinutes + " 分改为 " + n + " 分", cost, false, () -> {
+                                        "步数每日上限由 " + state.stepDailyCapMinutes + " 分改为 " + n + " 分", cost, false,
+                                        () -> RuleLockUi.allowChange(activity, state, RuleLock.Item.DAILY_CAPS,
+                                                state.canChangeDailyCap(state.stepDailyCapMinutes, n, System.currentTimeMillis())), () -> {
                                             state.stepDailyCapMinutes = n;
                                             onChanged.run();
                                             rebuild[0].run();
@@ -3208,15 +3316,36 @@ final class FocusSheets {
     }
 
     static void showSettings(MainActivity activity, FocusState state, KeepAliveManager.StatusSnapshot initialSnap,
-                             Runnable onRules, Runnable onKeepAlive, Runnable onGeneral, Runnable onRates,
+                             Runnable onRules, Runnable onRuleLock, Runnable onKeepAlive, Runnable onGeneral, Runnable onRates,
                              Runnable onRewards, Runnable onBackup, Runnable onDebug, Runnable onFeedback, Runnable onUpdates) {
         LinearLayout body = column(activity);
         Dialog[] sheetRef = new Dialog[1];
+
+        boolean localEmulatorDebug = BuildConfig.DEBUG && BuildConfig.LOCAL_EMULATOR_DEBUG
+                && "ranchu".equals(Build.HARDWARE);
+        if (localEmulatorDebug) {
+            body.addView(settingRow(activity, R.drawable.ic_tune, PURPLE_SOFT, PURPLE,
+                    "调试模式", null, null, () -> {
+                        if (sheetRef[0] != null) sheetRef[0].dismiss();
+                        onDebug.run();
+                    }));
+            gap(body, 8);
+        }
 
         body.addView(settingRow(activity, R.drawable.ic_nav_rules, BLUE_SOFT, BLUE,
                 "应用规则", null, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     MAIN.postDelayed(onRules, 80);
+                }));
+        gap(body, 8);
+
+        long now = System.currentTimeMillis();
+        boolean locked = state.isRuleLockActive(now);
+        body.addView(settingRow(activity, R.drawable.ic_lock, locked ? AMBER_SOFT : BLUE_SOFT, locked ? AMBER : BLUE,
+                "锁定模式", null, locked ? "剩 " + RuleLockUi.formatCompactRemaining(state.ruleLock.remainingMs(now)) : "未开启",
+                () -> {
+                    if (sheetRef[0] != null) sheetRef[0].dismiss();
+                    onRuleLock.run();
                 }));
         gap(body, 8);
 
@@ -3275,7 +3404,7 @@ final class FocusSheets {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onFeedback.run();
                 });
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG && !localEmulatorDebug) {
             installDebugHold(feedback, () -> showDebugPassword(activity, () -> {
                 if (sheetRef[0] != null) sheetRef[0].dismiss();
                 onDebug.run();
@@ -3393,6 +3522,8 @@ final class FocusSheets {
             if (state.active()) locks.append("自律倒计时 ");
             if (state.bedtime) locks.append("睡眠锁定 ");
             if (state.soberActive(now)) locks.append("目的模式 ");
+            if (state.isRuleLockActive(now)) locks.append("规则锁定（剩 ")
+                    .append(RuleLockUi.formatCompactRemaining(state.ruleLock.remainingMs(now))).append("）");
             lockTv.setText("状态：" + (locks.length() == 0 ? "未锁定" : locks.toString().trim()));
             passBtn.setText("+1 张放纵卡（" + state.indulgentPasses + "/" + FocusState.MAX_INDULGENT_CARDS + "）");
             progBtn.setText("+1 天自律进度（" + state.indulgentTrackProgressDays()
@@ -3495,7 +3626,7 @@ final class FocusSheets {
 
         body.addView(text(activity, "快速解锁与状态重置", 13, INK_SUB, true));
         gap(body, 8);
-        TextView unlockBtn = dangerButton(activity, "解除全部锁定（自律/睡眠/目的）");
+        TextView unlockBtn = dangerButton(activity, "解除全部锁定（含规则锁定）");
         unlockBtn.setOnClickListener(v -> {
             haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
             state.debugUnlockAll(System.currentTimeMillis(), ZoneId.systemDefault());

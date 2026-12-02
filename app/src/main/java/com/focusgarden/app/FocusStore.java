@@ -13,12 +13,13 @@ import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.Map;
 
 final class FocusStore {
     private static FocusStore instance;
-    FocusState state = new FocusState();
+    FocusState state;
     private final Context appContext;
     private final SharedPreferences preferences;
 
@@ -29,6 +30,8 @@ final class FocusStore {
 
     private FocusStore(Context context) {
         this.appContext = context.getApplicationContext();
+        state = new FocusState();
+        state.indulgentLockPermissions = () -> KeepAliveManager.hasIndulgentLockPermissions(appContext);
         preferences = preferences(appContext);
         boolean needSave = false;
         try {
@@ -89,7 +92,7 @@ final class FocusStore {
     boolean restoreBackup(FocusState restored, long capturedAt, File images, long now, ZoneId zone)
             throws IOException, JSONException {
         long lastCapture = preferences.getLong("last_restored_capture", 0L);
-        if (FocusBackupRestore.rollsBackRewards(state, restored, capturedAt, lastCapture)) return false;
+        if (!FocusBackupRestore.canRestore(state, restored, capturedAt, lastCapture, now)) return false;
         FocusBackupRestore.prepare(restored, now, zone);
         String restoredJson = encode(restored).toString();
         String previousJson = preferences.getString("state", null);
@@ -104,11 +107,22 @@ final class FocusStore {
                     .putBoolean("offer_backup_restore", previousOffer).apply();
             throw new IOException("Cannot commit restored data");
         }
+        restored.indulgentLockPermissions = state.indulgentLockPermissions;
         state = restored;
         return true;
     }
 
     private static boolean load(JSONObject root, FocusState state, File images) throws JSONException {
+        JSONObject lock = root.optJSONObject("ruleLock");
+        JSONArray items = lock == null ? null : lock.optJSONArray("items");
+        EnumSet<RuleLock.Item> locked = EnumSet.noneOf(RuleLock.Item.class);
+        for (int i = 0; items != null && i < items.length(); i++) {
+            RuleLock.Item item = RuleLock.Item.fromName(items.optString(i));
+            if (item != null) locked.add(item);
+        }
+        state.ruleLock.restore(lock == null ? 0L : lock.optLong("startedAtMs"),
+                lock == null ? 0L : lock.optLong("untilMs"), lock == null ? 0 : lock.optInt("totalDays"), locked);
+
         boolean isFreshInstall = root.length() == 0 || (!root.has("credit") && root.optLong("firstSeenMs") == 0L);
         if (isFreshInstall) {
             state.applyFreshInstallDefaults(System.currentTimeMillis(), java.time.ZoneId.systemDefault());
@@ -131,8 +145,6 @@ final class FocusStore {
         } else {
             state.vaultExpansionCount = 0;
         }
-        state.streakProtectCards = Math.max(0, Math.min(FocusState.MAX_STREAK_PROTECT_CARDS,
-                root.optInt("streakProtectCards", 0)));
         state.vaultExpandCards = Math.max(0, Math.min(
                 FocusState.MAX_VAULT_EXPANSION_COUNT - state.vaultExpansionCount,
                 root.optInt("vaultExpandCards", 0)));
@@ -587,6 +599,11 @@ final class FocusStore {
                 }
             }
             day.earnedMs = row.optLong("earned");
+            // The old rule could already have counted the saved day. Give it no second credit.
+            long legacyProgress = date.equals(state.lastResetDate) && state.disciplinedDays.contains(date)
+                    ? FocusState.INDULGENT_DAILY_GOAL_MS : 0L;
+            day.indulgentEligibleEarnedMs = Math.max(0L, Math.min(FocusState.INDULGENT_DAILY_GOAL_MS,
+                    row.optLong("indulgentEligibleEarnedMs", legacyProgress)));
             day.spentMs = row.optLong("spent");
             day.checkIns = row.optInt("checkIns");
             day.learningEarnedMs = row.optLong("learningEarned");
@@ -828,13 +845,19 @@ final class FocusStore {
                 shopPaidJson.put(entry.getKey(), entry.getValue());
             }
         }
+        JSONArray lockedItems = new JSONArray();
+        for (RuleLock.Item item : state.ruleLock.items()) lockedItems.put(item.name());
         JSONObject root = new JSONObject()
+                .put("ruleLock", new JSONObject()
+                        .put("startedAtMs", state.ruleLock.startedAtMs)
+                        .put("untilMs", state.ruleLock.untilMs)
+                        .put("totalDays", state.ruleLock.totalDays)
+                        .put("items", lockedItems))
                 .put("credit", state.creditMs)
                 .put("creditRemainder", state.creditRemainder)
                 .put("vaultMs", state.vaultMs)
                 .put("vaultStepMinutes", state.vaultStepMinutes)
                 .put("vaultExpansionCount", state.vaultExpansionCount)
-                .put("streakProtectCards", state.streakProtectCards)
                 .put("vaultExpandCards", state.vaultExpandCards)
                 .put("indulgentPaidMinutes", state.indulgentPaidMinutes)
                 .put("ownedShopItems", new JSONArray(state.ownedShopItems))
@@ -1063,6 +1086,7 @@ final class FocusStore {
                     .put("signedIn", day.signedIn)
                     .put("disciplineCategoryMs", categoryMs)
                     .put("earned", day.earnedMs)
+                    .put("indulgentEligibleEarnedMs", day.indulgentEligibleEarnedMs)
                     .put("spent", day.spentMs)
                     .put("checkIns", day.checkIns)
                     .put("learningEarned", day.learningEarnedMs)

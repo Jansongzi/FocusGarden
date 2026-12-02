@@ -7,6 +7,7 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 tools="$sdk/build-tools/35.0.0"
 android="$sdk/platforms/android-35/android.jar"
 key="${FOCUS_GARDEN_KEYSTORE:-$HOME/.local/share/focus-garden-dev/focus-garden-test.jks}"
+local_emulator_debug=false
 case "$#:${1:-}" in
     0:)
         debug=false
@@ -16,8 +17,13 @@ case "$#:${1:-}" in
         debug=true
         out="$project/app/build/outputs/apk/local/focus-garden-debug.apk"
         ;;
+    1:--emulator-debug)
+        debug=true
+        local_emulator_debug=true
+        out="$project/app/build/outputs/apk/local/focus-garden-emulator-debug.apk"
+        ;;
     *)
-        printf '%s\n' '用法：sh ./build-local-apk.sh [--debug]' >&2
+        printf '%s\n' '用法：sh ./build-local-apk.sh [--debug | --emulator-debug]' >&2
         exit 2
         ;;
 esac
@@ -63,6 +69,7 @@ package com.focusgarden.app;
 
 public final class BuildConfig {
     public static final boolean DEBUG = $debug;
+    public static final boolean LOCAL_EMULATOR_DEBUG = $local_emulator_debug;
 }
 EOF
 find app/src/main/java "$work/gen" -name '*.java' -print0 |

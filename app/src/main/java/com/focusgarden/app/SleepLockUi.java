@@ -42,6 +42,8 @@ final class SleepLockUi extends Dialog {
     private final TextView promptView;
     private final TextView scheduleView;
     private final TextView wakeButton;
+    private final TextView delayBtn;
+    private final TextView exitBtn;
     private final FrameLayout dimBtn;
     private boolean hasPhotoBackdrop;
     private boolean dimmed;
@@ -201,12 +203,12 @@ final class SleepLockUi extends Dialog {
         bottomRow.addView(dimBtn);
         space(bottomRow, 10);
 
-        TextView delayBtn = glassButton(activity, "修改延后 (35分)", 0x26ffffff, 0x48ffffff);
+        delayBtn = glassButton(activity, "修改延后 (35分)", 0x26ffffff, 0x48ffffff);
         delayBtn.setOnClickListener(v -> handleDelayLock(v));
         weight(bottomRow, delayBtn);
         space(bottomRow, 10);
 
-        TextView exitBtn = glassButton(activity, state.isLayFlat() ? "暂停至重置" : "主动退出 (35分)", 0x42f04438, 0x70ff8a80);
+        exitBtn = glassButton(activity, state.isLayFlat() ? "暂停至重置" : "主动退出 (35分)", 0x42f04438, 0x70ff8a80);
         exitBtn.setOnClickListener(v -> handleExitLock(v));
         weight(bottomRow, exitBtn);
         content.addView(bottomRow, -1, -2);
@@ -251,7 +253,17 @@ final class SleepLockUi extends Dialog {
         applyDimState();
     }
 
+    private boolean showRuleLockToast(View view, long now) {
+        if (!state.isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
+        haptic(view, state.hapticFeedback, HapticKind.REJECT);
+        Toast.makeText(activity, "早睡与夜间锁机已锁定 · "
+                + RuleLockUi.formatUnlockTime(state.ruleLock.untilMs, ZoneId.systemDefault()) + " 解锁",
+                Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void handleDelayLock(View v) {
+        if (showRuleLockToast(v, System.currentTimeMillis())) return;
         long costMs = FocusState.SLEEP_CONFIG_COST_MINUTES * FocusState.MINUTE;
         if (!state.canAfford(costMs)) {
             haptic(v, state.hapticFeedback, HapticKind.REJECT);
@@ -265,7 +277,7 @@ final class SleepLockUi extends Dialog {
         }
         tapHaptic(v);
         FocusSheets.pickSleepStartClock(activity, state.sleepStart, newStart -> {
-            if (newStart == state.sleepStart) return;
+            if (newStart == state.sleepStart || showRuleLockToast(v, System.currentTimeMillis())) return;
             FocusState.SleepScheduleIssue issue = FocusState.sleepScheduleIssue(newStart, state.sleepEnd);
             if (issue != FocusState.SleepScheduleIssue.NONE) {
                 haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
@@ -277,6 +289,7 @@ final class SleepLockUi extends Dialog {
                     "入睡时间将修改为 " + clock(newStart) + "。\n\n" + (state.isLayFlat() ? "仅从储蓄罐扣除 35 分钟" : "扣除 35 分钟自由时间") + "，本轮早睡挑战不可领奖。",
                     "取消", "消耗 35 分钟延后", true, () -> {
                         long now = System.currentTimeMillis();
+                        if (showRuleLockToast(v, now)) return;
                         if (state.delayActiveSleepLock(newStart, state.sleepEnd, now, ZoneId.systemDefault())) {
                             haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                             onStateChanged.run();
@@ -291,6 +304,7 @@ final class SleepLockUi extends Dialog {
     }
 
     private void handleExitLock(View v) {
+        if (showRuleLockToast(v, System.currentTimeMillis())) return;
         if (state.isLayFlat()) {
             FocusSheets.confirmSuspendBedtime(activity, state, onStateChanged);
             return;
@@ -311,6 +325,7 @@ final class SleepLockUi extends Dialog {
                 "退出后今晚不再强制锁机，但会立即扣除 35 分钟自由时间（优先扣可用，不足扣储蓄罐），且今晚早睡挑战失败、明天不可领取奖励。",
                 "继续早睡", "消耗 35 分钟退出", true, () -> {
                     long now = System.currentTimeMillis();
+                    if (showRuleLockToast(v, now)) return;
                     if (state.exitActiveSleepLock(now, ZoneId.systemDefault())) {
                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                         onStateChanged.run();
@@ -323,6 +338,12 @@ final class SleepLockUi extends Dialog {
     }
 
     void update(long now) {
+        boolean locked = state.isRuleLocked(RuleLock.Item.EARLY_SLEEP, now);
+        MainActivity.setTextIfChanged(delayBtn, locked ? "修改已锁定" : "修改延后 (35分)");
+        MainActivity.setTextIfChanged(exitBtn, locked ? "退出已锁定"
+                : state.isLayFlat() ? "暂停至重置" : "主动退出 (35分)");
+        delayBtn.setAlpha(locked ? 0.65f : 1f);
+        exitBtn.setAlpha(locked ? 0.65f : 1f);
         ZoneId zone = ZoneId.systemDefault();
         long endMs = state.currentSleepWindowEndMs(now, zone);
         long remMs = Math.max(0L, endMs - now);

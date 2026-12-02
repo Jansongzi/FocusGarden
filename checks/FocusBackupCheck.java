@@ -27,13 +27,14 @@ final class FocusBackupCheck {
         Path dir = Files.createTempDirectory("songshi-backup-check");
         try {
             checkRoundTrip(dir);
+            checkRuleLockRoundTrip(dir);
             checkInvalidArchive(dir);
         } finally {
             try (var paths = Files.walk(dir)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
             }
         }
-        System.out.println("PASS: backup round trip, balances, 04:00, reward deduplication, custom images and inactive locks");
+        System.out.println("PASS: backup round trip, balances, 04:00, reward deduplication, custom images, inactive locks and RuleLock restore protection");
     }
 
     private static void checkRoundTrip(Path dir) throws Exception {
@@ -45,7 +46,10 @@ final class FocusBackupCheck {
         var point = state.areaCheckIn.savePoint(null, "图书馆", 100, fix, 30000);
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(point, fix, 30000, RESET - 2, ZONE));
         equal(15 * MINUTE, state.claimAreaCheckIn(RESET - 1, ZONE));
+        String previousDate = FocusState.date(RESET - 1, ZONE);
+        state.disciplinedDays.add(previousDate);
         var beforeReset = FocusStore.encode(state);
+        beforeReset.getJSONObject("days").getJSONObject(previousDate).remove("indulgentEligibleEarnedMs");
         equal(true, state.signIn(RESET, ZONE));
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(point, fix, 30000, RESET, ZONE));
         var pendingArea = FocusStore.encode(state);
@@ -97,6 +101,8 @@ final class FocusBackupCheck {
         }
         Files.writeString(images.resolve("cached-text"), "not a backup asset");
         Path bundle = dir.resolve("test.songshi-backup");
+        String currentDate = FocusState.date(RESET, ZONE);
+        state.day(currentDate).indulgentEligibleEarnedMs = 25 * MINUTE;
         String json = new JSONObject().put("format", 1).put("capturedAt", RESET + 5)
                 .put("state", FocusStore.encode(state)).toString();
         SongshiBackupArchive.write(bundle.toFile(), json, images.toFile());
@@ -110,6 +116,7 @@ final class FocusBackupCheck {
         FocusState restored = FocusStore.decodeBackup(new JSONObject(json).getJSONObject("state"), restoredImages.toFile());
         FocusBackupRestore.prepare(restored, RESET + 6, ZONE);
         equal(state.creditMs, restored.creditMs);
+        equal(25 * MINUTE, restored.day(currentDate).indulgentEligibleEarnedMs);
         equal(12 * MINUTE, restored.vaultMs);
         equal(7 * MINUTE, restored.offlineUnredeemedMs);
         equal(false, restored.signIn(RESET + 7, ZONE));
@@ -128,6 +135,8 @@ final class FocusBackupCheck {
         equal(true, restored.enabledBlockAppearances.contains(scene));
 
         var older = FocusStore.decodeBackup(beforeReset, images.toFile());
+        equal(FocusState.INDULGENT_DAILY_GOAL_MS, older.day(previousDate).indulgentEligibleEarnedMs);
+        equal(state.disciplinedProgress, older.disciplinedProgress);
         var fresh = new FocusState();
         fresh.applyFreshInstallDefaults(RESET + 6, ZONE);
         equal(false, FocusBackupRestore.rollsBackRewards(fresh, older, RESET - 1, 0));
@@ -148,6 +157,46 @@ final class FocusBackupCheck {
         FocusBackupRestore.prepare(pending, RESET + 6, ZONE);
         equal(15 * MINUTE, pending.claimAreaCheckIn(RESET + 7, ZONE));
         equal(0L, pending.claimAreaCheckIn(RESET + 8, ZONE));
+    }
+
+    private static void checkRuleLockRoundTrip(Path dir) throws Exception {
+        var state = new FocusState();
+        state.applyFreshInstallDefaults(RESET, ZONE);
+        var locked = List.of(RuleLock.Item.EARLY_SLEEP, RuleLock.Item.SETTINGS_GUARD);
+        equal(true, state.activateRuleLock(locked, 3, RESET, ZONE));
+        equal(true, state.strengthenRuleLock(List.of(RuleLock.Item.DAILY_CAPS, RuleLock.Item.USAGE_ACCESS),
+                4, RESET + MINUTE, ZONE));
+        var json = new JSONObject(FocusStore.encode(state).toString());
+        var lock = json.getJSONObject("ruleLock");
+        lock.getJSONArray("items").put("UNKNOWN_FUTURE_RULE");
+        state.sleepTargetEndMs = RESET + 23 * 60 * MINUTE;
+        json.put("sleepTargetEndMs", state.sleepTargetEndMs);
+        FocusState restored = FocusStore.decodeBackup(json, dir.toFile());
+        equal(state.ruleLock.items(), restored.ruleLock.items());
+        equal(RESET, restored.ruleLock.startedAtMs);
+        equal(RESET + 7 * RuleLock.DAY_MS, restored.ruleLock.untilMs);
+        equal(7, restored.ruleLock.totalDays);
+        equal(true, restored.guardSettingsDuringFocus);
+        equal(false, restored.canOpenGuardSettings(RuleLock.Item.USAGE_ACCESS, true, RESET + MINUTE));
+        equal(true, restored.canOpenGuardSettings(RuleLock.Item.USAGE_ACCESS, false, RESET + MINUTE));
+        FocusBackupRestore.prepare(restored, RESET + MINUTE, ZONE);
+        equal(true, restored.bedtime);
+        equal(state.sleepTargetEndMs, restored.sleepTargetEndMs);
+
+        json.remove("ruleLock");
+        var older = FocusStore.decodeBackup(json, dir.toFile());
+        equal(false, older.isRuleLockActive(RESET));
+        equal(0L, older.ruleLock.untilMs);
+        equal(false, FocusBackupRestore.canRestore(state, older, RESET, 0, RESET));
+        equal(false, FocusBackupRestore.canRestore(state, restored, RESET, 0, RESET + MINUTE));
+        equal(true, FocusBackupRestore.canRestore(state, older, RESET, 0, state.ruleLock.untilMs));
+
+        long expire = restored.ruleLock.untilMs;
+        FocusBackupRestore.prepare(restored, expire, ZONE);
+        equal(false, restored.isRuleLockActive(expire));
+        equal(0L, restored.ruleLock.untilMs);
+        equal(false, restored.bedtime);
+        equal(0L, restored.sleepTargetEndMs);
     }
 
     private static void checkInvalidArchive(Path dir) throws Exception {

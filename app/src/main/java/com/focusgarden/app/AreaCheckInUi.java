@@ -185,6 +185,7 @@ final class AreaCheckInUi {
     }
 
     private void edit(AreaCheckIn.Point point, double arrivalError) {
+        if (point != null && rejectLockedPointEdit()) return;
         pause();
         LinearLayout body = column(activity);
         EditText name = styledInput(activity, "打卡点名称，如图书馆", point == null ? "" : point.name(),
@@ -274,6 +275,7 @@ final class AreaCheckInUi {
             });
         });
         save.setOnClickListener(v -> {
+            if (point != null && rejectLockedPointEdit()) return;
             String value = name.getText().toString().trim();
             if (value.isEmpty()) {
                 name.setError("请输入打卡点名称");
@@ -294,7 +296,8 @@ final class AreaCheckInUi {
                 radius.setError("半径须大于设点定位误差，或重新获取位置");
                 return;
             }
-            var saved = state.areaCheckIn.savePoint(point, value, meters, center[0], centerCheckedAt[0]);
+            var saved = state.saveAreaPoint(point, value, meters, center[0], centerCheckedAt[0],
+                    System.currentTimeMillis());
             if (saved == null) {
                 toast("无法保存此点位，请重新定位。");
                 return;
@@ -303,13 +306,22 @@ final class AreaCheckInUi {
             onChanged.run();
             refresh();
         });
-        if (delete != null) delete.setOnClickListener(v -> confirmDialog(activity, R.drawable.ic_target,
-                RED_SOFT, RED, "删除打卡点？", point.name() + "的已打卡历史仍可查看。", "取消", "删除", true, () -> {
-                    if (!state.areaCheckIn.removePoint(point)) return;
-                    sheet.dismiss();
-                    onChanged.run();
-                    refresh();
-                }));
+        if (delete != null) delete.setOnClickListener(v -> {
+            if (rejectLockedPointEdit()) return;
+            confirmDialog(activity, R.drawable.ic_target, RED_SOFT, RED,
+                    "删除打卡点？", point.name() + "的已打卡历史仍可查看。", "取消", "删除", true, () -> {
+                        if (rejectLockedPointEdit() || !state.removeAreaPoint(point, System.currentTimeMillis())) return;
+                        sheet.dismiss();
+                        onChanged.run();
+                        refresh();
+                    });
+        });
+    }
+
+    private boolean rejectLockedPointEdit() {
+        if (state.canModifyOrDeleteAreaPoint(System.currentTimeMillis())) return false;
+        RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.AREA_POINTS);
+        return true;
     }
 
     private static String centerLabel(double accuracy) {

@@ -34,7 +34,14 @@ final class FocusBackupRestore {
         return !restored.earlySleepDays.containsAll(current.earlySleepDays);
     }
 
+    static boolean canRestore(FocusState current, FocusState restored, long capturedAt,
+                              long lastRestoredCapture, long now) {
+        return !current.isRuleLockActive(now)
+                && !rollsBackRewards(current, restored, capturedAt, lastRestoredCapture);
+    }
+
     static void prepare(FocusState state, long now, ZoneId zone) {
+        state.ruleLock.expireIfNeeded(now);
         state.phaseEnd = 0L;
         state.phaseRewardCursor = 0L;
         state.phaseDuration = 0L;
@@ -52,10 +59,12 @@ final class FocusBackupRestore {
         state.soberPausedMs = 0L;
         state.soberVaultPaid = 0L;
         state.soberPaidOn = "";
-        state.bedtime = false;
-        state.sleepTargetEndMs = 0L;
-        state.sleepLockBypassEndMs = 0L;
-        state.bedtimeSuspendedOn = "";
+        if (!state.isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) {
+            state.bedtime = false;
+            state.sleepTargetEndMs = 0L;
+            state.sleepLockBypassEndMs = 0L;
+            state.bedtimeSuspendedOn = "";
+        }
         state.stepBaselineDate = "";
         state.stepLastCounter = -1f;
         for (var plan : state.earlyWake.all()) {
