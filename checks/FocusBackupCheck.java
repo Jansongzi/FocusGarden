@@ -27,6 +27,7 @@ final class FocusBackupCheck {
         Path dir = Files.createTempDirectory("songshi-backup-check");
         try {
             checkRoundTrip(dir);
+            checkPausedStopwatchRoundTrip(dir);
             checkRuleLockRoundTrip(dir);
             checkInvalidArchive(dir);
         } finally {
@@ -157,6 +158,23 @@ final class FocusBackupCheck {
         FocusBackupRestore.prepare(pending, RESET + 6, ZONE);
         equal(15 * MINUTE, pending.claimAreaCheckIn(RESET + 7, ZONE));
         equal(0L, pending.claimAreaCheckIn(RESET + 8, ZONE));
+    }
+
+    private static void checkPausedStopwatchRoundTrip(Path dir) throws Exception {
+        var state = new FocusState();
+        long noon = RESET + 8 * 60 * MINUTE;
+        state.applyFreshInstallDefaults(noon, ZONE);
+        state.startOffline(noon);
+        state.pauseOffline(noon + 15 * MINUTE, ZONE);
+        var legacy = FocusStore.encode(state);
+        legacy.remove("offlineSessionPaused");
+        equal(true, FocusStore.decodeBackup(legacy, dir.toFile()).offlinePaused());
+
+        equal(7 * MINUTE, state.claimOffline(noon + 15 * MINUTE, ZONE));
+        var restored = FocusStore.decodeBackup(FocusStore.encode(state), dir.toFile());
+        equal(true, restored.offlinePaused());
+        FocusBackupRestore.prepare(restored, noon + 16 * MINUTE, ZONE);
+        equal(false, restored.offlineActive());
     }
 
     private static void checkRuleLockRoundTrip(Path dir) throws Exception {

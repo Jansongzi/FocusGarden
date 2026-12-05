@@ -173,7 +173,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private Boolean lastSoberBadgeActive;
     private Boolean lastStopwatchRunning;
     private Boolean lastHomeTimerActive;
-    private FocusSheets.LiveRefresh liveTimerSheet;
+    private FocusSheets.FocusTimer liveTimerSheet;
     private FocusSheets.LiveRefresh liveStepsSheet;
     private SoberModeUi.Timer soberTimer;
     private SleepLockUi sleepLockUi;
@@ -228,9 +228,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             } else {
                 updateHomeLive();
             }
-            if (liveTimerSheet != null && liveTimerSheet.isShowing()) {
-                liveTimerSheet.refresh();
-            }
+            updateDisciplineTimer(now);
             if (liveStepsSheet != null && liveStepsSheet.isShowing()) liveStepsSheet.refresh();
             updateSleepLock(now);
             earlyWakeUi.refresh(now);
@@ -361,6 +359,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             if (resumed && tab <= 1 && snap.accOk() != lastAccessibilityEnabled) redraw();
         });
+        updateDisciplineTimer(now);
         updateSleepLock(now);
         handleEarlyWakeShortcut(getIntent());
         updateSleepProtection(now);
@@ -395,6 +394,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         if (resumed) {
             long now = System.currentTimeMillis();
+            TimerReceiver.advance(this, now);
+            updateDisciplineTimer(now);
             updateSleepLock(now);
             handleEarlyWakeShortcut(intent);
             updateSleepProtection(now);
@@ -411,6 +412,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     boolean canShowAutomaticUpdate() {
         return isResumedForUpdate() && hasWindowFocus()
+                && !disciplineTimerActive()
                 && !earlyWakeUi.isShowing() && !areaCheckInUi.isShowing()
                 && !backupUi.blocksOtherPrompts()
                 && !isOnboardingActive() && !hasPendingOnboardingForCurrentScreen();
@@ -432,6 +434,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         backupUi.destroy();
         earlyWakeUi.destroy();
         areaCheckInUi.destroy();
+        if (liveTimerSheet != null) liveTimerSheet.dismiss();
         if (sleepLockUi != null) sleepLockUi.dismiss();
         if (soberTimer != null) soberTimer.dismiss();
         super.onDestroy();
@@ -440,6 +443,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void handleTimerShortcut(Intent intent) {
         if (intent == null || !intent.getBooleanExtra(EXTRA_CONFIRM_STOPWATCH, false)) return;
         intent.removeExtra(EXTRA_CONFIRM_STOPWATCH);
+        if (disciplineTimerActive()) return;
         switchTab(REDEEM_PAGE);
         confirmDisciplineStart(0, this::openStartedTimer);
     }
@@ -447,7 +451,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void handleEarlyWakeShortcut(Intent intent) {
         if (intent != null && EarlyWakeUi.OPEN_ACTION.equals(intent.getAction())) {
             intent.setAction(null);
-            showEarlyWake();
+            if (!disciplineTimerActive()) showEarlyWake();
         }
     }
 
@@ -1607,7 +1611,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         redeemHeaderTimerPill.setVisibility(View.GONE);
         redeemHeaderTimerPill.setOnClickListener(v -> {
             tapHaptic(v);
-            liveTimerSheet = FocusSheets.showFocusTimer(this, state, this::changed);
+            openStartedTimer();
         });
         boolean layFlat = state.rateMode == FocusState.RateMode.LAY_FLAT;
         boolean indulgent = state.rateMode == FocusState.RateMode.INDULGENT;
@@ -2244,7 +2248,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         expandBtn.setContentDescription("全屏自律表盘");
         expandBtn.setOnClickListener(v -> {
             tapHaptic(v);
-            liveTimerSheet = FocusSheets.showFocusTimer(this, state, this::changed);
+            openStartedTimer();
         });
         startBar.addView(expandBtn);
 
@@ -2288,7 +2292,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         homeTimerCountdownBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "进入全屏");
         homeTimerCountdownBtn.setActionListener(() -> {
             tapHaptic(homeTimerCountdownBtn);
-            liveTimerSheet = FocusSheets.showFocusTimer(this, state, this::changed);
+            openStartedTimer();
         });
         homeTimerCountdownRunRow.addView(homeTimerCountdownBtn, -1, -2);
         controls.addView(homeTimerIdleRow);
@@ -2303,7 +2307,22 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     void openStartedTimer() {
+        if (liveTimerSheet != null && liveTimerSheet.isShowing()) return;
         liveTimerSheet = FocusSheets.showFocusTimer(this, state, this::changed);
+    }
+
+    private boolean disciplineTimerActive() {
+        return state.offlineActive() || state.active();
+    }
+
+    private void updateDisciplineTimer(long now) {
+        if (!resumed) return;
+        if (liveTimerSheet != null && liveTimerSheet.isShowing()) {
+            liveTimerSheet.refresh();
+        } else if (disciplineTimerActive() && !state.isSleepLocked(now, ZoneId.systemDefault())
+                && !state.soberActive(now)) {
+            openStartedTimer();
+        }
     }
 
     static String disciplineStopHint(int mode) {
@@ -4006,11 +4025,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
         } else {
             redraw();
         }
-        updateSleepLock(System.currentTimeMillis());
-        earlyWakeUi.refresh(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        updateDisciplineTimer(now);
+        updateSleepLock(now);
+        earlyWakeUi.refresh(now);
     }
 
     private void updateSleepProtection(long now) {
+        if (disciplineTimerActive()) {
+            hideSleepProtection();
+            return;
+        }
         if (!resumed || backupUi.blocksOtherPrompts() || isOnboardingActive()
                 || hasPendingOnboardingForCurrentScreen()) return;
         if (earlyWakeUi.isShowing()) return;
@@ -4044,7 +4069,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (sleepLockUi != null) {
                 sleepLockUi.dismiss();
                 sleepLockUi = null;
-                if (sleepLockEndsAt > 0 && now >= sleepLockEndsAt) earlyWakeUi.afterSleepUnlock(now, zone);
+                if (sleepLockEndsAt > 0 && now >= sleepLockEndsAt && !disciplineTimerActive()) {
+                    earlyWakeUi.afterSleepUnlock(now, zone);
+                }
             }
             sleepLockEndsAt = 0L;
             return;
@@ -4225,7 +4252,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 || isOnboardingActive() || windowHost == null) {
             return;
         }
-        if (backupUi.offerInitialRestore()) return;
         long now = System.currentTimeMillis();
         if ((sleepLockUi != null && sleepLockUi.isShowing())
                 || (soberTimer != null && soberTimer.isShowing())
@@ -4235,6 +4261,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 || state.soberActive(now)) {
             return;
         }
+        if (backupUi.offerInitialRestore()) return;
 
         if (!state.isGuideCompleted(FocusState.GUIDE_DISCLAIMER)) {
             liveDisclaimerDialog = OnboardingUi.showDisclaimerDialog(this, state, () -> {

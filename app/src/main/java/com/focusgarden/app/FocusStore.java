@@ -297,6 +297,7 @@ final class FocusStore {
         state.offlineSessionStarted = root.optLong("offlineSessionStarted", 0L);
         state.offlineStartMs = root.optLong("offlineStartMs");
         state.offlineAccumulatedMs = root.optLong("offlineAccumulatedMs");
+        state.offlineSessionPaused = root.optBoolean("offlineSessionPaused", state.offlineAccumulatedMs > 0L);
         state.offlineEligibleAccumulatedMs = root.optLong("offlineEligibleAccumulatedMs", state.offlineAccumulatedMs);
         state.offlineUnredeemedMs = root.optLong("offlineUnredeemedMs");
         state.stopwatchCategory = state.disciplineCategory(root.optString("stopwatchCategory"));
@@ -916,6 +917,7 @@ final class FocusStore {
                 .put("offlineStartMs", state.offlineStartMs)
                 .put("offlineSessionStarted", state.offlineSessionStarted)
                 .put("offlineAccumulatedMs", state.offlineAccumulatedMs)
+                .put("offlineSessionPaused", state.offlineSessionPaused)
                 .put("offlineEligibleAccumulatedMs", state.offlineEligibleAccumulatedMs)
                 .put("offlineUnredeemedMs", state.offlineUnredeemedMs)
                 .put("stopwatchCategory", state.stopwatchCategory.id())

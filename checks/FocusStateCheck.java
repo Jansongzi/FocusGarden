@@ -261,6 +261,15 @@ final class FocusStateCheck {
         equal(2 * MINUTE, offline.claimOffline(noon + 22 * MINUTE, UTC));
         equal(7 * MINUTE, offline.creditMs);
 
+        var pausedClaim = new FocusState();
+        pausedClaim.startOffline(noon);
+        pausedClaim.pauseOffline(noon + 15 * MINUTE, UTC);
+        equal(5 * MINUTE, pausedClaim.claimOffline(noon + 16 * MINUTE, UTC));
+        equal(true, pausedClaim.offlinePaused());
+        equal(0L, pausedClaim.offlineElapsed(noon + 17 * MINUTE));
+        equal(0L, pausedClaim.stopOffline(noon + 17 * MINUTE, UTC));
+        equal(false, pausedClaim.offlineActive());
+
         // UsageStats sync reconciliation under MODERATE 3:1 (9m learning -> 3m)
         var sync = new FocusState();
         sync.rules.put(STUDY, new FocusState.Rule("Reading", LEARNING));

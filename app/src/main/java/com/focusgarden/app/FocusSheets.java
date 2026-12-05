@@ -60,6 +60,12 @@ final class FocusSheets {
         boolean isShowing();
     }
 
+    record FocusTimer(Dialog dialog, Runnable render) {
+        void refresh() { render.run(); }
+        boolean isShowing() { return dialog.isShowing(); }
+        void dismiss() { dialog.dismiss(); }
+    }
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String GITHUB_URL = "https://github.com/Jansongzi/FocusGarden";
     private static final String BILIBILI_URL = "https://space.bilibili.com/397555449?spm_id_from=333.1007.0.0";
@@ -81,7 +87,7 @@ final class FocusSheets {
         dialog.setOnDismissListener(d -> postReturn(activity, onDismissBack));
     }
 
-    static LiveRefresh showFocusTimer(MainActivity activity, FocusState state, Runnable onChanged) {
+    static FocusTimer showFocusTimer(MainActivity activity, FocusState state, Runnable onChanged) {
         Dialog dialog = new Dialog(activity, R.style.Theme_FocusGarden_Timer);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         TimerScene scene = new TimerScene(activity, TimerAppearance.Mode.FOCUS);
@@ -103,7 +109,9 @@ final class FocusSheets {
         space(idleTools, 8);
         FrameLayout close = iconBadge(activity, R.drawable.ic_close, TimerScene.CONTROL, TimerScene.TITLE, 36, 18, 11);
         TimerScene.markButton(close, "关闭自律模式页面");
-        close.setOnClickListener(v -> dialog.dismiss());
+        close.setOnClickListener(v -> {
+            if (!state.offlineActive() && !state.active()) dialog.dismiss();
+        });
         idleTools.addView(close);
         top.addView(idleTools);
         root.addView(top);
@@ -190,11 +198,20 @@ final class FocusSheets {
         Map<String, String> displayedApps = new LinkedHashMap<>();
         String[] lastLearningLabel = {null};
         int[] lastModeTab = {-1};
+        boolean[] showedActiveTimer = {false};
         Runnable refresh = () -> {
             long now = System.currentTimeMillis();
             boolean activeCountdown = state.active();
             boolean activeOffline = state.offlineActive();
             boolean active = activeCountdown || activeOffline;
+            if (showedActiveTimer[0] && !active) {
+                dialog.dismiss();
+                return;
+            }
+            if (active && !showedActiveTimer[0]) {
+                dialog.setCancelable(false);
+                showedActiveTimer[0] = true;
+            }
             boolean locked = state.isDisciplineLocked(now);
             int effectiveMode = activeOffline ? 0 : activeCountdown ? 1 : mode[0];
 
@@ -367,10 +384,7 @@ final class FocusSheets {
         rebuildSetup[0].run();
         refresh.run();
         scene.show(dialog);
-        return new LiveRefresh() {
-            @Override public void refresh() { refresh.run(); }
-            @Override public boolean isShowing() { return dialog.isShowing(); }
-        };
+        return new FocusTimer(dialog, refresh);
     }
 
     private static TextView durationOption(Context context, String title, boolean selected) {

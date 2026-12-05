@@ -449,6 +449,7 @@ final class FocusState {
 
     long offlineStartMs;
     long offlineSessionStarted;
+    boolean offlineSessionPaused;
     long offlineAccumulatedMs;
     long offlineEligibleAccumulatedMs;
     long offlineUnredeemedMs;
@@ -1853,7 +1854,7 @@ final class FocusState {
     }
 
     boolean offlinePaused() {
-        return offlineStartMs == 0L && offlineAccumulatedMs > 0L;
+        return !offlineRunning() && offlineSessionPaused;
     }
 
     boolean offlineActive() {
@@ -1874,6 +1875,7 @@ final class FocusState {
             offlineSessionStarted = now;
         }
         if (offlineStartMs == 0L) offlineStartMs = now;
+        offlineSessionPaused = false;
     }
 
     void pauseOffline(long now) {
@@ -1885,6 +1887,7 @@ final class FocusState {
             offlineEligibleAccumulatedMs += eligibleDisciplineMs(offlineStartMs, now, zone);
             offlineAccumulatedMs += Math.max(0L, now - offlineStartMs);
             offlineStartMs = 0L;
+            offlineSessionPaused = true;
         }
     }
 
@@ -1893,6 +1896,7 @@ final class FocusState {
         long elapsed = offlineElapsed(now);
         long eligible = offlineEligibleMs(now, zone);
         offlineStartMs = 0L;
+        offlineSessionPaused = false;
         offlineAccumulatedMs = 0L;
         offlineEligibleAccumulatedMs = 0L;
         if (elapsed <= 0L) return 0L;
@@ -3394,6 +3398,7 @@ final class FocusState {
         syncResetDay(now, zone);
         cancel();
         offlineStartMs = 0L;
+        offlineSessionPaused = false;
         offlineAccumulatedMs = 0L;
         offlineEligibleAccumulatedMs = 0L;
         bedtime = false;

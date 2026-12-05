@@ -51,6 +51,7 @@ final class FocusBackupRestore {
         state.inBreak = false;
         state.offlineStartMs = 0L;
         state.offlineSessionStarted = 0L;
+        state.offlineSessionPaused = false;
         state.offlineAccumulatedMs = 0L;
         state.offlineEligibleAccumulatedMs = 0L;
         state.soberSessionStarted = 0L;

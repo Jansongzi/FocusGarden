@@ -10,6 +10,7 @@ import java.util.UUID;
 final class AreaCheckIn {
     static final String CARD_KEY = "area";
     static final int DEFAULT_RADIUS_METERS = 100;
+    static final int MAX_RADIUS_METERS = 200;
     static final int REWARD_MINUTES = 15;
     static final long MAX_FIX_AGE_MS = 5_000L;
     private static final long MIN_SAMPLE_GAP_MS = 700L;
@@ -23,9 +24,17 @@ final class AreaCheckIn {
     record Fix(double latitude, double longitude, double accuracyMeters, long capturedAt, boolean mock) {}
 
     record Point(String id, String name, double latitude, double longitude, double accuracyMeters, int radiusMeters) {
-        boolean valid() {
+        Point {
+            radiusMeters = Math.min(radiusMeters, MAX_RADIUS_METERS);
+        }
+
+        boolean usable() {
+            return valid() && radiusMeters > accuracyMeters;
+        }
+
+        private boolean valid() {
             return id != null && !id.trim().isEmpty() && name != null && !name.trim().isEmpty()
-                    && validPosition(latitude, longitude, accuracyMeters) && radiusMeters > accuracyMeters;
+                    && validPosition(latitude, longitude, accuracyMeters) && radiusMeters > 0;
         }
     }
 
@@ -144,15 +153,20 @@ final class AreaCheckIn {
 
     Point savePoint(Point existing, String name, int radiusMeters, Fix center, long nowElapsed) {
         if (existing != null && points.get(existing.id()) != existing) return null;
+        if (radiusMeters > maxRadiusFor(existing)) return null;
         if ((center == null && existing == null) || name == null) return null;
         if (center != null && !fresh(center, nowElapsed)) return null;
         String id = existing == null ? UUID.randomUUID().toString() : existing.id();
         var point = new Point(id, name.trim(), center == null ? existing.latitude() : center.latitude(),
                 center == null ? existing.longitude() : center.longitude(),
                 center == null ? existing.accuracyMeters() : center.accuracyMeters(), radiusMeters);
-        if (!point.valid()) return null;
+        if (!point.usable()) return null;
         points.put(point.id(), point);
         return point;
+    }
+
+    static int maxRadiusFor(Point existing) {
+        return existing == null ? MAX_RADIUS_METERS : existing.radiusMeters();
     }
 
     boolean removePoint(Point point) {
@@ -208,7 +222,7 @@ final class AreaCheckIn {
     }
 
     static Match locate(Point point, Fix fix, long nowElapsed) {
-        if (!point.valid() || !fresh(fix, nowElapsed)) return Match.UNCERTAIN;
+        if (!point.usable() || !fresh(fix, nowElapsed)) return Match.UNCERTAIN;
         double distance = distance(point.latitude(), point.longitude(), fix.latitude(), fix.longitude());
         double uncertainty = point.accuracyMeters() + fix.accuracyMeters();
         if (distance + uncertainty <= point.radiusMeters()) return Match.INSIDE;
@@ -222,7 +236,7 @@ final class AreaCheckIn {
         double combinedError = centerError + arrivalError;
         if (combinedError < currentRadius) return 0;
         double rounded = Math.ceil((combinedError + 20.0) / 50.0) * 50.0;
-        return rounded <= Integer.MAX_VALUE ? (int) rounded : 0;
+        return rounded <= MAX_RADIUS_METERS ? (int) rounded : 0;
     }
 
     private static double distance(double fromLat, double fromLon, double toLat, double toLon) {

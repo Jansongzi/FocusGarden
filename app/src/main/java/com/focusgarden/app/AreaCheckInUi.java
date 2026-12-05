@@ -90,7 +90,7 @@ final class AreaCheckInUi {
             TextView modify = secondaryButton(activity, "编辑");
             modify.setOnClickListener(v -> {
                 tapHaptic(v);
-                edit(point, Double.NaN);
+                edit(point);
             });
             weight(actions, modify);
             space(actions, 8);
@@ -128,6 +128,10 @@ final class AreaCheckInUi {
     }
 
     private void startArrival(Dialog owner, TextView button, AreaCheckIn.Point point) {
+        if (!point.usable()) {
+            toast("设点误差超出打卡半径，请在打卡点重新获取位置。");
+            return;
+        }
         locate(owner, button, point, point.radiusMeters(), null, (located, error, bestAccuracy) -> {
             if (error != null) showArrivalFailure(owner, button, point, error, bestAccuracy);
             else arrive(owner, button, point, located);
@@ -159,33 +163,22 @@ final class AreaCheckInUi {
                                     double arrivalError) {
         String arrival = Double.isFinite(arrivalError) ? "约 " + metersLabel(arrivalError) : "未取得有效定位";
         String message = error + "\n设点误差约 " + metersLabel(point.accuracyMeters())
-                + "\n本次定位误差 " + arrival + "\n打卡半径 " + point.radiusMeters() + " 米";
-        String suggestion = radiusSuggestion(point.accuracyMeters(), arrivalError, point.radiusMeters());
-        if (!suggestion.isEmpty()) message += "\n\n" + suggestion;
+                + "\n本次定位误差 " + arrival + "\n打卡半径 " + point.radiusMeters() + " 米"
+                + "\n\n请靠近打卡点后重试。";
         LinearLayout actions = row(activity);
         TextView retry = primaryButton(activity, "重试");
         weight(actions, retry);
-        space(actions, 8);
-        TextView editRadius = secondaryButton(activity, "编辑半径");
-        weight(actions, editRadius);
         Dialog dialog = cardDialog(activity, R.drawable.ic_target, BLUE_SOFT, BLUE, "未能完成到达打卡",
                 message, actions, null, null, false, true, null);
         retry.setOnClickListener(v -> {
             dialog.dismiss();
             if (owner.isShowing()) startArrival(owner, button, point);
         });
-        editRadius.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (owner.isShowing()) edit(point, arrivalError);
-        });
     }
 
     private void edit(AreaCheckIn.Point point) {
-        edit(point, Double.NaN);
-    }
-
-    private void edit(AreaCheckIn.Point point, double arrivalError) {
         if (point != null && rejectLockedPointEdit()) return;
+        int maxRadius = AreaCheckIn.maxRadiusFor(point);
         pause();
         LinearLayout body = column(activity);
         EditText name = styledInput(activity, "打卡点名称，如图书馆", point == null ? "" : point.name(),
@@ -197,13 +190,14 @@ final class AreaCheckInUi {
         EditText radius = styledInput(activity, "打卡半径（米）", String.valueOf(
                 point == null ? AreaCheckIn.DEFAULT_RADIUS_METERS : point.radiusMeters()), InputType.TYPE_CLASS_NUMBER);
         body.addView(radius, -1, -2);
+        body.addView(text(activity, point == null ? "半径上限 " + maxRadius + " 米，保存后只可缩小。"
+                : "可将半径缩小，当前上限 " + maxRadius + " 米。", 12, INK_SUB, false), -1, -2);
         gap(body, 10);
         TextView locate = secondaryButton(activity, point == null ? "使用当前位置" : "重新获取当前位置");
         body.addView(locate, -1, -2);
         TextView centerStatus = text(activity, point == null ? "" : centerLabel(point.accuracyMeters()), 12, INK_SUB, false);
         body.addView(centerStatus, -1, -2);
-        TextView radiusHint = text(activity, point == null ? "" :
-                radiusSuggestion(point.accuracyMeters(), arrivalError, point.radiusMeters()), 12, INK_SUB, false);
+        TextView radiusHint = text(activity, "", 12, INK_SUB, false);
         body.addView(radiusHint, -1, -2);
         LinearLayout choices = row(activity);
         TextView useApproximate = primaryButton(activity, "使用此位置");
@@ -232,10 +226,11 @@ final class AreaCheckInUi {
             centerCheckedAt[0] = observation.observedAt();
             choices.setVisibility(View.GONE);
             centerStatus.setText(centerLabel(center[0].accuracyMeters()));
-            int meters = readRadius(radius);
-            double expectedArrivalError = Double.isFinite(arrivalError) ? arrivalError : center[0].accuracyMeters();
-            radiusHint.setText(meters == 0 ? "" : radiusSuggestion(center[0].accuracyMeters(),
-                    expectedArrivalError, meters));
+            if (point == null) {
+                int meters = readRadius(radius, maxRadius);
+                double accuracy = center[0].accuracyMeters();
+                radiusHint.setText(meters == 0 ? "" : radiusSuggestion(accuracy, accuracy, meters));
+            }
         };
         Consumer<AreaCheckIn.Observation> showApproximate = observation -> {
             offered[0] = observation;
@@ -256,7 +251,7 @@ final class AreaCheckInUi {
         });
         locate.setOnClickListener(v -> {
             tapHaptic(v);
-            int meters = readRadius(radius);
+            int meters = readRadius(radius, maxRadius);
             if (meters == 0) return;
             offered[0] = null;
             choices.setVisibility(View.GONE);
@@ -281,7 +276,7 @@ final class AreaCheckInUi {
                 name.setError("请输入打卡点名称");
                 return;
             }
-            int meters = readRadius(radius);
+            int meters = readRadius(radius, maxRadius);
             if (meters == 0) return;
             if (busyButton != null) {
                 toast("请等待定位完成。");
@@ -337,12 +332,12 @@ final class AreaCheckInUi {
         return suggested == 0 ? "" : "若定位误差相近，可考虑手动将半径改为 " + suggested + " 米。打卡范围也会扩大。";
     }
 
-    private static int readRadius(EditText radius) {
+    private static int readRadius(EditText radius, int maxRadius) {
         try {
             int value = Integer.parseInt(radius.getText().toString().trim());
-            if (value > 0) return value;
+            if (value > 0 && value <= maxRadius) return value;
         } catch (NumberFormatException ignored) {}
-        radius.setError("请输入大于 0 的整米数");
+        radius.setError("请输入 1 至 " + maxRadius + " 的整数");
         return 0;
     }
 

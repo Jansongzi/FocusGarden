@@ -14,6 +14,7 @@ final class AreaCheckInCheck {
         checkSparseCenterLocation();
         checkSparseArrival();
         checkApproximateCenterAndRadius();
+        checkRadiusLimits();
         checkRewardRollover();
         checkLayFlat();
         System.out.println("PASS: area drift, sparse indoor fixes and arrivals, 04:00 rollover and shared reward deduplication");
@@ -85,8 +86,29 @@ final class AreaCheckInCheck {
         equal(100, saved.radiusMeters());
         equal(90.0, saved.accuracyMeters());
         equal(AreaCheckIn.Match.UNCERTAIN, AreaCheckIn.locate(saved, approximate, ELAPSED));
-        var edited = area.savePoint(saved, saved.name(), 200, null, 0L);
-        equal(AreaCheckIn.Match.INSIDE, AreaCheckIn.locate(edited, approximate, ELAPSED));
+        equal(null, area.savePoint(saved, saved.name(), 200, null, 0L));
+        var larger = area.savePoint(null, "另一个打卡点", 200, offer.fix(), offer.observedAt());
+        equal(AreaCheckIn.Match.INSIDE, AreaCheckIn.locate(larger, approximate, ELAPSED));
+    }
+
+    private static void checkRadiusLimits() {
+        var area = new AreaCheckIn();
+        var center = fix(0, 10, ELAPSED);
+        equal(null, area.savePoint(null, "超大半径", 201, center, ELAPSED));
+        var point = area.savePoint(null, "图书馆", 100, center, ELAPSED);
+        equal(null, area.savePoint(point, point.name(), 101, center, ELAPSED));
+        var smaller = area.savePoint(point, point.name(), 80, null, ELAPSED);
+        equal(80, smaller.radiusMeters());
+        equal(null, area.savePoint(smaller, smaller.name(), 100, null, ELAPSED));
+
+        area.restore(new AreaCheckIn.Point("old", "旧点位", 0, 0, 10, 10_000));
+        var oldPoint = area.point("old");
+        equal(200, oldPoint.radiusMeters());
+        equal(AreaCheckIn.Match.OUTSIDE, AreaCheckIn.locate(oldPoint, fix(400, 10, ELAPSED), ELAPSED));
+        area.restore(new AreaCheckIn.Point("inaccurate", "低精度旧点位", 0, 0, 250, 500));
+        var inaccurate = area.point("inaccurate");
+        equal(false, inaccurate.usable());
+        equal(true, area.savePoint(inaccurate, inaccurate.name(), 200, center, ELAPSED).usable());
     }
 
     private static void checkSparseArrival() {
@@ -159,9 +181,9 @@ final class AreaCheckInCheck {
         equal(null, capture.accept("gps", fix(80, 8, ELAPSED + 2_000), ELAPSED + 2_000));
         var center = capture.accept("gps", fix(81, 6, ELAPSED + 3_000), ELAPSED + 3_000).fix();
         equal(6.0, center.accuracyMeters());
-        var edited = area.savePoint(point, "自习室", 120, center, ELAPSED + 3_000);
+        var edited = area.savePoint(point, "自习室", 80, center, ELAPSED + 3_000);
         equal(point.id(), edited.id());
-        equal(120, edited.radiusMeters());
+        equal(80, edited.radiusMeters());
         equal(AreaCheckIn.Result.CHANGED_POINT, area.arrive(point, inside.fix(), ELAPSED + 5_000,
                 at("2026-11-27T03:00:00+08:00"), java.time.LocalDate.of(2026, 11, 26), false));
     }
