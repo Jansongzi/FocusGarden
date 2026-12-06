@@ -353,6 +353,18 @@ final class FocusStore {
         }
         state.freeLearningSlotUsed = root.optBoolean("freeLearningSlotUsed", false);
         state.freeHabitSlotUsed = root.optBoolean("freeHabitSlotUsed", false);
+        state.totalUrgeResistedCount = Math.max(0, root.optInt("totalUrgeResistedCount", 0));
+        state.archivedAbstinenceMs = Math.max(0L, root.optLong("archivedAbstinenceMs", 0L));
+        state.archivedAbstinenceEarnedMinutes = Math.max(0, root.optInt("archivedAbstinenceEarnedMinutes", 0));
+        state.harvestedTrees.clear();
+        JSONObject harvestedObj = root.optJSONObject("harvestedTrees");
+        for (Iterator<String> i = keys(harvestedObj); i.hasNext();) {
+            String key = i.next();
+            int count = harvestedObj.optInt(key, 0);
+            if (key != null && !key.isEmpty() && count > 0) {
+                state.harvestedTrees.put(key, count);
+            }
+        }
 
         state.timeAwarenessBar = root.optBoolean("timeAwarenessBar", true);
         state.layFlatAuraEffect = root.optBoolean("layFlatAuraEffect", true);
@@ -467,6 +479,9 @@ final class FocusStore {
             if (row.has("totalEarnedMinutes")) {
                 abs.totalEarnedMinutes = Math.max(0, row.optInt("totalEarnedMinutes", 0));
             }
+            abs.urgeResistedCount = Math.max(0, row.optInt("urgeResistedCount", 0));
+            abs.treeSpecies = FocusState.normalizeTreeSpecies(row.optString("treeSpecies", ""), abs.targetHours);
+            abs.stageStartedMs = row.optLong("stageStartedMs", abs.startedMs);
             abs.previousStartedMs = Math.max(0L, row.optLong("previousStartedMs", 0L));
             abs.previousStartedForDate = row.optString("previousStartedForDate", "");
             abs.previouslyClaimedTargetHours = row.optInt("previouslyClaimedTargetHours", 0);
@@ -825,6 +840,15 @@ final class FocusStore {
         }
     }
 
+    void debugReplaceState(JSONObject root) throws JSONException {
+        if (!BuildConfig.DEBUG) throw new SecurityException("Debug only");
+        FocusState fresh = new FocusState();
+        fresh.indulgentLockPermissions = state.indulgentLockPermissions;
+        load(root, fresh, imageDirectory(appContext));
+        state = fresh;
+        save();
+    }
+
     static JSONObject encode(FocusState state) throws JSONException {
         JSONArray blockAppearances = new JSONArray();
         for (FocusState.BlockAppearance appearance : state.blockAppearances.values()) {
@@ -946,6 +970,10 @@ final class FocusStore {
                 .put("rewardsSeeded", state.rewardsSeeded)
                 .put("freeLearningSlotUsed", state.freeLearningSlotUsed)
                 .put("freeHabitSlotUsed", state.freeHabitSlotUsed)
+                .put("totalUrgeResistedCount", state.totalUrgeResistedCount)
+                .put("archivedAbstinenceMs", state.archivedAbstinenceMs)
+                .put("archivedAbstinenceEarnedMinutes", state.archivedAbstinenceEarnedMinutes)
+                .put("harvestedTrees", new JSONObject(state.harvestedTrees))
                 .put("timeAwarenessBar", state.timeAwarenessBar)
                 .put("layFlatAuraEffect", state.layFlatAuraEffect)
                 .put("themeAtmosphereMotion", state.themeAtmosphereMotion)
@@ -1011,6 +1039,9 @@ final class FocusStore {
                     .put("createdMs", a.createdMs)
                     .put("rewardGuardUntilMs", a.rewardGuardUntilMs)
                     .put("totalEarnedMinutes", a.totalEarnedMinutes)
+                    .put("urgeResistedCount", a.urgeResistedCount)
+                    .put("treeSpecies", a.resolvedTreeSpecies())
+                    .put("stageStartedMs", a.stageStartedMs)
                     .put("previousStartedMs", a.previousStartedMs)
                     .put("previousStartedForDate", a.previousStartedForDate)
                     .put("previouslyClaimedTargetHours", a.previouslyClaimedTargetHours)

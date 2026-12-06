@@ -37,6 +37,8 @@ final class FocusStateCheck {
         checkFreshInstallAndOnboarding(noon);
         checkScopedRules(noon);
         checkSleepProtectionAndManualLearning(noon);
+        checkAbstinenceGarden(noon);
+        checkAbstinenceTrees(noon);
         equal(3, FocusState.INDULGENT_UNLOCK_DAYS);
         equal(5, FocusState.MAX_INDULGENT_CARDS);
         equal(2, FocusState.INDULGENT_CARDS_PER_LAY_FLAT);
@@ -1482,57 +1484,177 @@ final class FocusStateCheck {
 
         // Backdate guard locks reward for min(targetMs, 24h)
         long bdNow = at("2026-11-24T12:00:00Z");
-        ac.addAbstinenceTracked("bd24", "回溯测试24", bdNow - 30L * 60 * MINUTE, 24, 15, "", 0.0, 0, null, bdNow);
-        equal(true, ac.abstinenceReached(ac.abstinences.get("bd24"), bdNow));
-        equal(false, ac.canClaimAbstinence(ac.abstinences.get("bd24"), bdNow));
-        equal(FocusState.ABSTINENCE_BACKDATE_GUARD_MS, ac.abstinenceGuardRemainingMs(ac.abstinences.get("bd24"), bdNow));
-        equal(0L, ac.claimAbstinence("bd24", bdNow, UTC));
-        ac.addAbstinenceTracked("bd12", "回溯测试12", bdNow - 15L * 60 * MINUTE, 12, 10, "", 0.0, 0, null, bdNow);
-        equal(12L * 60 * MINUTE, ac.abstinenceGuardRemainingMs(ac.abstinences.get("bd12"), bdNow));
-        equal(true, ac.canClaimAbstinence(ac.abstinences.get("bd12"), bdNow + 12L * 60 * MINUTE));
+        var bdState = new FocusState();
+        bdState.addAbstinenceTracked("bd24", "回溯测试24", bdNow - 30L * 60 * MINUTE, 24, 15, "", 0.0, 0, null, bdNow);
+        equal(true, bdState.abstinenceReached(bdState.abstinences.get("bd24"), bdNow));
+        equal(false, bdState.canClaimAbstinence(bdState.abstinences.get("bd24"), bdNow));
+        equal(FocusState.ABSTINENCE_BACKDATE_GUARD_MS, bdState.abstinenceGuardRemainingMs(bdState.abstinences.get("bd24"), bdNow));
+        equal(0L, bdState.claimAbstinence("bd24", bdNow, UTC));
+        bdState.addAbstinenceTracked("bd12", "回溯测试12", bdNow - 15L * 60 * MINUTE, 12, 10, "", 0.0, 0, null, bdNow);
+        equal(12L * 60 * MINUTE, bdState.abstinenceGuardRemainingMs(bdState.abstinences.get("bd12"), bdNow));
+        equal(true, bdState.canClaimAbstinence(bdState.abstinences.get("bd12"), bdNow + 12L * 60 * MINUTE));
 
         // Config change cost & relapse run trigger / same-day calendar undo restoration
-        FocusState.Abstinence bdItem = ac.abstinences.get("bd24");
-        equal(15, ac.abstinenceConfigCostMinutes(bdItem, 12, 15));
-        equal(15, ac.abstinenceConfigCostMinutes(bdItem, 24, 25));
-        equal(0, ac.abstinenceConfigCostMinutes(bdItem, 72, 15));
+        FocusState.Abstinence bdItem = bdState.abstinences.get("bd24");
+        equal(15, bdState.abstinenceConfigCostMinutes(bdItem, 12, 15));
+        equal(15, bdState.abstinenceConfigCostMinutes(bdItem, 24, 25));
+        equal(0, bdState.abstinenceConfigCostMinutes(bdItem, 72, 15));
         equal("ac2", ac.linkedAbstinenceForPackage("com.example.video").id);
 
+        var relState = new FocusState();
         long originalStart = acNextDay - 50L * 60 * MINUTE;
-        ac.addAbstinenceTracked("rel", "戒喝奶茶", originalStart, 24, 10, "省钱", 15.0, 0, null, originalStart);
-        ac.resetAbstinence("rel", acNextDay, UTC, true, "夜宵摊前没忍住", "熬夜");
-        FocusState.Abstinence relItem = ac.abstinences.get("rel");
+        relState.addAbstinenceTracked("rel", "戒喝奶茶", originalStart, 24, 10, "省钱", 15.0, 0, null, originalStart);
+        relState.resetAbstinence("rel", acNextDay, UTC, true, "夜宵摊前没忍住", "熬夜");
+        FocusState.Abstinence relItem = relState.abstinences.get("rel");
         equal(1, relItem.relapseCount);
         equal(1, relItem.runs.size());
         equal("熬夜", relItem.runs.get(0).triggerTag());
         equal(acNextDay, relItem.startedMs);
         // Undo today's relapse from calendar restores originalStart & clears trigger
-        ac.setAbstinenceCalendarRecord("rel", LocalDate.of(2026, 11, 25), false, "", "", acNextDay + 60_000L, UTC);
+        relState.setAbstinenceCalendarRecord("rel", LocalDate.of(2026, 11, 25), false, "", "", acNextDay + 60_000L, UTC);
         equal(0, relItem.relapseCount);
         equal(originalStart, relItem.startedMs);
         equal(0, relItem.runs.size());
-        equal(true, ac.abstinenceCleanDaysLast30(relItem, acNextDay + 60_000L, UTC) >= 2);
+        equal(true, relState.abstinenceCleanDaysLast30(relItem, acNextDay + 60_000L, UTC) >= 2);
 
         // A backfilled relapse closes its run at the end of the selected day, including on undo.
+        var backfillState = new FocusState();
         long backfillStart = at("2026-11-20T12:00:00Z");
         LocalDate backfillDate = LocalDate.of(2026, 11, 21);
-        ac.addAbstinence("backfill", "历史破戒补记", backfillStart, 24, 10);
-        var backfill = ac.abstinences.get("backfill");
-        ac.setAbstinenceCalendarRecord("backfill", backfillDate, true, "", "无聊", acNextDay, UTC);
+        backfillState.addAbstinence("backfill", "历史破戒补记", backfillStart, 24, 10);
+        var backfill = backfillState.abstinences.get("backfill");
+        backfillState.setAbstinenceCalendarRecord("backfill", backfillDate, true, "", "无聊", acNextDay, UTC);
         equal(at("2026-11-22T00:00:00Z"), backfill.startedMs);
         equal(36L * 60 * MINUTE, backfill.longestMs);
-        ac.setAbstinenceCalendarRecord("backfill", backfillDate, false, "", "", acNextDay, UTC);
+        backfillState.setAbstinenceCalendarRecord("backfill", backfillDate, false, "", "", acNextDay, UTC);
         equal(backfillStart, backfill.startedMs);
         equal(0, backfill.runs.size());
 
         // Undoing a mistaken reset preserves an already-claimed reward for that stage.
         long rewardDay = at("2026-11-26T10:00:00Z");
-        equal(10L * MINUTE, ac.claimAbstinence("backfill", rewardDay, UTC));
-        ac.resetAbstinence("backfill", rewardDay + MINUTE, UTC, true);
-        ac.setAbstinenceCalendarRecord("backfill", LocalDate.of(2026, 11, 26), false, "", "",
+        equal(10L * MINUTE, backfillState.claimAbstinence("backfill", rewardDay, UTC));
+        backfillState.resetAbstinence("backfill", rewardDay + MINUTE, UTC, true);
+        backfillState.setAbstinenceCalendarRecord("backfill", LocalDate.of(2026, 11, 26), false, "", "",
                 rewardDay + 2 * MINUTE, UTC);
         equal(true, backfill.rewardClaimed);
-        equal(0L, ac.claimAbstinence("backfill", at("2026-11-27T10:00:00Z"), UTC));
+        equal(0L, backfillState.claimAbstinence("backfill", at("2026-11-27T10:00:00Z"), UTC));
+    }
+
+    private static void checkAbstinenceGarden(long noon) {
+        equal(0, FocusState.abstinenceGardenStageForDays(0));
+        equal(1, FocusState.abstinenceGardenStageForDays(1));
+        equal(1, FocusState.abstinenceGardenStageForDays(2));
+        equal(2, FocusState.abstinenceGardenStageForDays(3));
+        equal(2, FocusState.abstinenceGardenStageForDays(6));
+        equal(3, FocusState.abstinenceGardenStageForDays(7));
+        equal(3, FocusState.abstinenceGardenStageForDays(29));
+        equal(4, FocusState.abstinenceGardenStageForDays(30));
+
+        long dayMs = 24L * 60L * MINUTE;
+        var garden = new FocusState();
+        equal(0, garden.totalAbstinenceDays(noon));
+        equal(0, garden.abstinenceGardenStage(noon));
+
+        garden.addAbstinenceTracked("g1", "戒刷短视频", noon - 3L * dayMs, 24, 15, "专注", 0.0, 1,
+                null, noon - 4L * dayMs);
+        equal(3, garden.totalAbstinenceDays(noon));
+        equal(2, garden.abstinenceGardenStage(noon));
+        equal(15 * MINUTE, garden.claimAbstinence("g1", noon, UTC));
+        equal(15, garden.totalAbstinenceEarnedMinutes());
+
+        // Single relapse does not wither the plant or drop cumulative days.
+        garden.resetAbstinence("g1", noon + 2 * 60 * MINUTE, UTC, true, "看太晚", "熬夜");
+        equal(3, garden.totalAbstinenceDays(noon + 2 * 60 * MINUTE));
+        equal(2, garden.abstinenceGardenStage(noon + 2 * 60 * MINUTE));
+
+        // Same-day calendar undo preserves continuous duration without double counting.
+        LocalDate relapseDay = Instant.ofEpochMilli(noon + 2 * 60 * MINUTE).atZone(UTC).toLocalDate();
+        garden.setAbstinenceCalendarRecord("g1", relapseDay, false, "", "", noon + 5 * 60 * MINUTE, UTC);
+        equal(3L * dayMs + 5 * 60 * MINUTE, garden.totalAbstinencePersistedMs(noon + 5 * 60 * MINUTE));
+
+        // Urge rescue counting.
+        garden.recordAbstinenceUrgeResisted("g1", noon + 6 * 60 * MINUTE, UTC);
+        equal(1, garden.totalUrgeResistedCount);
+        equal(1, garden.abstinences.get("g1").urgeResistedCount);
+
+        // Removing an item archives its cumulative growth & earned minutes.
+        garden.addAbstinenceTracked("g2", "戒奶茶", noon - 4L * dayMs, 24, 10, "", 12.0, 0,
+                null, noon - 5L * dayMs);
+        equal(7, garden.totalAbstinenceDays(noon + 6 * 60 * MINUTE));
+        equal(3, garden.abstinenceGardenStage(noon + 6 * 60 * MINUTE));
+        equal(true, garden.removeAbstinence("g1", noon + 10 * 60 * MINUTE));
+        equal(7, garden.totalAbstinenceDays(noon + 10 * 60 * MINUTE));
+        equal(3, garden.abstinenceGardenStage(noon + 10 * 60 * MINUTE));
+        equal(15, garden.totalAbstinenceEarnedMinutes());
+        equal(1, garden.totalUrgeResistedCount);
+    }
+
+    private static void checkAbstinenceTrees(long noon) {
+        equal("lemon", FocusState.defaultTreeSpeciesForHours(24));
+        equal("apple", FocusState.defaultTreeSpeciesForHours(72));
+        equal("lemon", FocusState.normalizeTreeSpecies("lemon", 72));
+        equal("apple", FocusState.normalizeTreeSpecies("unknown", 72));
+
+        long hrMs = 60L * MINUTE;
+        var orchard = new FocusState();
+        long start1 = noon - 12L * hrMs;
+        orchard.addAbstinenceTracked("t1", "戒睡前刷屏", start1, 24, 15, "早睡", 0.0, 2,
+                null, start1, "");
+        FocusState.Abstinence t1 = orchard.abstinences.get("t1");
+        equal("lemon", t1.resolvedTreeSpecies());
+        float midProg = orchard.abstinenceStageProgress(t1, noon);
+        equal(true, midProg >= 0.49f && midProg <= 0.51f);
+
+        long reach1 = noon + 12L * hrMs;
+        equal(1.0f, orchard.abstinenceStageProgress(t1, reach1));
+        equal(15L * MINUTE, orchard.claimAbstinence("t1", reach1, UTC));
+        equal(1, orchard.totalHarvestedTrees());
+        equal(1, orchard.harvestedTrees.getOrDefault("lemon", 0));
+
+        long advAt = reach1 + hrMs;
+        equal(72, orchard.advanceAbstinenceStage("t1", "apple", advAt, UTC));
+        equal(start1, t1.startedMs);
+        equal(advAt, t1.stageStartedMs);
+        equal("apple", t1.resolvedTreeSpecies());
+        equal(false, t1.rewardClaimed);
+        equal(0.0f, orchard.abstinenceStageProgress(t1, advAt));
+        long targetEnd2 = start1 + 72L * hrMs;
+        long mid2 = advAt + (targetEnd2 - advAt) / 2L;
+        float mid2Prog = orchard.abstinenceStageProgress(t1, mid2);
+        equal(true, mid2Prog >= 0.49f && mid2Prog <= 0.51f);
+
+        // Relapse resets current sapling while preserving harvested orchard trees.
+        long relapseAt = advAt + 2L * hrMs;
+        orchard.resetAbstinence("t1", relapseAt, UTC, true, "失误", "熬夜");
+        equal(relapseAt, t1.stageStartedMs);
+        equal(0.0f, orchard.abstinenceStageProgress(t1, relapseAt));
+        equal(1, orchard.totalHarvestedTrees());
+        equal(1, orchard.harvestedTrees.getOrDefault("lemon", 0));
+
+        // Custom reward harvest also records harvested orchard count.
+        long start2 = relapseAt - 72L * hrMs;
+        orchard.addAbstinenceTrackedMinutes("t2", "戒奶茶", start2, 72 * 60, 15, "省钱", 15.0, 0,
+                null, start2, "看一场电影", "apple");
+        equal(true, orchard.claimCustomAbstinenceReward("t2", relapseAt, UTC));
+        equal(2, orchard.totalHarvestedTrees());
+        equal(1, orchard.harvestedTrees.getOrDefault("apple", 0));
+
+        // Enforce max 3 simultaneous active targets & support all 6 species.
+        equal(3, FocusState.MAX_ACTIVE_ABSTINENCES);
+        for (String spId : FocusState.TREE_SPECIES_IDS) {
+            equal(spId, FocusState.normalizeTreeSpecies(spId, 24));
+        }
+        equal(true, orchard.canAddAbstinence());
+        equal(true, orchard.addAbstinenceTracked("t3", "戒外卖", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "peach"));
+        equal(false, orchard.canAddAbstinence());
+        equal(false, orchard.addAbstinenceTracked("t4", "第4个目标", relapseAt, 24, 10, "", 0.0, 0, null, relapseAt, "orange"));
+        equal(3, orchard.abstinences.size());
+        equal(true, orchard.removeAbstinence("t2", relapseAt));
+        equal(true, orchard.canAddAbstinence());
+        equal(true, orchard.addAbstinenceTracked("t4", "第4个目标", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "cherry"));
+        equal(10L * MINUTE, orchard.claimAbstinence("t4", relapseAt, UTC));
+        equal(1, orchard.harvestedTrees.getOrDefault("cherry", 0));
+        equal(3, orchard.totalHarvestedTrees());
     }
 
     private static void checkSleepProtectionAndManualLearning(long noon) {

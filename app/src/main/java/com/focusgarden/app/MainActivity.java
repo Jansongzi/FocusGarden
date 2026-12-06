@@ -25,6 +25,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
@@ -36,6 +37,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.lang.ref.WeakReference;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -73,13 +75,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("M月d日 E", Locale.SIMPLIFIED_CHINESE);
     private static final DateTimeFormatter TIME_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
 
+    private static WeakReference<MainActivity> debugActiveActivity;
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private int tab;
     private int rulesParentTab;
     private boolean rulesFromSettings;
     private UpdatePanel updatePanel;
-    private int pendingSlideDir;
-    private int pendingPageTransition;
+    private int pendingSubTabDir;
     private int ruleCategory;
     private int dayOffset;
     private int insightsMode;
@@ -91,9 +94,22 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private Object homeBackCallback;
 
     private FocusState state;
+    private FrameLayout stageHost;
+    private FrameLayout activeStage;
     private ScrollView scroll;
     private LinearLayout pages;
+    private View navSeparator;
+    private FrameLayout navBarHost;
+    private View navIndicatorPill;
     private LinearLayout navBar;
+    private LinearLayout[] navTabLinks;
+    private FrameLayout[] navTabIconSlots;
+    private ImageView[] navTabIcons;
+    private TextView[] navTabLabels;
+    private ValueAnimator tabTransitionAnim;
+    private ValueAnimator navPillAnim;
+    private ValueAnimator navBarVisAnim;
+    private int tabTransitionToken;
 
     // Swipe gesture tracking
     private float swipeDownX;
@@ -158,7 +174,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private long displayedVoucherClaimableMin = -1L;
     private long displayedVoucherEarnedMin = -1L;
     private String selectedAbstinenceId;
+    private String openedAbstinenceDetailId;
     private AbstinenceUi.Dashboard abstinenceDashboard;
+    private AbstinenceUi.GardenHeroCard abstinenceGardenHero;
+    private final List<AbstinenceUi.ActiveAbstinenceCard> liveAbstinenceCards = new ArrayList<>();
     private LocalDate abstinenceDiaryDate;
     private String abstinenceDiaryProject;
     private String lastLogicDate = "";
@@ -193,6 +212,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private View rulesGuideTarget;
     private LayFlatAuraView layFlatAuraOverlay;
     private ThemeAtmosphereView themeAtmosphereView;
+    private View abstinenceParallaxTarget;
     private final List<AbstinenceTicker> liveAbstinenceTickers = new ArrayList<>();
     private final Runnable onboardingTrigger = this::maybeTriggerOnboarding;
 
@@ -258,6 +278,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (BuildConfig.DEBUG) debugActiveActivity = new WeakReference<>(this);
         state = FocusStore.get(this).state;
         backupUi = new BackupUi(this, saved);
         earlyWakeUi = new EarlyWakeUi(this, state, this::changed);
@@ -326,11 +347,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     @Override protected void onStart() {
         super.onStart();
-        updatePanel.checkAutomatically();
+        if (state.isGuideCompleted(FocusState.GUIDE_DISCLAIMER)) updatePanel.checkAutomatically();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (BuildConfig.DEBUG) {
+            state = FocusStore.get(this).state;
+            debugActiveActivity = new WeakReference<>(this);
+        }
         resumed = true;
         long now = System.currentTimeMillis();
         TimerReceiver.advance(this, now);
@@ -389,7 +414,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+        if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && state.isGuideCompleted(FocusState.GUIDE_DISCLAIMER)) {
             updatePanel.checkAutomatically();
         }
         if (resumed) {
@@ -429,6 +455,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             activeSpotlight = null;
         }
         if (layFlatAuraOverlay != null) layFlatAuraOverlay.release();
+        cancelAllShellTransitions();
         cancelVaultToggleAnimator();
         updatePanel.dismiss();
         backupUi.destroy();
@@ -437,6 +464,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (liveTimerSheet != null) liveTimerSheet.dismiss();
         if (sleepLockUi != null) sleepLockUi.dismiss();
         if (soberTimer != null) soberTimer.dismiss();
+        if (debugActiveActivity != null && debugActiveActivity.get() == this) {
+            debugActiveActivity = null;
+        }
         super.onDestroy();
     }
 
@@ -470,7 +500,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             boolean reopenSettings = rulesFromSettings;
             rulesFromSettings = false;
             switchTab(rulesParentTab);
-            if (reopenSettings) main.postDelayed(this::openSettings, 140);
+            if (reopenSettings) main.postDelayed(this::openSettings, 220);
         } else {
             switchTab(0);
         }
@@ -761,6 +791,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         insightsGuideTarget = null;
         rulesGuideTarget = null;
         abstinenceDashboard = null;
+        abstinenceGardenHero = null;
+        abstinenceParallaxTarget = null;
+        liveAbstinenceCards.clear();
         liveAbstinenceTickers.clear();
     }
 
@@ -779,38 +812,63 @@ public final class MainActivity extends Activity implements SensorEventListener 
         redeemClaimInFlight = false;
     }
 
-    private void render() {
+    private void cancelTabTransition() {
+        tabTransitionToken++;
+        if (tabTransitionAnim != null) {
+            ValueAnimator anim = tabTransitionAnim;
+            tabTransitionAnim = null;
+            anim.cancel();
+        }
+        cleanupStageChildren();
+    }
+
+    private void cleanupStageChildren() {
+        if (stageHost == null) return;
+        for (int i = stageHost.getChildCount() - 1; i >= 0; i--) {
+            View child = stageHost.getChildAt(i);
+            if (child != activeStage) {
+                child.animate().cancel();
+                child.setLayerType(View.LAYER_TYPE_NONE, null);
+                stageHost.removeViewAt(i);
+            }
+        }
+        if (activeStage != null) {
+            activeStage.setLayerType(View.LAYER_TYPE_NONE, null);
+            activeStage.setTranslationX(0f);
+            activeStage.setAlpha(1f);
+            activeStage.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void cancelAllShellTransitions() {
+        cancelTabTransition();
+        if (navPillAnim != null) {
+            ValueAnimator anim = navPillAnim;
+            navPillAnim = null;
+            anim.cancel();
+        }
+        if (navBarVisAnim != null) {
+            ValueAnimator anim = navBarVisAnim;
+            navBarVisAnim = null;
+            anim.cancel();
+        }
+        if (navBarHost != null) {
+            navBarHost.setLayerType(View.LAYER_TYPE_NONE, null);
+            navBarHost.setTranslationY(0f);
+            navBarHost.setAlpha(1f);
+        }
+        if (navSeparator != null) {
+            navSeparator.setAlpha(1f);
+        }
+    }
+
+    private FrameLayout buildTabStage() {
         themeAtmosphereView = null;
         homeScrim = null;
         homeFloatingSettings = null;
         homeFloatingActions = null;
         homeSignIn = null;
-        LinearLayout root = column(this);
-        root.setBackgroundColor(PAPER);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int left, top, right, bottom;
-            if (Build.VERSION.SDK_INT >= 30) {
-                var edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                left = edges.left;
-                top = edges.top;
-                right = edges.right;
-                bottom = edges.bottom;
-            } else {
-                left = insets.getSystemWindowInsetLeft();
-                top = insets.getSystemWindowInsetTop();
-                right = insets.getSystemWindowInsetRight();
-                bottom = insets.getSystemWindowInsetBottom();
-            }
-            if (view.getPaddingLeft() != left || view.getPaddingRight() != right
-                    || view.getPaddingBottom() != bottom) view.setPadding(left, 0, right, bottom);
-            if (top != topInset) {
-                topInset = top;
-                view.post(() -> {
-                    if (view.isAttachedToWindow()) redraw();
-                });
-            }
-            return insets;
-        });
+        abstinenceParallaxTarget = null;
 
         scroll = new ScrollView(this);
         scroll.setClipChildren(false);
@@ -862,52 +920,117 @@ public final class MainActivity extends Activity implements SensorEventListener 
             actionsLp.rightMargin = dp(this, 62);
             contentStage.addView(homeFloatingActions, actionsLp);
 
+            final View scrimRef = homeScrim;
+            scroll.setOnScrollChangeListener((v, sx, sy, osx, osy) ->
+                    scrimRef.setAlpha(Math.min(1f, Math.max(0f, (sy - dp(this, 12)) / (float) dp(this, 56)))));
+        } else if (tab == ABSTINENCE_PAGE) {
             scroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
-                if (homeScrim != null) {
-                    homeScrim.setAlpha(Math.min(1f, Math.max(0f, (sy - dp(this, 12)) / (float) dp(this, 56))));
+                if (abstinenceParallaxTarget != null) {
+                    abstinenceParallaxTarget.setTranslationY(Math.min(dp(this, 140), sy * 0.38f));
                 }
             });
         }
         redeemAnimOverlay = new RedeemUi.RedeemAnimOverlay(this);
         contentStage.addView(redeemAnimOverlay, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(contentStage, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return contentStage;
+    }
 
-        View separator = new View(this);
-        separator.setBackgroundColor(BORDER);
-        if (tab != RULES_PAGE) root.addView(separator, -1, dp(this, 1));
+    private void render() {
+        cancelAllShellTransitions();
+        LinearLayout root = column(this);
+        root.setBackgroundColor(PAPER);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                var edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                left = edges.left;
+                top = edges.top;
+                right = edges.right;
+                bottom = edges.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            if (view.getPaddingLeft() != left || view.getPaddingRight() != right
+                    || view.getPaddingBottom() != bottom) view.setPadding(left, 0, right, bottom);
+            if (top != topInset) {
+                topInset = top;
+                view.post(() -> {
+                    if (view.isAttachedToWindow()) redraw();
+                });
+            }
+            return insets;
+        });
+
+        stageHost = new FrameLayout(this);
+        stageHost.setClipChildren(true);
+        stageHost.setClipToPadding(true);
+        activeStage = buildTabStage();
+        stageHost.addView(activeStage, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(stageHost, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        navSeparator = new View(this);
+        navSeparator.setBackgroundColor(BORDER);
+        root.addView(navSeparator, -1, dp(this, 1));
+
+        navBarHost = new FrameLayout(this);
+        navBarHost.setBackgroundColor(CARD);
+        navBarHost.setClipChildren(false);
+        navBarHost.setClipToPadding(false);
+
+        navIndicatorPill = new View(this);
+        navIndicatorPill.setBackground(shape(this, BLUE_SOFT, 14));
+        navBarHost.addView(navIndicatorPill, new FrameLayout.LayoutParams(dp(this, 48), dp(this, 28), Gravity.TOP | Gravity.START));
 
         navBar = row(this);
-        navBar.setBackgroundColor(CARD);
+        navBar.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         navBar.setPadding(dp(this, 12), dp(this, 6), dp(this, 12), dp(this, 6));
-        FrameLayout selectedPill = null;
+        navTabLinks = new LinearLayout[TABS.length];
+        navTabIconSlots = new FrameLayout[TABS.length];
+        navTabIcons = new ImageView[TABS.length];
+        navTabLabels = new TextView[TABS.length];
         for (int i = 0; i < TABS.length; i++) {
             int index = TAB_PAGES[i];
-            boolean selected = tab == index;
-            int tint = selected ? BLUE : MUTED;
             LinearLayout link = column(this);
             link.setGravity(Gravity.CENTER);
             link.setMinimumHeight(dp(this, 54));
-            link.setContentDescription(TABS[i] + (selected ? "，当前页面" : ""));
-            link.setSelected(selected);
 
-            FrameLayout iconPill = new FrameLayout(this);
-            iconPill.setBackground(shape(this, selected ? BLUE_SOFT : CARD, 14));
-            iconPill.addView(iconView(this, TAB_ICONS[i], 20, tint),
-                    new FrameLayout.LayoutParams(dp(this, 20), dp(this, 20), Gravity.CENTER));
-            link.addView(iconPill, dp(this, 48), dp(this, 28));
-            if (selected) selectedPill = iconPill;
+            FrameLayout iconSlot = new FrameLayout(this);
+            ImageView icon = iconView(this, TAB_ICONS[i], 20, MUTED);
+            iconSlot.addView(icon, new FrameLayout.LayoutParams(dp(this, 20), dp(this, 20), Gravity.CENTER));
+            link.addView(iconSlot, dp(this, 48), dp(this, 28));
             gap(link, 3);
 
-            TextView name = text(this, TABS[i], 11, tint, selected);
+            TextView name = text(this, TABS[i], 11, MUTED, false);
             name.setGravity(Gravity.CENTER);
             name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             link.addView(name);
             link.setOnClickListener(v -> switchTab(index));
+
+            navTabLinks[i] = link;
+            navTabIconSlots[i] = iconSlot;
+            navTabIcons[i] = icon;
+            navTabLabels[i] = name;
+
             weight(navBar, link);
             if (i + 1 < TABS.length) space(navBar, 4);
         }
-        if (tab != RULES_PAGE) root.addView(navBar, -1, -2);
+        navBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (tab != RULES_PAGE && navPillAnim == null) {
+                positionNavPillImmediate();
+            }
+        });
+        navBarHost.addView(navBar, -1, -2);
+        root.addView(navBarHost, -1, -2);
+
+        int initNavVis = tab == RULES_PAGE ? View.GONE : View.VISIBLE;
+        navSeparator.setVisibility(initNavVis);
+        navBarHost.setVisibility(initNavVis);
+
         redraw();
+        syncNavBarVisuals(false);
         if (layFlatAuraOverlay == null) {
             layFlatAuraOverlay = new LayFlatAuraView(this);
         } else if (layFlatAuraOverlay.getParent() instanceof android.view.ViewGroup oldParent) {
@@ -924,60 +1047,332 @@ public final class MainActivity extends Activity implements SensorEventListener 
         syncLayFlatAura();
 
         if (Build.VERSION.SDK_INT >= 33) BackNavigation.update(this);
+    }
 
-        if (pendingSlideDir != 0) {
-            int dir = pendingSlideDir;
-            pendingSlideDir = 0;
-            pages.setTranslationX(dir * dp(this, 44));
-            pages.animate()
-                    .translationX(0f)
-                    .setDuration(210)
-                    .setInterpolator(new DecelerateInterpolator(1.8f))
-                    .start();
-            if (selectedPill != null) {
-                selectedPill.setScaleX(0.82f);
-                selectedPill.setScaleY(0.82f);
-                selectedPill.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(220)
-                        .setInterpolator(new OvershootInterpolator(2.0f))
-                        .start();
+    private void positionNavPillImmediate() {
+        if (navIndicatorPill == null || navBar == null || navTabLinks == null || tab == RULES_PAGE) return;
+        int pos = tabPos(tab);
+        LinearLayout link = navTabLinks[pos];
+        FrameLayout slot = navTabIconSlots[pos];
+        if (link == null || slot == null || slot.getWidth() <= 0) return;
+        float tx = navBar.getLeft() + link.getLeft() + slot.getLeft();
+        float ty = navBar.getTop() + link.getTop() + slot.getTop();
+        navIndicatorPill.setTranslationX(tx);
+        navIndicatorPill.setTranslationY(ty);
+        navIndicatorPill.setScaleX(1f);
+        navIndicatorPill.setVisibility(View.VISIBLE);
+    }
+
+    private void syncNavBarVisuals(boolean animate) {
+        if (navTabLinks == null || tab == RULES_PAGE) return;
+        int pos = tabPos(tab);
+        for (int i = 0; i < TABS.length; i++) {
+            boolean selected = (i == pos);
+            int tint = selected ? BLUE : MUTED;
+            navTabLinks[i].setContentDescription(TABS[i] + (selected ? "，当前页面" : ""));
+            navTabLinks[i].setSelected(selected);
+            navTabIcons[i].setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
+            if (!selected || !animate || RedeemUi.reducedMotion(this)) {
+                navTabIcons[i].animate().cancel();
+                navTabIcons[i].setScaleX(1f);
+                navTabIcons[i].setScaleY(1f);
             }
-        } else if (pendingPageTransition != 0) {
-            int trans = pendingPageTransition;
-            pendingPageTransition = 0;
-            if (!RedeemUi.reducedMotion(this)) {
-                if (trans > 0) {
-                    pages.setAlpha(0f);
-                    pages.setTranslationX(dp(this, 40));
-                    pages.animate()
-                            .alpha(1f)
-                            .translationX(0f)
-                            .setDuration(240)
-                            .setInterpolator(new DecelerateInterpolator(2.0f))
-                            .start();
-                } else {
-                    contentStage.setAlpha(0.35f);
-                    contentStage.setTranslationX(-dp(this, 24));
-                    contentStage.animate()
-                            .alpha(1f)
-                            .translationX(0f)
-                            .setDuration(220)
-                            .setInterpolator(new DecelerateInterpolator(1.8f))
-                            .start();
-                    if (tab != RULES_PAGE) {
-                        navBar.setAlpha(0f);
-                        navBar.setTranslationY(dp(this, 12));
-                        navBar.animate()
-                                .alpha(1f)
-                                .translationY(0f)
-                                .setDuration(210)
-                                .setInterpolator(new DecelerateInterpolator(1.6f))
-                                .start();
-                    }
+            navTabLabels[i].setTextColor(tint);
+            navTabLabels[i].setTypeface(android.graphics.Typeface.DEFAULT,
+                    selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+
+        if (navIndicatorPill == null || navBar == null) return;
+        if (navPillAnim != null) {
+            ValueAnimator old = navPillAnim;
+            navPillAnim = null;
+            old.cancel();
+        }
+        LinearLayout targetLink = navTabLinks[pos];
+        FrameLayout targetSlot = navTabIconSlots[pos];
+        if (targetLink == null || targetSlot == null || navBar.getWidth() <= 0 || targetSlot.getWidth() <= 0) {
+            navIndicatorPill.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    navIndicatorPill.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (navPillAnim == null) positionNavPillImmediate();
+                    return true;
                 }
+            });
+            return;
+        }
+        float targetX = navBar.getLeft() + targetLink.getLeft() + targetSlot.getLeft();
+        float targetY = navBar.getTop() + targetLink.getTop() + targetSlot.getTop();
+        if (!animate || RedeemUi.reducedMotion(this)) {
+            navIndicatorPill.setTranslationX(targetX);
+            navIndicatorPill.setTranslationY(targetY);
+            navIndicatorPill.setScaleX(1f);
+            navIndicatorPill.setVisibility(View.VISIBLE);
+            return;
+        }
+        float startX = navIndicatorPill.getVisibility() == View.VISIBLE ? navIndicatorPill.getTranslationX() : targetX;
+        float startY = navIndicatorPill.getVisibility() == View.VISIBLE ? navIndicatorPill.getTranslationY() : targetY;
+        navIndicatorPill.setVisibility(View.VISIBLE);
+        if (Math.abs(targetX - startX) < 1f) {
+            navIndicatorPill.setTranslationX(targetX);
+            navIndicatorPill.setTranslationY(targetY);
+            navIndicatorPill.setScaleX(1f);
+        } else {
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(280L);
+            anim.setInterpolator(SILK_STANDARD);
+            anim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                navIndicatorPill.setTranslationX(startX + (targetX - startX) * f);
+                navIndicatorPill.setTranslationY(startY + (targetY - startY) * f);
+                navIndicatorPill.setScaleX(1f + 0.16f * (float) Math.sin(Math.PI * f));
+            });
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationCancel(Animator animation) {
+                    navIndicatorPill.setScaleX(1f);
+                    if (navPillAnim == animation) navPillAnim = null;
+                }
+
+                @Override public void onAnimationEnd(Animator animation) {
+                    navIndicatorPill.setTranslationX(targetX);
+                    navIndicatorPill.setTranslationY(targetY);
+                    navIndicatorPill.setScaleX(1f);
+                    if (navPillAnim == animation) navPillAnim = null;
+                }
+            });
+            navPillAnim = anim;
+            anim.start();
+        }
+        ImageView activeIcon = navTabIcons[pos];
+        activeIcon.animate().cancel();
+        activeIcon.setScaleX(0.86f);
+        activeIcon.setScaleY(0.86f);
+        activeIcon.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(SILK_ENTER)
+                .start();
+    }
+
+    private void animateNavBarVisibility(boolean show) {
+        if (navBarHost == null || navSeparator == null) return;
+        if (navBarVisAnim != null) {
+            ValueAnimator old = navBarVisAnim;
+            navBarVisAnim = null;
+            old.cancel();
+        }
+        if (RedeemUi.reducedMotion(this)) {
+            int vis = show ? View.VISIBLE : View.GONE;
+            navSeparator.setAlpha(1f);
+            navSeparator.setVisibility(vis);
+            navBarHost.setAlpha(1f);
+            navBarHost.setTranslationY(0f);
+            navBarHost.setVisibility(vis);
+            return;
+        }
+        final float slidePx = dp(this, 14);
+        navBarHost.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        if (show) {
+            navSeparator.setAlpha(0f);
+            navSeparator.setVisibility(View.VISIBLE);
+            navBarHost.setAlpha(0f);
+            navBarHost.setTranslationY(slidePx);
+            navBarHost.setVisibility(View.VISIBLE);
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(240L);
+        anim.setInterpolator(show ? SILK_ENTER : SILK_EXIT);
+        anim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            if (show) {
+                navSeparator.setAlpha(f);
+                navBarHost.setAlpha(f);
+                navBarHost.setTranslationY(slidePx * (1f - f));
+            } else {
+                navSeparator.setAlpha(1f - f);
+                navBarHost.setAlpha(1f - f);
+                navBarHost.setTranslationY(slidePx * f);
             }
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private void finish() {
+                navBarHost.setLayerType(View.LAYER_TYPE_NONE, null);
+                navSeparator.setAlpha(1f);
+                navBarHost.setAlpha(1f);
+                navBarHost.setTranslationY(0f);
+                int vis = show ? View.VISIBLE : View.GONE;
+                navSeparator.setVisibility(vis);
+                navBarHost.setVisibility(vis);
+                if (navBarVisAnim == anim) navBarVisAnim = null;
+            }
+
+            @Override public void onAnimationCancel(Animator animation) {
+                finish();
+            }
+
+            @Override public void onAnimationEnd(Animator animation) {
+                finish();
+            }
+        });
+        navBarVisAnim = anim;
+        anim.start();
+    }
+
+    private void transitionStage(int slideDir, int pageTrans) {
+        if (stageHost == null || windowHost == null || !stageHost.isAttachedToWindow()) {
+            render();
+            return;
+        }
+        cancelTabTransition();
+        final int token = tabTransitionToken;
+        final FrameLayout outgoingStage = activeStage;
+        final ThemeAtmosphereView outgoingAtmos = themeAtmosphereView;
+        if (outgoingAtmos != null) {
+            outgoingAtmos.setThemeState(state.effectiveColorTheme(), isDark(), false, false);
+        }
+
+        final FrameLayout incomingStage = buildTabStage();
+        activeStage = incomingStage;
+        redraw();
+
+        incomingStage.setVisibility(View.INVISIBLE);
+        stageHost.addView(incomingStage, new FrameLayout.LayoutParams(-1, -1));
+        if (pageTrans < 0 && outgoingStage != null) {
+            outgoingStage.bringToFront();
+        }
+        if (Build.VERSION.SDK_INT >= 33) BackNavigation.update(this);
+        syncLayFlatAura();
+
+        boolean showNav = tab != RULES_PAGE;
+        boolean navVisChanged = navBarHost != null
+                && ((showNav && navBarHost.getVisibility() != View.VISIBLE)
+                    || (!showNav && navBarHost.getVisibility() == View.VISIBLE));
+        if (navVisChanged) {
+            animateNavBarVisibility(showNav);
+        }
+        if (showNav) {
+            syncNavBarVisuals(slideDir != 0);
+        }
+
+        incomingStage.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                incomingStage.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (token != tabTransitionToken || isFinishing() || isDestroyed()) {
+                    return true;
+                }
+                if (RedeemUi.reducedMotion(MainActivity.this)
+                        || outgoingStage == null
+                        || (slideDir == 0 && pageTrans == 0)) {
+                    cleanupStageChildren();
+                    return true;
+                }
+
+                int w = stageHost.getWidth();
+                if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+                final float enterDist;
+                final float exitDist;
+                final float baseInAlpha;
+                final float inAlphaRate;
+                final float outAlphaRate;
+                final long durationMs;
+                final int mode;
+                if (slideDir != 0) {
+                    mode = 0;
+                    enterDist = Math.min(dp(MainActivity.this, 88), w * 0.24f);
+                    exitDist = enterDist * 0.55f;
+                    baseInAlpha = 0f;
+                    inAlphaRate = 1.45f;
+                    outAlphaRate = 1.65f;
+                    durationMs = 300L;
+                } else if (pageTrans > 0) {
+                    mode = 1;
+                    enterDist = w * 0.30f;
+                    exitDist = w * 0.12f;
+                    baseInAlpha = 0f;
+                    inAlphaRate = 1.50f;
+                    outAlphaRate = 1.25f;
+                    durationMs = 320L;
+                } else {
+                    mode = -1;
+                    enterDist = w * 0.12f;
+                    exitDist = w * 0.32f;
+                    baseInAlpha = 0.55f;
+                    inAlphaRate = 0.45f;
+                    outAlphaRate = 1.35f;
+                    durationMs = 280L;
+                }
+
+                outgoingStage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                incomingStage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                incomingStage.setVisibility(View.VISIBLE);
+                applyStageTransitionFrame(mode, slideDir, enterDist, exitDist,
+                        baseInAlpha, inAlphaRate, outAlphaRate, incomingStage, outgoingStage, 0f);
+
+                ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+                anim.setDuration(durationMs);
+                anim.setInterpolator(SILK_ENTER);
+                anim.addUpdateListener(a -> {
+                    if (token != tabTransitionToken) return;
+                    applyStageTransitionFrame(mode, slideDir, enterDist, exitDist,
+                            baseInAlpha, inAlphaRate, outAlphaRate,
+                            incomingStage, outgoingStage, (float) a.getAnimatedValue());
+                });
+                anim.addListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationCancel(Animator animation) {
+                        finishStageTransition(animation, token, outgoingStage, incomingStage);
+                    }
+
+                    @Override public void onAnimationEnd(Animator animation) {
+                        finishStageTransition(animation, token, outgoingStage, incomingStage);
+                    }
+                });
+                tabTransitionAnim = anim;
+                anim.start();
+                return true;
+            }
+        });
+    }
+
+    private static void applyStageTransitionFrame(int mode, int slideDir, float enterDist, float exitDist,
+                                                  float baseInAlpha, float inAlphaRate, float outAlphaRate,
+                                                  FrameLayout incomingStage, FrameLayout outgoingStage, float f) {
+        if (mode == 0) {
+            incomingStage.setTranslationX(slideDir * enterDist * (1f - f));
+            incomingStage.setAlpha(Math.min(1f, f * inAlphaRate));
+            outgoingStage.setTranslationX(-slideDir * exitDist * f);
+            outgoingStage.setAlpha(Math.max(0f, 1f - f * outAlphaRate));
+        } else if (mode > 0) {
+            incomingStage.setTranslationX(enterDist * (1f - f));
+            incomingStage.setAlpha(Math.min(1f, f * inAlphaRate));
+            outgoingStage.setTranslationX(-exitDist * f);
+            outgoingStage.setAlpha(Math.max(0f, 1f - f * outAlphaRate));
+        } else {
+            outgoingStage.setTranslationX(exitDist * f);
+            outgoingStage.setAlpha(Math.max(0f, 1f - f * outAlphaRate));
+            incomingStage.setTranslationX(-enterDist * (1f - f));
+            incomingStage.setAlpha(Math.min(1f, baseInAlpha + inAlphaRate * f));
+        }
+    }
+
+    private void finishStageTransition(Animator animation, int token,
+                                       FrameLayout outgoingStage, FrameLayout incomingStage) {
+        if (tabTransitionAnim == animation) tabTransitionAnim = null;
+        if (outgoingStage != null) {
+            outgoingStage.setLayerType(View.LAYER_TYPE_NONE, null);
+            if (outgoingStage.getParent() == stageHost && outgoingStage != activeStage) {
+                stageHost.removeView(outgoingStage);
+            }
+        }
+        if (incomingStage != null) {
+            incomingStage.setLayerType(View.LAYER_TYPE_NONE, null);
+            if (incomingStage == activeStage) {
+                incomingStage.setTranslationX(0f);
+                incomingStage.setAlpha(1f);
+                incomingStage.setVisibility(View.VISIBLE);
+            }
+        }
+        if (token == tabTransitionToken) {
+            cleanupStageChildren();
         }
     }
 
@@ -1007,8 +1402,25 @@ public final class MainActivity extends Activity implements SensorEventListener 
         layFlatAuraOverlay.setAuraState(state != null && state.isLayFlatAuraVisible(), resumed, isDark());
     }
 
+    int topInsetPx() {
+        return topInset;
+    }
+
+    void setAbstinenceParallaxTarget(View target) {
+        abstinenceParallaxTarget = target;
+    }
+
+    FrameLayout frostedSettingsButton() {
+        FrameLayout btn = topBarBtn(R.drawable.ic_settings, INK, "设置", this::openPageSettings);
+        btn.setBackground(AbstinenceUi.frostedPillDrawable(this, 12));
+        elevate(btn, 4);
+        return btn;
+    }
+
     private void syncThemeAtmosphere() {
         if (themeAtmosphereView == null || state == null) return;
+        boolean hideAtmos = tab == ABSTINENCE_PAGE;
+        themeAtmosphereView.setVisibility(hideAtmos ? View.GONE : View.VISIBLE);
         if (themeAtmosphereView.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
             int desiredH = topInset + dp(this, 240);
             if (lp.height != desiredH) {
@@ -1017,7 +1429,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
         }
         themeAtmosphereView.setThemeState(state.effectiveColorTheme(), isDark(),
-                state.themeAtmosphereMotion, resumed && tab != RULES_PAGE);
+                state.themeAtmosphereMotion, resumed && tab != RULES_PAGE && !hideAtmos);
     }
 
     private void redraw() {
@@ -1025,9 +1437,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         syncThemeAtmosphere();
         clearHomeRefs();
         pages.removeAllViews();
-        int side = tab == 0 ? 0 : dp(this, 16);
-        int top = tab == 0 ? 0 : topInset + dp(this, 14);
-        pages.setPadding(side, top, side, dp(this, 24));
+        boolean edgeToEdge = tab == 0 || tab == ABSTINENCE_PAGE;
+        int side = edgeToEdge ? 0 : dp(this, 16);
+        int top = edgeToEdge ? 0 : topInset + dp(this, 14);
+        int bottom = tab == ABSTINENCE_PAGE ? 0 : dp(this, 24);
+        pages.setPadding(side, top, side, bottom);
         if (tab == 0) {
             if (homeScrim != null && homeScrim.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
                 int h = topInset + dp(this, 10);
@@ -1079,27 +1493,35 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void switchTab(int index) {
-        if (tab == index) return;
+        if (tab == index) {
+            if (index == ABSTINENCE_PAGE && openedAbstinenceDetailId != null) {
+                closeAbstinenceDetail();
+            }
+            return;
+        }
+        if (tab == ABSTINENCE_PAGE && index != ABSTINENCE_PAGE) {
+            openedAbstinenceDetailId = null;
+        }
         activeSpotlightKey = null;
         activeSpotlightStep = 0;
         if (activeSpotlight != null) {
             activeSpotlight.dismissWithoutFinish();
             activeSpotlight = null;
         }
+        pendingSubTabDir = 0;
+        int slideDir = 0;
+        int pageTrans = 0;
         if (index == RULES_PAGE) {
-            pendingSlideDir = 0;
-            pendingPageTransition = 1;
+            pageTrans = 1;
         } else if (tab == RULES_PAGE) {
-            pendingSlideDir = 0;
-            pendingPageTransition = -1;
+            pageTrans = -1;
         } else {
-            pendingPageTransition = 0;
-            pendingSlideDir = Integer.compare(tabPos(index), tabPos(tab));
+            slideDir = Integer.compare(tabPos(index), tabPos(tab));
         }
         tab = index;
         haptic(navBar, state.hapticFeedback, HapticKind.NAV);
-        render();
-        scheduleOnboardingCheck(140L);
+        transitionStage(slideDir, pageTrans);
+        scheduleOnboardingCheck(340L);
     }
 
     private void openRules(boolean fromSettings) {
@@ -2329,6 +2751,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
         return mode == 0 ? "开始后可随时停止并结算" : "倒计时结束前不可停止";
     }
 
+    static String disciplineCountdownRisk(int minutes) {
+        ZoneId zone = ZoneId.systemDefault();
+        String endsAt = RuleLockUi.formatUnlockTime(System.currentTimeMillis() + minutes * FocusState.MINUTE, zone);
+        return "本次自律持续 " + minutes + " 分钟，预计于 " + endsAt
+                + " 结束。开始后无法在松时内提前停止，请先确认计时期间需要的应用可以打开。";
+    }
+
     void confirmDisciplineStart(int mode, Runnable onStarted) {
         if (timerConfirmation != null && timerConfirmation.isShowing()) return;
         TimerReceiver.advance(this, System.currentTimeMillis());
@@ -2360,7 +2789,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         start.setOnClickListener(v -> {
             if (mode == 0) startSession.run();
             else OnboardingUi.showMascotPrompt(this, R.drawable.guide_mascot_cheer,
-                    "倒计时不可暂停", "开始后需等待计时自然结束。确认开始 " + minutes + " 分钟吗？",
+                    "确认开启自律倒计时？", disciplineCountdownRisk(minutes),
                     "再想想", "开始倒计时", startSession);
         });
         timerConfirmation = bottomSheet(this, "选择计时分类",
@@ -2751,6 +3180,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 rowBox.setOnClickListener(v -> {
                     tapHaptic(v);
                     selectedAbstinenceId = a.id;
+                    openedAbstinenceDetailId = a.id;
                     switchTab(ABSTINENCE_PAGE);
                 });
                 liveAbstinenceTickers.add(new AbstinenceTicker(a, clockTv));
@@ -2762,6 +3192,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             openPage.setMinHeight(dp(this, 36));
             openPage.setOnClickListener(v -> {
                 tapHaptic(v);
+                openedAbstinenceDetailId = null;
                 switchTab(ABSTINENCE_PAGE);
             });
             body.addView(openPage, -1, -2);
@@ -2885,6 +3316,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
 
         if (abstinenceDashboard != null) abstinenceDashboard.update(now);
+        if (abstinenceGardenHero != null) abstinenceGardenHero.update(now);
+        for (AbstinenceUi.ActiveAbstinenceCard card : liveAbstinenceCards) card.update(now);
         for (AbstinenceTicker ticker : liveAbstinenceTickers) {
             setTextIfChanged(ticker.clockView(), formatAbstinenceElapsed(state.abstinenceElapsedMs(ticker.item(), now))
                     + " / " + FocusSheets.formatAbstinenceTarget(ticker.item()));
@@ -3189,11 +3622,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         LinearLayout summary = row(this);
         summary.addView(miniStatCard("正向学习", learningCount + " 个", GREEN_SOFT, GREEN, () -> {
+            if (ruleCategory == 0) return;
+            pendingSubTabDir = -1;
             ruleCategory = 0;
             redraw();
         }), new LinearLayout.LayoutParams(0, -2, 1f));
         space(summary, 10);
         summary.addView(miniStatCard("受限管控", limitedCount + " 个", BLUE_SOFT, BLUE, () -> {
+            if (ruleCategory == 1) return;
+            pendingSubTabDir = 1;
             ruleCategory = 1;
             redraw();
         }), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -3204,6 +3641,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 ruleCategory, idx -> {
                     if (idx == ruleCategory) return;
                     haptic(navBar, state.hapticFeedback, HapticKind.NAV);
+                    pendingSubTabDir = Integer.compare(idx, ruleCategory);
                     ruleCategory = idx;
                     redraw();
                 });
@@ -3211,21 +3649,22 @@ public final class MainActivity extends Activity implements SensorEventListener 
         pages.addView(ruleTabs);
         gap(pages, 12);
 
+        LinearLayout listSection = column(this);
         FocusState.Category category = ruleCategory == 0
                 ? FocusState.Category.LEARNING : FocusState.Category.LIMITED;
         boolean found = false;
         for (var entry : state.rules.entrySet()) {
             if (entry.getValue().category() != category) continue;
             found = true;
-            pages.addView(ruleCard(entry.getKey(), entry.getValue()));
-            gap(pages, 10);
+            listSection.addView(ruleCard(entry.getKey(), entry.getValue()));
+            gap(listSection, 10);
         }
         if (!found) {
             LinearLayout empty = surfaceCard();
             empty.setGravity(Gravity.CENTER_HORIZONTAL);
             empty.addView(text(this, ruleCategory == 0 ? "暂无学习应用" : "暂无受限应用", 16, INK, true));
-            pages.addView(empty);
-            gap(pages, 12);
+            listSection.addView(empty);
+            gap(listSection, 12);
         }
 
         TextView addRule = primaryButton(this, "添加应用规则");
@@ -3233,12 +3672,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
             tapHaptic(v);
             FocusSheets.showAppPicker(this, state, ruleCategory == 0, this::changed);
         });
-        pages.addView(addRule, -1, -2);
-        gap(pages, 8);
+        listSection.addView(addRule, -1, -2);
+        gap(listSection, 8);
         TextView allowlist = secondaryButton(this, "全局白名单 · " + state.globalAllowlist.size() + " 个应用"
                 + (state.canAddToGlobalAllowlist(now) ? "" : " · 禁止新增"));
         allowlist.setOnClickListener(v -> SoberModeUi.showGlobalAllowlist(this, state, this::changed));
-        pages.addView(allowlist, -1, -2);
+        listSection.addView(allowlist, -1, -2);
+        pages.addView(listSection);
+        if (pendingSubTabDir != 0) {
+            int dir = pendingSubTabDir;
+            pendingSubTabDir = 0;
+            animateContentEnter(listSection, dir, 20, 180L);
+        }
         gap(pages, 22);
 
         pages.addView(text(this, "时段与兑换", 18, INK, true));
@@ -3260,8 +3705,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
             long tNow = System.currentTimeMillis();
             ZoneId tZone = ZoneId.systemDefault();
             if (on) {
-                state.enableBedtime(tNow, tZone);
-                changed();
+                sleepSw.setChecked(false, false);
+                FocusSheets.confirmEnableBedtime(this, state, () -> {
+                    sleepSw.setChecked(true, true);
+                    changed();
+                });
                 return;
             }
             sleepSw.setChecked(true, false);
@@ -3390,109 +3838,155 @@ public final class MainActivity extends Activity implements SensorEventListener 
     // TAB 2: 戒断 (Focus Garden Unified Abstinence Tracker)
     // =========================================================================
     private void abstinence() {
-        if (!state.abstinences.isEmpty()) {
-            FocusState.Abstinence selected = state.abstinences.get(selectedAbstinenceId);
-            if (selected == null) selected = state.abstinences.values().iterator().next();
-            selectedAbstinenceId = selected.id;
-            if (!selected.id.equals(abstinenceDiaryProject)) {
-                abstinenceDiaryProject = selected.id;
-                abstinenceDiaryDate = LocalDate.now();
+        if (openedAbstinenceDetailId != null) {
+            FocusState.Abstinence detail = state.abstinences.get(openedAbstinenceDetailId);
+            if (detail != null) {
+                selectedAbstinenceId = detail.id;
+                if (!detail.id.equals(abstinenceDiaryProject)) {
+                    abstinenceDiaryProject = detail.id;
+                    abstinenceDiaryDate = LocalDate.now();
+                }
+                abstinenceDashboard = new AbstinenceUi.Dashboard(this, state, detail, abstinenceDiaryDate,
+                        date -> abstinenceDiaryDate = date, this::changed, this::closeAbstinenceDetail);
+                abstinenceGuideTarget = abstinenceDashboard.guideTarget();
+                pages.addView(abstinenceDashboard, -1, -2);
+                return;
             }
-            abstinenceDashboard = new AbstinenceUi.Dashboard(this, state, selected, abstinenceDiaryDate,
-                    date -> abstinenceDiaryDate = date, this::changed);
-            abstinenceGuideTarget = abstinenceDashboard.guideTarget();
-            pages.addView(abstinenceDashboard, -1, -2);
-            return;
+            openedAbstinenceDetailId = null;
         }
 
-        LocalDate calNow = LocalDate.now();
-        String dateSub = calNow.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.SIMPLIFIED_CHINESE));
-
-        LinearLayout head = row(this);
-        LinearLayout titleCol = column(this);
-        TextView h = text(this, "戒断", 26, INK, true);
-        if (Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
-        titleCol.addView(h);
-        gap(titleCol, 2);
-        titleCol.addView(text(this, dateSub, 12, MUTED, false));
-        weight(head, titleCol);
-
-        TextView newBtn = pillButton(this, "+ 新建戒断", BLUE_SOFT, BLUE, 18, 36);
-        newBtn.setBackground(touchCard(this, BLUE_SOFT, blueStroke(), 18));
-        newBtn.setPadding(dp(this, 13), 0, dp(this, 13), 0);
-        newBtn.setTextSize(13);
-        newBtn.setOnClickListener(v -> {
-            tapHaptic(v);
+        abstinenceGardenHero = new AbstinenceUi.GardenHeroCard(this, state, () -> {
+            if (!state.canAddAbstinence()) {
+                toast("最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标");
+                return;
+            }
             FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed);
         });
-        head.addView(newBtn, -2, -2);
-        space(head, 8);
-        head.addView(pageSettingsButton(), dp(this, 38), dp(this, 38));
-        pages.addView(head);
-        gap(pages, 16);
+        pages.addView(abstinenceGardenHero, -1, -2);
 
-        LinearLayout hero = column(this);
-        hero.setBackground(gradientBg(this, AbstinenceUi.heroTopColor(), AbstinenceUi.heroBottomColor(), 24));
-        hero.setPadding(dp(this, 20), dp(this, 20), dp(this, 20), dp(this, 20));
-        elevate(hero, 4);
-        LinearLayout heroRow = row(this);
-        LinearLayout heroCopy = column(this);
-        heroCopy.addView(text(this, "• 清醒守护 · 温和自律", 12, AbstinenceUi.heroSubColor(), true));
-        gap(heroCopy, 6);
-        heroCopy.addView(text(this, "迈出改变的第一步", 24, ON_ACCENT, true));
-        gap(heroCopy, 6);
-        heroCopy.addView(text(this, "冲动救急 · 戒断日记 · 渐进里程碑", 13, 0xd8ffffff, false));
-        weight(heroRow, heroCopy);
-        space(heroRow, 12);
-        heroRow.addView(new AbstinenceUi.SproutStageView(this, true, 0L), dp(this, 64), dp(this, 64));
-        hero.addView(heroRow);
-        pages.addView(hero);
-        gap(pages, 14);
+        LinearLayout sheetDrawer = column(this);
+        sheetDrawer.setBackground(AbstinenceUi.sheetDrawerBg(this));
+        sheetDrawer.setPadding(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 24));
+        LinearLayout.LayoutParams drawerLp = new LinearLayout.LayoutParams(-1, -2);
+        drawerLp.topMargin = -dp(this, 26);
+        pages.addView(sheetDrawer, drawerLp);
 
-        LinearLayout empty = surfaceCard();
-        empty.addView(text(this, "快速开始一个戒断项目", 16, INK, true));
-        gap(empty, 12);
-        String[][] quickTemplates = {
-                {"戒熬夜刷手机", "24", "10", "2"},
-                {"戒刷短视频", "24", "10", "1"},
-                {"戒奶茶甜饮", "72", "15", "0"},
-                {"戒游戏冲动", "24", "15", "3"}
-        };
-        for (int r = 0; r < 2; r++) {
-            LinearLayout tplRow = row(this);
-            for (int c = 0; c < 2; c++) {
-                String[] item = quickTemplates[r * 2 + c];
-                String tplName = item[0];
-                int tplHours = Integer.parseInt(item[1]);
-                int tplReward = Integer.parseInt(item[2]);
-                int tplIcon = Integer.parseInt(item[3]);
-                TextView chip = pillButton(this, tplName + " · +" + tplReward + "分",
-                        SURFACE_SUBTLE, INK, 12, 40);
-                chip.setSingleLine(true);
-                chip.setBackground(touchCard(this, SURFACE_SUBTLE, BORDER, 12));
-                chip.setTextSize(12);
-                chip.setOnClickListener(v -> {
-                    haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-                    String newId = java.util.UUID.randomUUID().toString();
-                    state.addAbstinenceTracked(newId, tplName, System.currentTimeMillis(),
-                            tplHours, tplReward, "", 0.0, tplIcon, null, System.currentTimeMillis());
-                    selectedAbstinenceId = newId;
-                    changed();
-                    toast("已开启戒断「" + tplName + "」");
-                });
-                weight(tplRow, chip);
-                if (c == 0) space(tplRow, 8);
+        View handle = new View(this);
+        handle.setBackground(shape(this, LINE, 99));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(this, 36), dp(this, 4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        sheetDrawer.addView(handle, handleLp);
+        gap(sheetDrawer, 12);
+
+        sheetDrawer.addView(abstinenceGardenHero.buildMetricsStrip(this), -1, -2);
+        gap(sheetDrawer, 16);
+
+        if (state.abstinences.isEmpty()) {
+            LinearLayout emptyZone = column(this);
+            emptyZone.setGravity(Gravity.CENTER_HORIZONTAL);
+            emptyZone.setPadding(dp(this, 12), dp(this, 20), dp(this, 12), dp(this, 22));
+            emptyZone.addView(new AbstinenceUi.EmptySeedIllustrationView(this), dp(this, 124), dp(this, 96));
+            gap(emptyZone, 8);
+            TextView emptyTitle = text(this, "改变，从一颗种子开始", 16, INK, true);
+            emptyTitle.setGravity(Gravity.CENTER);
+            emptyZone.addView(emptyTitle);
+            gap(emptyZone, 4);
+            TextView emptySub = text(this, "选择一个想要改变的习惯\n让每一次坚持，都成为成长的养分", 12.5f, MUTED, false);
+            emptySub.setGravity(Gravity.CENTER);
+            emptySub.setLineSpacing(dp(this, 2), 1.35f);
+            emptyZone.addView(emptySub);
+            sheetDrawer.addView(emptyZone, -1, -2);
+
+            RedeemUi.Pressable3DButton startChallengeBtn =
+                    new RedeemUi.Pressable3DButton(this, 44, 14, 15, 16, R.drawable.ic_plus);
+            startChallengeBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "开启新的戒断挑战");
+            startChallengeBtn.setActionListener(() -> {
+                tapHaptic(startChallengeBtn);
+                AbstinenceUi.showAddChallengeSheet(this, state, this::startAbstinencePreset,
+                        () -> FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed));
+            });
+            abstinenceGuideTarget = startChallengeBtn;
+            sheetDrawer.addView(startChallengeBtn, -1, -2);
+        } else {
+            LinearLayout secHead = row(this);
+            secHead.setGravity(Gravity.CENTER_VERTICAL);
+            weight(secHead, AbstinenceUi.sectionAccentHeading(this, "我的戒断", null));
+            TextView countPill = text(this, "进行中 " + state.abstinences.size() + " / " + FocusState.MAX_ACTIVE_ABSTINENCES,
+                    12, BLUE, true);
+            countPill.setFontFeatureSettings("tnum");
+            countPill.setSingleLine(true);
+            countPill.setBackground(AbstinenceUi.softTagPill(this, BLUE_SOFT, blueStroke(), 10));
+            countPill.setPadding(dp(this, 10), dp(this, 4), dp(this, 10), dp(this, 4));
+            secHead.addView(countPill);
+            sheetDrawer.addView(secHead);
+            gap(sheetDrawer, 10);
+
+            for (FocusState.Abstinence item : state.abstinences.values()) {
+                AbstinenceUi.ActiveAbstinenceCard card = new AbstinenceUi.ActiveAbstinenceCard(
+                        this, state, item, picked -> openAbstinenceDetail(picked.id), this::changed);
+                if (abstinenceGuideTarget == null) abstinenceGuideTarget = card;
+                liveAbstinenceCards.add(card);
+                sheetDrawer.addView(card);
+                gap(sheetDrawer, 12);
             }
-            empty.addView(tplRow);
-            if (r == 0) gap(empty, 8);
+            gap(sheetDrawer, 2);
+
+            RedeemUi.Pressable3DButton addMoreBtn = new RedeemUi.Pressable3DButton(this, 44, 14, 15, 16, R.drawable.ic_plus);
+            if (state.canAddAbstinence()) {
+                addMoreBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "添加更多挑战");
+                addMoreBtn.setActionListener(() -> {
+                    tapHaptic(addMoreBtn);
+                    AbstinenceUi.showAddChallengeSheet(this, state, this::startAbstinencePreset,
+                            () -> FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed));
+                });
+            } else {
+                addMoreBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED,
+                        "已达同时进行上限（" + state.abstinences.size() + "/" + FocusState.MAX_ACTIVE_ABSTINENCES + "）");
+            }
+            sheetDrawer.addView(addMoreBtn, -1, -2);
         }
-        abstinenceGuideTarget = empty;
-        pages.addView(empty);
-        gap(pages, 14);
+    }
+
+    private void openAbstinenceDetail(String id) {
+        if (id == null || !state.abstinences.containsKey(id)) return;
+        selectedAbstinenceId = id;
+        openedAbstinenceDetailId = id;
+        transitionStage(0, 1);
+        if (scroll != null) scroll.scrollTo(0, 0);
+    }
+
+    private void closeAbstinenceDetail() {
+        openedAbstinenceDetailId = null;
+        transitionStage(0, -1);
+        if (scroll != null) scroll.scrollTo(0, 0);
+    }
+
+    private void startAbstinencePreset(AbstinenceUi.ChallengePreset preset) {
+        for (FocusState.Abstinence existing : state.abstinences.values()) {
+            if (preset.name().equals(existing.name)) {
+                toast("「" + preset.name() + "」已在进行中");
+                openAbstinenceDetail(existing.id);
+                return;
+            }
+        }
+        if (!state.canAddAbstinence()) {
+            toast("最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        String newId = java.util.UUID.randomUUID().toString();
+        state.addAbstinenceTracked(newId, preset.name(), now,
+                preset.targetHours(), preset.rewardMinutes(), preset.subtitle(), 0.0,
+                preset.iconIndex(), null, now, preset.treeSpecies());
+        selectedAbstinenceId = newId;
+        openedAbstinenceDetailId = null;
+        changed();
+        toast("已开启戒断「" + preset.name() + "」");
     }
 
     private void openPageSettings() {
-        FocusState.Abstinence item = state.abstinences.get(selectedAbstinenceId);
+        FocusState.Abstinence item = openedAbstinenceDetailId == null ? null
+                : state.abstinences.get(openedAbstinenceDetailId);
         if (tab != ABSTINENCE_PAGE || item == null) {
             openSettings();
             return;
@@ -3500,49 +3994,65 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         LinearLayout body = column(this);
         Dialog[] panel = {null};
-        body.addView(text(this, item.name, 15, INK, true));
-        gap(body, 12);
-        addAbstinenceOption(body, "编辑当前项目", () -> {
-            panel[0].dismiss();
-            FocusSheets.showAbstinenceEditor(this, state, item.id, item, this::changed);
-        });
-        addAbstinenceOption(body, "新建戒断", () -> {
-            panel[0].dismiss();
-            FocusSheets.showAbstinenceEditor(this, state, null, null, () -> {
-                for (String id : state.abstinences.keySet()) selectedAbstinenceId = id;
-                changed();
-                scroll.scrollTo(0, 0);
-            });
-        });
+
+        body.addView(FocusSheets.settingsSectionTitle(this, "当前项目 · " + item.name));
+        gap(body, 6);
+        LinearLayout projectGroup = FocusSheets.settingsGroupCard(this, CARD);
+        projectGroup.addView(FocusSheets.groupedNavRow(this, R.drawable.ic_edit, BLUE_SOFT, BLUE,
+                "编辑当前项目", null, null, 0, 0, null, () -> {
+                    if (panel[0] != null) panel[0].dismiss();
+                    FocusSheets.showAbstinenceEditor(this, state, item.id, item, this::changed);
+                }));
+        FocusSheets.addGroupDivider(projectGroup);
+        projectGroup.addView(FocusSheets.groupedNavRow(this, R.drawable.ic_plus, GREEN_SOFT, GREEN,
+                "新建戒断", null, null, 0, 0, null, () -> {
+                    if (panel[0] != null) panel[0].dismiss();
+                    if (!state.canAddAbstinence()) {
+                        toast("最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标");
+                        return;
+                    }
+                    FocusSheets.showAbstinenceEditor(this, state, null, null, () -> {
+                        for (String id : state.abstinences.keySet()) selectedAbstinenceId = id;
+                        changed();
+                        openAbstinenceDetail(selectedAbstinenceId);
+                    });
+                }));
+        body.addView(projectGroup);
+
         if (state.abstinences.size() > 1) {
-            gap(body, 4);
-            body.addView(text(this, "切换项目", 13, MUTED, true));
-            gap(body, 8);
+            gap(body, 14);
+            body.addView(FocusSheets.settingsSectionTitle(this, "切换其他戒断"));
+            gap(body, 6);
+            LinearLayout switchGroup = FocusSheets.settingsGroupCard(this, CARD);
+            boolean first = true;
             for (FocusState.Abstinence project : state.abstinences.values()) {
                 if (project.id.equals(item.id)) continue;
-                addAbstinenceOption(body, project.name, () -> {
-                    panel[0].dismiss();
-                    selectedAbstinenceId = project.id;
-                    redraw();
-                    scroll.scrollTo(0, 0);
-                });
+                if (!first) FocusSheets.addGroupDivider(switchGroup);
+                first = false;
+                switchGroup.addView(FocusSheets.groupedNavRow(this,
+                        AbstinenceUi.iconForIndex(project.iconIndex),
+                        AbstinenceUi.badgeBg(project.iconIndex),
+                        AbstinenceUi.badgeTint(project.iconIndex),
+                        project.name, null, null, 0, 0, null, () -> {
+                            if (panel[0] != null) panel[0].dismiss();
+                            openAbstinenceDetail(project.id);
+                        }));
             }
+            body.addView(switchGroup);
         }
-        addAbstinenceOption(body, "应用设置", () -> {
-            panel[0].dismiss();
-            openSettings();
-        });
-        panel[0] = rightSheet(this, "戒断设置", body);
-    }
 
-    private void addAbstinenceOption(LinearLayout body, String label, Runnable action) {
-        TextView button = secondaryButton(this, label);
-        button.setOnClickListener(v -> {
-            tapHaptic(v);
-            action.run();
-        });
-        body.addView(button, -1, -2);
-        gap(body, 8);
+        gap(body, 14);
+        body.addView(FocusSheets.settingsSectionTitle(this, "系统"));
+        gap(body, 6);
+        LinearLayout appGroup = FocusSheets.settingsGroupCard(this, CARD);
+        appGroup.addView(FocusSheets.groupedNavRow(this, R.drawable.ic_settings, PURPLE_SOFT, PURPLE,
+                "应用设置", null, null, 0, 0, null, () -> {
+                    if (panel[0] != null) panel[0].dismiss();
+                    openSettings();
+                }));
+        body.addView(appGroup);
+
+        panel[0] = rightSheet(this, "戒断设置", body);
     }
 
     private static String formatAbstinenceElapsed(long elapsedMs) {
@@ -3585,6 +4095,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         View insightsTabs = segments(new String[]{"数据统计", "时间线"}, insightsMode, idx -> {
             if (idx == insightsMode) return;
             haptic(navBar, state.hapticFeedback, HapticKind.NAV);
+            pendingSubTabDir = Integer.compare(idx, insightsMode);
             insightsMode = idx;
             redraw();
         });
@@ -3596,14 +4107,21 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LocalDate selected = today.minusDays(dayOffset);
         FocusState.Day selectedDay = state.days.getOrDefault(selected.toString(), new FocusState.Day());
 
+        LinearLayout bodySection = column(this);
         if (insightsMode == 0) {
-            insightsStats(today, selected, selectedDay);
+            insightsStats(bodySection, today, selected, selectedDay);
         } else {
-            insightsTimeline(today, selected, selectedDay);
+            insightsTimeline(bodySection, today, selected, selectedDay);
+        }
+        pages.addView(bodySection);
+        if (pendingSubTabDir != 0) {
+            int dir = pendingSubTabDir;
+            pendingSubTabDir = 0;
+            animateContentEnter(bodySection, dir, 20, 180L);
         }
     }
 
-    private void insightsStats(LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
+    private void insightsStats(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
         long now = System.currentTimeMillis();
         LinearLayout summary = surfaceCard();
         DisciplineInsights.populate(this, summary, state, today, now, disciplinePeriod, customDisciplineRange, period -> {
@@ -3615,8 +4133,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
             disciplinePeriod = DisciplineInsights.Period.CUSTOM;
             redraw();
         }));
-        pages.addView(summary);
-        gap(pages, 12);
+        target.addView(summary);
+        gap(target, 12);
 
         LinearLayout week = surfaceCard();
         LinearLayout weekLabel = row(this);
@@ -3668,8 +4186,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         chartKey(key, "学习", GREEN);
         chartKey(key, "限制应用", AMBER);
         week.addView(key);
-        pages.addView(week);
-        gap(pages, 12);
+        target.addView(week);
+        gap(target, 12);
 
         LinearLayout grid1 = row(this);
         grid1.addView(metricTile("兑换收入", duration(selectedDay.earnedMs), BLUE_SOFT, BLUE),
@@ -3677,8 +4195,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         space(grid1, 10);
         grid1.addView(metricTile("兑换支出", duration(selectedDay.spentMs), AMBER_SOFT, AMBER),
                 new LinearLayout.LayoutParams(0, -2, 1f));
-        pages.addView(grid1);
-        gap(pages, 10);
+        target.addView(grid1);
+        gap(target, 10);
 
         LinearLayout grid2 = row(this);
         grid2.addView(metricTile("自律模式时长", duration(selectedDay.focusMs + selectedDay.offlineMs), GREEN_SOFT, GREEN),
@@ -3686,11 +4204,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
         space(grid2, 10);
         grid2.addView(metricTile("戒断达标与步数", state.totalAbstinenceCompleted() + " 次 · " + selectedDay.steps + " 步",
                 PURPLE_SOFT, PURPLE), new LinearLayout.LayoutParams(0, -2, 1f));
-        pages.addView(grid2);
-        gap(pages, 18);
+        target.addView(grid2);
+        gap(target, 18);
 
-        pages.addView(text(this, "应用时长", 18, INK, true));
-        gap(pages, 10);
+        target.addView(text(this, "应用时长", 18, INK, true));
+        gap(target, 10);
 
         var entries = new ArrayList<>(selectedDay.usage.entrySet());
         entries.sort(java.util.Map.Entry.comparingByValue(Comparator.reverseOrder()));
@@ -3729,10 +4247,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 if (i + 1 < entries.size()) gap(detail, 12);
             }
         }
-        pages.addView(detail);
+        target.addView(detail);
     }
 
-    private void insightsTimeline(LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
+    private void insightsTimeline(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
         LinearLayout dateNav = row(this);
         dateNav.setBackground(cardBg(this, CARD, BORDER, 16));
         dateNav.setPadding(dp(this, 10), dp(this, 8), dp(this, 10), dp(this, 8));
@@ -3765,8 +4283,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         dateNav.addView(prevBtn);
         weight(dateNav, centerDate);
         dateNav.addView(nextBtn);
-        pages.addView(dateNav);
-        gap(pages, 12);
+        target.addView(dateNav);
+        gap(target, 12);
 
         LinearLayout stream = surfaceCard();
         if (selectedDay.events.isEmpty()) {
@@ -3826,7 +4344,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 if (i > 0) gap(stream, 12);
             }
         }
-        pages.addView(stream);
+        target.addView(stream);
     }
 
     // =========================================================================
@@ -4147,6 +4665,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             activeSpotlight.dismiss();
             return true;
         }
+        if (tab == ABSTINENCE_PAGE && openedAbstinenceDetailId != null) {
+            closeAbstinenceDetail();
+            return true;
+        }
         if (tab != 0) {
             backToParent();
             return true;
@@ -4197,8 +4719,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
     void returnToHome() {
         rulesFromSettings = false;
         if (tab != 0) {
-            pendingSlideDir = 0;
-            pendingPageTransition = 0;
             activeSpotlightKey = null;
             activeSpotlightStep = 0;
             if (activeSpotlight != null) {
@@ -4239,8 +4759,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
             activeSpotlight = null;
         }
         if (tab != 0) {
-            pendingSlideDir = 0;
-            pendingPageTransition = 0;
             tab = 0;
             render();
         }
@@ -4266,6 +4784,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (!state.isGuideCompleted(FocusState.GUIDE_DISCLAIMER)) {
             liveDisclaimerDialog = OnboardingUi.showDisclaimerDialog(this, state, () -> {
                 liveDisclaimerDialog = null;
+                updatePanel.checkAutomatically();
                 scheduleOnboardingCheck(160L);
             });
             return;
@@ -4363,14 +4882,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     boolean empty = state.abstinences.isEmpty();
                     String title = empty ? "开始你的戒断挑战" : "戒断进度与冲动救急";
                     String msg = empty
-                            ? "选个模板就能开启戒断挑战，坚持达标领时间奖励，忍不住时还能点「冷静一下」帮你稳住～"
-                            : "这里记录你的坚持进度与奖励，忍不住时就点「冷静一下」做呼吸或短时锁机哦～";
+                            ? "点这里选个模板或自定义开启戒断挑战，坚持达标领时间奖励，忍不住时还能点「冲动救急」帮你稳住～"
+                            : "这里记录你的坚持进度与奖励，忍不住时就点「冲动救急」做呼吸或短时锁机哦～";
                     steps.add(new OnboardingUi.GuideStep(
                             abstinenceGuideTarget,
                             R.drawable.guide_mascot_calm,
                             title,
                             msg,
-                            20, 2));
+                            empty ? 16 : 20, 2));
                 }
             }
             case FocusState.GUIDE_INSIGHTS -> {
@@ -4396,5 +4915,65 @@ public final class MainActivity extends Activity implements SensorEventListener 
             default -> {}
         }
         return steps;
+    }
+
+    static void notifyDebugChanged(boolean recreateActivity, String navigate, String detailId) {
+        if (!BuildConfig.DEBUG) return;
+        MainActivity act = debugActiveActivity == null ? null : debugActiveActivity.get();
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        Runnable apply = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            if (recreateActivity) {
+                act.reloadingBackup = true;
+                act.state = FocusStore.get(act).state;
+                TimerReceiver.changed(act);
+                FocusService.refreshConnected();
+                act.recreate();
+                return;
+            }
+            act.state = FocusStore.get(act).state;
+            if (navigate != null && !navigate.isEmpty()) {
+                act.applyDebugNavigation(navigate, detailId);
+            }
+            act.changed();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run();
+        else act.main.post(apply);
+    }
+
+    private void applyDebugNavigation(String page, String detailId) {
+        if (page == null) return;
+        switch (page) {
+            case "home" -> {
+                openedAbstinenceDetailId = null;
+                if (tab != 0) switchTab(0);
+            }
+            case "redeem" -> {
+                openedAbstinenceDetailId = null;
+                if (tab != REDEEM_PAGE) switchTab(REDEEM_PAGE);
+            }
+            case "abstinence" -> {
+                openedAbstinenceDetailId = null;
+                if (tab != ABSTINENCE_PAGE) switchTab(ABSTINENCE_PAGE);
+            }
+            case "abstinence_detail" -> {
+                if (detailId != null && state.abstinences.containsKey(detailId)) {
+                    tab = ABSTINENCE_PAGE;
+                    selectedAbstinenceId = detailId;
+                    openedAbstinenceDetailId = detailId;
+                    render();
+                    if (scroll != null) scroll.scrollTo(0, 0);
+                }
+            }
+            case "insights" -> {
+                openedAbstinenceDetailId = null;
+                if (tab != INSIGHTS_PAGE) switchTab(INSIGHTS_PAGE);
+            }
+            case "rules" -> {
+                openedAbstinenceDetailId = null;
+                if (tab != RULES_PAGE) openRules(false);
+            }
+            default -> {}
+        }
     }
 }

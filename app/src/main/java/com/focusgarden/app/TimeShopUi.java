@@ -2049,10 +2049,6 @@ final class TimeShopUi {
                                             Runnable onChanged, Runnable onDismissBack, int initialTab, int focusTarget) {
         state.seedDefaultRewardsIfNeeded();
 
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setCanceledOnTouchOutside(true);
-
         FrameLayout overlayHost = new FrameLayout(activity);
         overlayHost.setClipChildren(false);
         overlayHost.setClipToPadding(false);
@@ -2062,6 +2058,9 @@ final class TimeShopUi {
         sheetBg.setCornerRadii(new float[]{cornerR, cornerR, cornerR, cornerR, 0, 0, 0, 0});
         overlayHost.setBackground(sheetBg);
         overlayHost.setClipToOutline(true);
+
+        GardenUi.AnimatedSheetDialog dialog = GardenUi.createCustomBottomSheet(
+                activity, overlayHost, 0.86f, isDark() ? 0.65f : 0.42f);
 
         LinearLayout sheet = column(activity);
         sheet.setClipChildren(true);
@@ -2074,32 +2073,7 @@ final class TimeShopUi {
         handle.setBackground(shape(activity, ShopColors.gripColor(), 3));
         grip.addView(handle, new FrameLayout.LayoutParams(dp(activity, 42), dp(activity, 4), Gravity.CENTER));
         sheet.addView(grip, -1, dp(activity, 28));
-        int touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        grip.setOnTouchListener(new View.OnTouchListener() {
-            private float downY;
-
-            @Override public boolean onTouch(View view, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN -> {
-                        overlayHost.animate().cancel();
-                        downY = event.getRawY() - overlayHost.getTranslationY();
-                    }
-                    case MotionEvent.ACTION_MOVE ->
-                            overlayHost.setTranslationY(Math.max(0f, event.getRawY() - downY - touchSlop));
-                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (event.getActionMasked() == MotionEvent.ACTION_UP
-                                && overlayHost.getTranslationY() >= Math.min(dp(activity, 96), overlayHost.getHeight() * 0.2f)) {
-                            dialog.dismiss();
-                        } else {
-                            overlayHost.animate().translationY(0f).setDuration(180)
-                                    .setInterpolator(new DecelerateInterpolator()).start();
-                        }
-                    }
-                    default -> {}
-                }
-                return true;
-            }
-        });
+        GardenUi.bindBottomSheetDragHandle(grip, dialog, overlayHost);
 
         // 3.1 Fixed Top Header: 时间商店 + Backpack Entry
         LinearLayout topHeader = row(activity);
@@ -2242,7 +2216,6 @@ final class TimeShopUi {
         overlayHost.addView(flyOverlay, new FrameLayout.LayoutParams(-1, -1));
         overlayHost.setFocusableInTouchMode(true);
         overlayHost.requestFocus();
-        dialog.setContentView(overlayHost);
 
         final int openedPalette = state.effectiveColorTheme();
         final boolean[] suppressDismissBack = {false};
@@ -2301,13 +2274,6 @@ final class TimeShopUi {
             bagBtnWrap.setContentDescription("打开背包仓库，当前 " + badgeCount + " 件物品");
         };
 
-        Runnable animateTabTransition = () -> {
-            if (RedeemUi.reducedMotion(activity)) return;
-            shelfContentWrap.animate().cancel();
-            shelfContentWrap.setAlpha(0.65f);
-            shelfContentWrap.animate().alpha(1f).setDuration(180L).start();
-        };
-
         String[] navLabels = {"推荐", "道具", "外观", "心愿"};
         TextView[] navPills = new TextView[navLabels.length];
         for (int i = 0; i < navLabels.length; i++) {
@@ -2319,12 +2285,13 @@ final class TimeShopUi {
             pill.setOnClickListener(v -> {
                 if (activeTab[0] == tabIdx) return;
                 tapHaptic(v);
+                int prevTab = activeTab[0];
                 activeTab[0] = tabIdx;
                 if (tabIdx == TAB_APPEARANCE && activeFilter[0] == FILTER_PROP) {
                     activeFilter[0] = FILTER_ALL;
                 }
                 rebuild[0].run();
-                animateTabTransition.run();
+                animateContentEnter(shelfContentWrap, Integer.compare(tabIdx, prevTab), 20, 220L);
             });
             navPills[i] = pill;
             navRow.addView(pill);
@@ -2571,20 +2538,6 @@ final class TimeShopUi {
 
         rebuild[0].run();
 
-        Window win = dialog.getWindow();
-        if (win != null) {
-            win.setBackgroundDrawableResource(android.R.color.transparent);
-            win.setGravity(Gravity.BOTTOM);
-            int viewport = activity.findViewById(android.R.id.content).getHeight();
-            if (viewport <= 0) viewport = activity.getResources().getDisplayMetrics().heightPixels;
-            win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, Math.round(viewport * 0.86f));
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            win.setDimAmount(isDark() ? 0.65f : 0.42f);
-            win.setWindowAnimations(R.style.Animation_FocusGarden_BottomSheet);
-        }
-
         final OnboardingUi.SpotlightGuideView[] shopGuideRef = {null};
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP
@@ -2634,7 +2587,7 @@ final class TimeShopUi {
             });
         }
         if (!state.isGuideCompleted(FocusState.GUIDE_SHOP)) {
-            overlayHost.post(() -> {
+            overlayHost.postDelayed(() -> {
                 if (!dialog.isShowing() || state.isGuideCompleted(FocusState.GUIDE_SHOP)) return;
                 List<OnboardingUi.GuideStep> steps = List.of(
                         new OnboardingUi.GuideStep(
@@ -2655,7 +2608,7 @@ final class TimeShopUi {
                     state.markGuideCompleted(FocusState.GUIDE_SHOP);
                     FocusStore.get(activity).save();
                 });
-            });
+            }, 360L);
         }
         return dialog;
     }
@@ -4368,6 +4321,7 @@ final class TimeShopUi {
             }
         };
 
+        int[] pendingDir = {0};
         for (int i = 0; i < tabNames.length; i++) {
             final int tIdx = i;
             TextView tv = text(activity, tabNames[i], 12, MUTED, true);
@@ -4377,6 +4331,7 @@ final class TimeShopUi {
             tv.setOnClickListener(v -> {
                 if (bagTab[0] == tIdx) return;
                 tapHaptic(v);
+                pendingDir[0] = Integer.compare(tIdx, bagTab[0]);
                 bagTab[0] = tIdx;
                 rebuild[0].run();
             });
@@ -4616,6 +4571,11 @@ final class TimeShopUi {
                         gap(listWrap, 8);
                     }
                 }
+            }
+            if (pendingDir[0] != 0) {
+                int dir = pendingDir[0];
+                pendingDir[0] = 0;
+                animateContentEnter(listWrap, dir, 16, 170L);
             }
         };
 

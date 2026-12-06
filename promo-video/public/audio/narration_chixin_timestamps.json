@@ -1,0 +1,2440 @@
+{
+  "voice_id": "voc_22b2x26tw9sj",
+  "model_id": "breeze-tts-2",
+  "guidance_scale": 1.25,
+  "total_duration": 107.579,
+  "segments": [
+    {
+      "id": "p1_intro_pain",
+      "text": "哈喽大家好呀，不知道大家平时是否有这样的烦恼呢？本来只想刷五分钟短视频，结果一抬头就凌晨两点啦？手机自带的限额，手一滑就点跳过了；强制锁机憋久了，气得直接卸载；纯打卡呢，心痒起来根本管不住。所以我开发了一个工具，可以通过正向行为，来获取娱乐应用的可用时间——松时。在松时里，刷手机的时间靠自律挣，消耗完时间就锁起来，去学一会儿又能攒回来，玩得特别踏实。",
+      "speed": 1.05,
+      "start": 0.0,
+      "end": 31.848,
+      "duration": 31.848,
+      "pause_after": 0.52
+    },
+    {
+      "id": "p2_core_modes",
+      "text": "学习时，可以开启自律模式锁住手机，专注的时间能够获取限制应用的使用时长，用背单词、网课软件也能兑换限制应用的可用时间。想去B站搜个教程又怕刷上头？开启目的模式，定好目的和规定时间，完成后到点就停。想养成早起习惯？可以开启早起挑战，醒来走几步或扫码确认清醒才完成任务。想改掉熬夜？可以试试早睡挑战，到点锁机，打卡完成也能够获取第二天的可用时长。",
+      "speed": 1.05,
+      "start": 32.368,
+      "end": 65.662,
+      "duration": 33.294,
+      "pause_after": 0.44
+    },
+    {
+      "id": "p6_more_habits",
+      "text": "还有区域打卡、待办、走路计步等正向行为都能换时长，一键到账，以后还会加更多挑战哦，欢迎大家提供意见。",
+      "speed": 0.98,
+      "start": 66.102,
+      "end": 74.921,
+      "duration": 8.819,
+      "pause_after": 0.42
+    },
+    {
+      "id": "p3_vault_outro",
+      "text": "当天获取的时间只有当天能用，不过也别担心，没花完的时间可以存进不会清零的小猪储蓄罐，通过自律最多可升级到 2 小时。不过嘛，谁也不可能天天绷着一根弦呀，当你达成指定自律目标的时候，可以获取一张放纵卡来获取双倍时间，甚至干脆全天解除限制躺平一天，轻松给自己放个假。时间商店还能换喜欢的主题和造型。来试试「松时」吧，把自律存成时间，把自由还给自己。",
+      "speed": 0.98,
+      "start": 75.341,
+      "end": 106.799,
+      "duration": 31.458,
+      "pause_after": 0.78
+    }
+  ],
+  "word_timestamps": [
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "哈",
+      "start": 0.0,
+      "end": 0.169
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "喽",
+      "start": 0.169,
+      "end": 0.32
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "大家好",
+      "start": 0.32,
+      "end": 0.653
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "呀",
+      "start": 0.653,
+      "end": 0.928
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 0.928,
+      "end": 1.362
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "不知道",
+      "start": 1.362,
+      "end": 1.689
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "大家",
+      "start": 1.689,
+      "end": 2.124
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "平时",
+      "start": 2.124,
+      "end": 2.442
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "是否有",
+      "start": 2.442,
+      "end": 2.796
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "这样的",
+      "start": 2.796,
+      "end": 3.161
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "烦",
+      "start": 3.161,
+      "end": 3.38
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "恼",
+      "start": 3.38,
+      "end": 3.533
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "呢",
+      "start": 3.533,
+      "end": 3.758
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "？",
+      "start": 3.758,
+      "end": 4.235
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "本来",
+      "start": 4.235,
+      "end": 4.485
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "只想",
+      "start": 4.485,
+      "end": 4.724
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "刷",
+      "start": 4.724,
+      "end": 4.942
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "五",
+      "start": 4.942,
+      "end": 5.113
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "分钟",
+      "start": 5.113,
+      "end": 5.343
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "短",
+      "start": 5.343,
+      "end": 5.544
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "视频",
+      "start": 5.544,
+      "end": 5.943
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 5.943,
+      "end": 6.235
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "结果",
+      "start": 6.235,
+      "end": 6.498
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "一",
+      "start": 6.498,
+      "end": 6.645
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "抬头",
+      "start": 6.645,
+      "end": 7.026
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "就",
+      "start": 7.026,
+      "end": 7.405
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "凌晨",
+      "start": 7.405,
+      "end": 7.697
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "两",
+      "start": 7.697,
+      "end": 7.936
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "点",
+      "start": 7.936,
+      "end": 8.132
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "啦",
+      "start": 8.132,
+      "end": 8.381
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "？",
+      "start": 8.381,
+      "end": 8.862
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "手机",
+      "start": 8.862,
+      "end": 9.196
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "自带",
+      "start": 9.196,
+      "end": 9.473
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "的",
+      "start": 9.473,
+      "end": 9.6
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "限",
+      "start": 9.6,
+      "end": 9.819
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "额",
+      "start": 9.819,
+      "end": 10.07
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 10.07,
+      "end": 10.131
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "手",
+      "start": 10.131,
+      "end": 10.365
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "一",
+      "start": 10.365,
+      "end": 10.49
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "滑",
+      "start": 10.49,
+      "end": 10.714
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "就",
+      "start": 10.714,
+      "end": 10.866
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "点",
+      "start": 10.866,
+      "end": 11.03
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "跳",
+      "start": 11.03,
+      "end": 11.18
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "过了",
+      "start": 11.18,
+      "end": 11.426
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "；",
+      "start": 11.426,
+      "end": 11.89
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "强制",
+      "start": 11.89,
+      "end": 12.252
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "锁",
+      "start": 12.252,
+      "end": 12.468
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "机",
+      "start": 12.468,
+      "end": 12.608
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "憋",
+      "start": 12.608,
+      "end": 12.788
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "久",
+      "start": 12.788,
+      "end": 12.955
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "了",
+      "start": 12.955,
+      "end": 13.113
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 13.113,
+      "end": 13.295
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "气",
+      "start": 13.295,
+      "end": 13.506
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "得",
+      "start": 13.506,
+      "end": 13.652
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "直接",
+      "start": 13.652,
+      "end": 13.896
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "卸",
+      "start": 13.896,
+      "end": 14.098
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "载",
+      "start": 14.098,
+      "end": 14.351
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "；",
+      "start": 14.351,
+      "end": 14.7
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "纯",
+      "start": 14.7,
+      "end": 14.913
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "打",
+      "start": 14.913,
+      "end": 15.042
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "卡",
+      "start": 15.042,
+      "end": 15.269
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "呢",
+      "start": 15.269,
+      "end": 15.564
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 15.564,
+      "end": 15.912
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "心",
+      "start": 15.912,
+      "end": 16.151
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "痒",
+      "start": 16.151,
+      "end": 16.32
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "起来",
+      "start": 16.32,
+      "end": 16.548
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "根本",
+      "start": 16.548,
+      "end": 16.914
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "管",
+      "start": 16.914,
+      "end": 17.082
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "不住",
+      "start": 17.082,
+      "end": 17.324
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "。",
+      "start": 17.324,
+      "end": 17.85
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "所以我",
+      "start": 17.85,
+      "end": 18.355
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "开发",
+      "start": 18.355,
+      "end": 18.661
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "了一个",
+      "start": 18.661,
+      "end": 18.901
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "工具",
+      "start": 18.901,
+      "end": 19.223
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 19.223,
+      "end": 19.526
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "可以通过",
+      "start": 19.526,
+      "end": 20.027
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "正",
+      "start": 20.027,
+      "end": 20.246
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "向",
+      "start": 20.246,
+      "end": 20.428
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "行为",
+      "start": 20.428,
+      "end": 20.798
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 20.798,
+      "end": 20.969
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "来",
+      "start": 20.969,
+      "end": 21.194
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "获取",
+      "start": 21.194,
+      "end": 21.558
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "娱乐",
+      "start": 21.558,
+      "end": 21.936
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "应用的",
+      "start": 21.936,
+      "end": 22.278
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "可用",
+      "start": 22.278,
+      "end": 22.626
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "时间",
+      "start": 22.626,
+      "end": 22.881
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "——",
+      "start": 22.881,
+      "end": 23.225
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "松",
+      "start": 23.225,
+      "end": 23.496
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "时",
+      "start": 23.496,
+      "end": 23.806
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "。",
+      "start": 23.806,
+      "end": 24.294
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "在",
+      "start": 24.294,
+      "end": 24.466
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "松",
+      "start": 24.466,
+      "end": 24.637
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "时",
+      "start": 24.637,
+      "end": 24.779
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "里",
+      "start": 24.779,
+      "end": 24.998
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 24.998,
+      "end": 25.172
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "刷",
+      "start": 25.172,
+      "end": 25.448
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "手机",
+      "start": 25.448,
+      "end": 25.687
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "的时间",
+      "start": 25.687,
+      "end": 26.087
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "靠",
+      "start": 26.087,
+      "end": 26.292
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "自",
+      "start": 26.292,
+      "end": 26.442
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "律",
+      "start": 26.442,
+      "end": 26.576
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "挣",
+      "start": 26.576,
+      "end": 26.836
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 26.836,
+      "end": 27.127
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "消耗",
+      "start": 27.127,
+      "end": 27.412
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "完",
+      "start": 27.412,
+      "end": 27.581
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "时间",
+      "start": 27.581,
+      "end": 27.898
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "就",
+      "start": 27.898,
+      "end": 28.081
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "锁",
+      "start": 28.081,
+      "end": 28.32
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "起来",
+      "start": 28.32,
+      "end": 28.577
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 28.577,
+      "end": 28.948
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "去",
+      "start": 28.948,
+      "end": 29.105
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "学",
+      "start": 29.105,
+      "end": 29.268
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "一会儿",
+      "start": 29.268,
+      "end": 29.548
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "又能",
+      "start": 29.548,
+      "end": 29.768
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "攒",
+      "start": 29.768,
+      "end": 29.984
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "回来",
+      "start": 29.984,
+      "end": 30.213
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "，",
+      "start": 30.213,
+      "end": 30.54
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "玩",
+      "start": 30.54,
+      "end": 30.717
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "得",
+      "start": 30.717,
+      "end": 30.947
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "特别",
+      "start": 30.947,
+      "end": 31.406
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "踏",
+      "start": 31.406,
+      "end": 31.646
+    },
+    {
+      "segment_id": "p1_intro_pain",
+      "word": "实",
+      "start": 31.646,
+      "end": 31.848
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "学习",
+      "start": 32.368,
+      "end": 32.684
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "时",
+      "start": 32.684,
+      "end": 33.142
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 33.142,
+      "end": 33.179
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "可以",
+      "start": 33.179,
+      "end": 33.498
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "开启",
+      "start": 33.498,
+      "end": 33.81
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "自",
+      "start": 33.81,
+      "end": 34.044
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "律",
+      "start": 34.044,
+      "end": 34.165
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "模式",
+      "start": 34.165,
+      "end": 34.441
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "锁",
+      "start": 34.441,
+      "end": 34.653
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "住",
+      "start": 34.653,
+      "end": 34.784
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "手机",
+      "start": 34.784,
+      "end": 35.127
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 35.127,
+      "end": 35.603
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "专注",
+      "start": 35.603,
+      "end": 35.941
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "的时间",
+      "start": 35.941,
+      "end": 36.409
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "能够",
+      "start": 36.409,
+      "end": 36.698
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "获取",
+      "start": 36.698,
+      "end": 36.954
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "限制",
+      "start": 36.954,
+      "end": 37.264
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "应用",
+      "start": 37.264,
+      "end": 37.62
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "的使用",
+      "start": 37.62,
+      "end": 37.989
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "时长",
+      "start": 37.989,
+      "end": 38.377
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 38.377,
+      "end": 38.842
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "用",
+      "start": 38.842,
+      "end": 39.047
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "背",
+      "start": 39.047,
+      "end": 39.235
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "单词",
+      "start": 39.235,
+      "end": 39.597
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "、",
+      "start": 39.597,
+      "end": 39.627
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "网",
+      "start": 39.627,
+      "end": 39.834
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "课",
+      "start": 39.834,
+      "end": 40.013
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "软件",
+      "start": 40.013,
+      "end": 40.436
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "也能",
+      "start": 40.436,
+      "end": 40.811
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "兑",
+      "start": 40.811,
+      "end": 40.994
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "换",
+      "start": 40.994,
+      "end": 41.209
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "限制",
+      "start": 41.209,
+      "end": 41.447
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "应用的",
+      "start": 41.447,
+      "end": 41.803
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "可用",
+      "start": 41.803,
+      "end": 42.213
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "时间",
+      "start": 42.213,
+      "end": 42.581
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "。",
+      "start": 42.581,
+      "end": 43.198
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "想",
+      "start": 43.198,
+      "end": 43.414
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "去",
+      "start": 43.414,
+      "end": 43.562
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "B",
+      "start": 43.562,
+      "end": 43.718
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "站",
+      "start": 43.718,
+      "end": 43.895
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "搜",
+      "start": 43.895,
+      "end": 44.042
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "个",
+      "start": 44.042,
+      "end": 44.175
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "教程",
+      "start": 44.175,
+      "end": 44.615
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "又",
+      "start": 44.615,
+      "end": 45.07
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "怕",
+      "start": 45.07,
+      "end": 45.248
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "刷",
+      "start": 45.248,
+      "end": 45.452
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "上",
+      "start": 45.452,
+      "end": 45.625
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "头",
+      "start": 45.625,
+      "end": 45.879
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "？",
+      "start": 45.879,
+      "end": 46.336
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "开启",
+      "start": 46.336,
+      "end": 46.844
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "目的",
+      "start": 46.844,
+      "end": 47.193
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "模式",
+      "start": 47.193,
+      "end": 47.542
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 47.542,
+      "end": 47.94
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "定",
+      "start": 47.94,
+      "end": 48.123
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "好",
+      "start": 48.123,
+      "end": 48.317
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "目的",
+      "start": 48.317,
+      "end": 48.64
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "和",
+      "start": 48.64,
+      "end": 48.814
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "规定",
+      "start": 48.814,
+      "end": 49.07
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "时间",
+      "start": 49.07,
+      "end": 49.442
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 49.442,
+      "end": 49.797
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "完成后",
+      "start": 49.797,
+      "end": 50.325
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "到",
+      "start": 50.325,
+      "end": 50.593
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "点",
+      "start": 50.593,
+      "end": 50.743
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "就",
+      "start": 50.743,
+      "end": 50.908
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "停",
+      "start": 50.908,
+      "end": 51.149
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "。",
+      "start": 51.149,
+      "end": 51.73
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "想",
+      "start": 51.73,
+      "end": 51.944
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "养成",
+      "start": 51.944,
+      "end": 52.283
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "早",
+      "start": 52.283,
+      "end": 52.474
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "起",
+      "start": 52.474,
+      "end": 52.676
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "习惯",
+      "start": 52.676,
+      "end": 52.983
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "？",
+      "start": 52.983,
+      "end": 53.473
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "可以",
+      "start": 53.473,
+      "end": 53.73
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "开启",
+      "start": 53.73,
+      "end": 54.021
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "早",
+      "start": 54.021,
+      "end": 54.224
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "起",
+      "start": 54.224,
+      "end": 54.416
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "挑战",
+      "start": 54.416,
+      "end": 54.811
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 54.811,
+      "end": 55.21
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "醒",
+      "start": 55.21,
+      "end": 55.397
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "来",
+      "start": 55.397,
+      "end": 55.565
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "走",
+      "start": 55.565,
+      "end": 55.737
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "几",
+      "start": 55.737,
+      "end": 55.891
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "步",
+      "start": 55.891,
+      "end": 56.113
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "或",
+      "start": 56.113,
+      "end": 56.294
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "扫",
+      "start": 56.294,
+      "end": 56.461
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "码",
+      "start": 56.461,
+      "end": 56.661
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "确认",
+      "start": 56.661,
+      "end": 56.928
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "清",
+      "start": 56.928,
+      "end": 57.18
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "醒",
+      "start": 57.18,
+      "end": 57.41
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "才",
+      "start": 57.41,
+      "end": 57.579
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "完成",
+      "start": 57.579,
+      "end": 57.878
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "任务",
+      "start": 57.878,
+      "end": 58.225
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "。",
+      "start": 58.225,
+      "end": 58.895
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "想",
+      "start": 58.895,
+      "end": 59.108
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "改",
+      "start": 59.108,
+      "end": 59.283
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "掉",
+      "start": 59.283,
+      "end": 59.435
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "熬",
+      "start": 59.435,
+      "end": 59.649
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "夜",
+      "start": 59.649,
+      "end": 59.866
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "？",
+      "start": 59.866,
+      "end": 60.253
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "可以",
+      "start": 60.253,
+      "end": 60.457
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "试试",
+      "start": 60.457,
+      "end": 60.833
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "早",
+      "start": 60.833,
+      "end": 61.048
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "睡",
+      "start": 61.048,
+      "end": 61.245
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "挑战",
+      "start": 61.245,
+      "end": 61.594
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 61.594,
+      "end": 61.96
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "到",
+      "start": 61.96,
+      "end": 62.155
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "点",
+      "start": 62.155,
+      "end": 62.336
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "锁",
+      "start": 62.336,
+      "end": 62.543
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "机",
+      "start": 62.543,
+      "end": 62.691
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "，",
+      "start": 62.691,
+      "end": 62.768
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "打",
+      "start": 62.768,
+      "end": 62.862
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "卡",
+      "start": 62.862,
+      "end": 63.056
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "完成",
+      "start": 63.056,
+      "end": 63.52
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "也",
+      "start": 63.52,
+      "end": 63.91
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "能够",
+      "start": 63.91,
+      "end": 64.109
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "获取",
+      "start": 64.109,
+      "end": 64.399
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "第二",
+      "start": 64.399,
+      "end": 64.711
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "天的",
+      "start": 64.711,
+      "end": 64.934
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "可用",
+      "start": 64.934,
+      "end": 65.263
+    },
+    {
+      "segment_id": "p2_core_modes",
+      "word": "时长",
+      "start": 65.263,
+      "end": 65.662
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "还有",
+      "start": 66.102,
+      "end": 66.64
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "区域",
+      "start": 66.64,
+      "end": 66.927
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "打",
+      "start": 66.927,
+      "end": 67.108
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "卡",
+      "start": 67.108,
+      "end": 67.379
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "、",
+      "start": 67.379,
+      "end": 67.496
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "待",
+      "start": 67.496,
+      "end": 67.758
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "办",
+      "start": 67.758,
+      "end": 68.011
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "、",
+      "start": 68.011,
+      "end": 68.154
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "走路",
+      "start": 68.154,
+      "end": 68.451
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "计",
+      "start": 68.451,
+      "end": 68.692
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "步",
+      "start": 68.692,
+      "end": 68.883
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "等",
+      "start": 68.883,
+      "end": 69.054
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "正",
+      "start": 69.054,
+      "end": 69.23
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "向",
+      "start": 69.23,
+      "end": 69.459
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "行为",
+      "start": 69.459,
+      "end": 69.735
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "都能",
+      "start": 69.735,
+      "end": 70.081
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "换",
+      "start": 70.081,
+      "end": 70.308
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "时长",
+      "start": 70.308,
+      "end": 70.677
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "，",
+      "start": 70.677,
+      "end": 70.967
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "一",
+      "start": 70.967,
+      "end": 71.064
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "键",
+      "start": 71.064,
+      "end": 71.278
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "到",
+      "start": 71.278,
+      "end": 71.45
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "账",
+      "start": 71.45,
+      "end": 71.715
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "，",
+      "start": 71.715,
+      "end": 71.864
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "以后",
+      "start": 71.864,
+      "end": 72.176
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "还会",
+      "start": 72.176,
+      "end": 72.469
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "加",
+      "start": 72.469,
+      "end": 72.633
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "更多",
+      "start": 72.633,
+      "end": 72.904
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "挑战",
+      "start": 72.904,
+      "end": 73.203
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "哦",
+      "start": 73.203,
+      "end": 73.494
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "，",
+      "start": 73.494,
+      "end": 73.621
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "欢迎",
+      "start": 73.621,
+      "end": 73.996
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "大家",
+      "start": 73.996,
+      "end": 74.27
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "提供",
+      "start": 74.27,
+      "end": 74.523
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "意见",
+      "start": 74.523,
+      "end": 74.767
+    },
+    {
+      "segment_id": "p6_more_habits",
+      "word": "。",
+      "start": 74.767,
+      "end": 74.918
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "当天",
+      "start": 75.341,
+      "end": 75.678
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "获取",
+      "start": 75.678,
+      "end": 75.984
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "的时间",
+      "start": 75.984,
+      "end": 76.563
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "只有",
+      "start": 76.563,
+      "end": 76.901
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "当天",
+      "start": 76.901,
+      "end": 77.216
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "能",
+      "start": 77.216,
+      "end": 77.395
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "用",
+      "start": 77.395,
+      "end": 77.613
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 77.613,
+      "end": 77.88
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "不过",
+      "start": 77.88,
+      "end": 78.098
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "也",
+      "start": 78.098,
+      "end": 78.198
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "别",
+      "start": 78.198,
+      "end": 78.33
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "担心",
+      "start": 78.33,
+      "end": 78.619
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 78.619,
+      "end": 78.935
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "没",
+      "start": 78.935,
+      "end": 79.134
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "花",
+      "start": 79.134,
+      "end": 79.257
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "完",
+      "start": 79.257,
+      "end": 79.424
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "的时间",
+      "start": 79.424,
+      "end": 79.885
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "可以",
+      "start": 79.885,
+      "end": 80.193
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "存",
+      "start": 80.193,
+      "end": 80.402
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "进",
+      "start": 80.402,
+      "end": 80.621
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "不会",
+      "start": 80.621,
+      "end": 80.855
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "清",
+      "start": 80.855,
+      "end": 81.059
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "零",
+      "start": 81.059,
+      "end": 81.293
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "的小",
+      "start": 81.293,
+      "end": 81.559
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "猪",
+      "start": 81.559,
+      "end": 81.749
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "储",
+      "start": 81.749,
+      "end": 81.898
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "蓄",
+      "start": 81.898,
+      "end": 82.001
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "罐",
+      "start": 82.001,
+      "end": 82.219
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 82.219,
+      "end": 82.433
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "通过",
+      "start": 82.433,
+      "end": 82.727
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "自",
+      "start": 82.727,
+      "end": 82.908
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "律",
+      "start": 82.908,
+      "end": 83.186
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "最多",
+      "start": 83.186,
+      "end": 83.592
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "可",
+      "start": 83.592,
+      "end": 83.801
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "升级",
+      "start": 83.801,
+      "end": 84.067
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "到",
+      "start": 84.067,
+      "end": 84.217
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "2",
+      "start": 84.217,
+      "end": 84.495
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "小",
+      "start": 84.495,
+      "end": 84.661
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "时",
+      "start": 84.661,
+      "end": 84.903
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "。",
+      "start": 84.903,
+      "end": 85.471
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "不过",
+      "start": 85.471,
+      "end": 86.017
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "嘛",
+      "start": 86.017,
+      "end": 86.531
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 86.531,
+      "end": 86.708
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "谁",
+      "start": 86.708,
+      "end": 87.137
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "也不",
+      "start": 87.137,
+      "end": 87.34
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "可能",
+      "start": 87.34,
+      "end": 87.629
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "天天",
+      "start": 87.629,
+      "end": 87.989
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "绷",
+      "start": 87.989,
+      "end": 88.141
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "着",
+      "start": 88.141,
+      "end": 88.31
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "一",
+      "start": 88.31,
+      "end": 88.405
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "根",
+      "start": 88.405,
+      "end": 88.56
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "弦",
+      "start": 88.56,
+      "end": 88.79
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "呀",
+      "start": 88.79,
+      "end": 89.039
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 89.039,
+      "end": 89.257
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "当你",
+      "start": 89.257,
+      "end": 89.607
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "达成",
+      "start": 89.607,
+      "end": 89.964
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "指定",
+      "start": 89.964,
+      "end": 90.369
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "自",
+      "start": 90.369,
+      "end": 90.561
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "律",
+      "start": 90.561,
+      "end": 90.699
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "目标",
+      "start": 90.699,
+      "end": 91.018
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "的时候",
+      "start": 91.018,
+      "end": 91.528
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 91.528,
+      "end": 91.71
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "可以",
+      "start": 91.71,
+      "end": 92.022
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "获取",
+      "start": 92.022,
+      "end": 92.331
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "一张",
+      "start": 92.331,
+      "end": 92.639
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "放",
+      "start": 92.639,
+      "end": 92.873
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "纵",
+      "start": 92.873,
+      "end": 93.069
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "卡",
+      "start": 93.069,
+      "end": 93.32
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "来",
+      "start": 93.32,
+      "end": 93.622
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "获取",
+      "start": 93.622,
+      "end": 93.935
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "双",
+      "start": 93.935,
+      "end": 94.186
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "倍",
+      "start": 94.186,
+      "end": 94.385
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "时间",
+      "start": 94.385,
+      "end": 94.769
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 94.769,
+      "end": 95.042
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "甚至",
+      "start": 95.042,
+      "end": 95.375
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "干",
+      "start": 95.375,
+      "end": 95.595
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "脆",
+      "start": 95.595,
+      "end": 95.915
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "全",
+      "start": 95.915,
+      "end": 96.148
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "天",
+      "start": 96.148,
+      "end": 96.349
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "解除",
+      "start": 96.349,
+      "end": 96.673
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "限制",
+      "start": 96.673,
+      "end": 97.062
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "躺",
+      "start": 97.062,
+      "end": 97.255
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "平",
+      "start": 97.255,
+      "end": 97.427
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "一天",
+      "start": 97.427,
+      "end": 97.733
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 97.733,
+      "end": 98.025
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "轻松",
+      "start": 98.025,
+      "end": 98.431
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "给自己",
+      "start": 98.431,
+      "end": 98.851
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "放",
+      "start": 98.851,
+      "end": 98.933
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "个",
+      "start": 98.933,
+      "end": 99.085
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "假",
+      "start": 99.085,
+      "end": 99.328
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "。",
+      "start": 99.328,
+      "end": 99.722
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "时间",
+      "start": 99.732,
+      "end": 100.029
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "商店",
+      "start": 100.029,
+      "end": 100.411
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "还能",
+      "start": 100.411,
+      "end": 100.725
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "换",
+      "start": 100.725,
+      "end": 100.91
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "喜欢",
+      "start": 100.91,
+      "end": 101.202
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "的主",
+      "start": 101.202,
+      "end": 101.463
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "题",
+      "start": 101.463,
+      "end": 101.662
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "和",
+      "start": 101.662,
+      "end": 101.815
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "造型",
+      "start": 101.815,
+      "end": 102.216
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "。",
+      "start": 102.216,
+      "end": 102.451
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "来",
+      "start": 102.711,
+      "end": 102.942
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "试试",
+      "start": 102.942,
+      "end": 103.121
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "「",
+      "start": 103.121,
+      "end": 103.203
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "松",
+      "start": 103.203,
+      "end": 103.314
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "时",
+      "start": 103.314,
+      "end": 103.447
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "」",
+      "start": 103.447,
+      "end": 103.529
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "吧",
+      "start": 103.529,
+      "end": 103.707
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 103.707,
+      "end": 103.782
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "把",
+      "start": 103.782,
+      "end": 103.979
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "自",
+      "start": 103.979,
+      "end": 104.182
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "律",
+      "start": 104.182,
+      "end": 104.408
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "存",
+      "start": 104.408,
+      "end": 104.583
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "成",
+      "start": 104.583,
+      "end": 104.786
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "时间",
+      "start": 104.786,
+      "end": 105.092
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "，",
+      "start": 105.092,
+      "end": 105.313
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "把",
+      "start": 105.313,
+      "end": 105.694
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "自由",
+      "start": 105.694,
+      "end": 106.071
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "还",
+      "start": 106.071,
+      "end": 106.329
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "给自己",
+      "start": 106.329,
+      "end": 106.67
+    },
+    {
+      "segment_id": "p3_vault_outro",
+      "word": "。",
+      "start": 106.67,
+      "end": 106.794
+    }
+  ]
+}

@@ -10,6 +10,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Outline;
+import android.graphics.drawable.RippleDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.net.Uri;
@@ -25,6 +28,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
@@ -69,7 +73,7 @@ final class FocusSheets {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String GITHUB_URL = "https://github.com/Jansongzi/FocusGarden";
     private static final String BILIBILI_URL = "https://space.bilibili.com/397555449?spm_id_from=333.1007.0.0";
-    private static final String AUTHOR_EMAIL = "2594428774@qq.com";
+    static final String AUTHOR_EMAIL = "2594428774@qq.com";
 
     private FocusSheets() {}
 
@@ -328,11 +332,15 @@ final class FocusSheets {
 
         View.OnClickListener modeClick = v -> {
             if (state.active() || state.offlineActive()) return;
+            int nextMode = v == tabStopwatch ? 0 : 1;
+            if (nextMode == mode[0]) return;
+            int dir = Integer.compare(nextMode, mode[0]);
             haptic(v, state.hapticFeedback, HapticKind.NAV);
-            mode[0] = v == tabStopwatch ? 0 : 1;
+            mode[0] = nextMode;
             activity.setTimerTabMode(mode[0]);
             rebuildSetup[0].run();
             refresh.run();
+            animateContentEnter(body, dir, 16, 170L);
         };
         tabStopwatch.setOnClickListener(modeClick);
         tabCount.setOnClickListener(modeClick);
@@ -1069,6 +1077,19 @@ final class FocusSheets {
                 });
     }
 
+    static final String BEDTIME_EXIT_RISK = "常规模式下，主动退出或延后需消耗 35 分钟应用内时长。"
+            + "躺平模式可暂停至凌晨 04:00。如果「早睡与夜间锁机」已被规则锁定，退出、延后和暂停均不可用。";
+
+    static void confirmEnableBedtime(MainActivity activity, FocusState state, Runnable onEnabled) {
+        confirmDialog(activity, R.drawable.ic_clock, BLUE_SOFT, BLUE, "开启早睡锁机？",
+                sleepScheduleLabel(state.sleepStart, state.sleepEnd) + " 将限制应用访问。\n\n"
+                        + BEDTIME_EXIT_RISK + "\n\n请先确认系统电话和必要应用可以打开。",
+                "返回", "开启早睡锁机", false, () -> {
+                    state.enableBedtime(System.currentTimeMillis(), ZoneId.systemDefault());
+                    onEnabled.run();
+                });
+    }
+
     static void showEarlySleep(MainActivity activity, FocusState state, Runnable onChanged) {
         LinearLayout body = column(activity);
         LocalDate today = FocusState.today();
@@ -1113,13 +1134,16 @@ final class FocusSheets {
             long tNow = System.currentTimeMillis();
             ZoneId tZone = ZoneId.systemDefault();
             if (on) {
-                state.enableBedtime(tNow, tZone);
-                onChanged.run();
-                if (state.isSleepLocked(tNow, tZone)) {
-                    if (sheetRef[0] != null && sheetRef[0].isShowing()) sheetRef[0].dismiss();
-                    return;
-                }
-                if (refreshClaim[0] != null) refreshClaim[0].run();
+                sw.setChecked(false, false);
+                confirmEnableBedtime(activity, state, () -> {
+                    sw.setChecked(true, true);
+                    onChanged.run();
+                    if (state.isSleepLocked(System.currentTimeMillis(), ZoneId.systemDefault())) {
+                        if (sheetRef[0] != null && sheetRef[0].isShowing()) sheetRef[0].dismiss();
+                    } else if (refreshClaim[0] != null) {
+                        refreshClaim[0].run();
+                    }
+                });
                 return;
             }
             sw.setChecked(true, false);
@@ -1706,14 +1730,108 @@ final class FocusSheets {
         return hours % 24 == 0 ? (hours / 24) + " 天" : hours + " 小时";
     }
 
+    static LinearLayout buildTreeSpeciesPicker(MainActivity activity, String[] selectedSpecies,
+                                               int targetHoursHint, Runnable onPicked) {
+        LinearLayout grid = column(activity);
+        String recommendedId = FocusState.defaultTreeSpeciesForHours(targetHoursHint);
+        TreeCatalog.Species[] all = TreeCatalog.ALL;
+        LinearLayout[] cards = new LinearLayout[all.length];
+        TextView[] nameTvs = new TextView[all.length];
+        int dp60 = dp(activity, 60);
+
+        Runnable[] syncCards = new Runnable[1];
+        syncCards[0] = () -> {
+            String cur = TreeCatalog.of(selectedSpecies[0]).id();
+            for (int i = 0; i < all.length; i++) {
+                boolean active = all[i].id().equals(cur);
+                cards[i].setBackground(AbstinenceUi.nookCardDrawable(
+                        activity,
+                        active ? BLUE_SOFT : AbstinenceUi.nookSubtleColor(),
+                        active ? blueStroke() : BORDER,
+                        active ? AbstinenceUi.nookLipColor(BORDER, BLUE) : AbstinenceUi.nookLipColor(BORDER, 0),
+                        16,
+                        active ? 3f : 2f,
+                        true));
+                nameTvs[i].setTextColor(active ? BLUE : INK);
+            }
+        };
+
+        final int cols = 3;
+        for (int rowStart = 0; rowStart < all.length; rowStart += cols) {
+            AbstinenceUi.EqualHeightRow rowBox = new AbstinenceUi.EqualHeightRow(activity);
+            for (int c = 0; c < cols; c++) {
+                int i = rowStart + c;
+                if (i >= all.length) {
+                    rowBox.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+                    if (c + 1 < cols) space(rowBox, 8);
+                    continue;
+                }
+                TreeCatalog.Species sp = all[i];
+                LinearLayout card = column(activity);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 12));
+
+                boolean recommended = sp.id().equals(recommendedId);
+                TextView recBadge = text(activity, recommended ? "推荐" : "占位", 9.5f, GREEN, true);
+                recBadge.setBackground(AbstinenceUi.softTagPill(activity, GREEN_SOFT, greenStroke(), 8));
+                recBadge.setPadding(dp(activity, 6), dp(activity, 2), dp(activity, 6), dp(activity, 2));
+                if (!recommended) recBadge.setVisibility(View.INVISIBLE);
+                card.addView(recBadge, -2, -2);
+                gap(card, 3);
+
+                AbstinenceTreeView specimen = new AbstinenceTreeView(activity, false, true);
+                specimen.setScenicStyle(AbstinenceTreeView.ScenicStyle.SPECIMEN_BADGE);
+                specimen.setShowcase(sp.id(), 3, true);
+                card.addView(specimen, dp60, dp60);
+                gap(card, 5);
+
+                TextView titleTv = text(activity, sp.name(), 13, INK, true);
+                titleTv.setGravity(Gravity.CENTER);
+                titleTv.setSingleLine(true);
+                card.addView(titleTv);
+                gap(card, 2);
+
+                TextView tagTv = text(activity, sp.tag(), 10.5f, MUTED, false);
+                tagTv.setGravity(Gravity.CENTER);
+                tagTv.setSingleLine(true);
+                card.addView(tagTv);
+
+                card.setFocusable(true);
+                card.setOnClickListener(v -> {
+                    tapHaptic(v);
+                    selectedSpecies[0] = sp.id();
+                    syncCards[0].run();
+                    if (onPicked != null) onPicked.run();
+                });
+                cards[i] = card;
+                nameTvs[i] = titleTv;
+                rowBox.addView(card, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                if (c + 1 < cols) space(rowBox, 8);
+            }
+            grid.addView(rowBox, -1, -2);
+            if (rowStart + cols < all.length) gap(grid, 8);
+        }
+        syncCards[0].run();
+        return grid;
+    }
+
     static void showAbstinenceEditor(MainActivity activity, FocusState state, String id,
                                      FocusState.Abstinence existing, Runnable onChanged) {
+        if (existing == null && !state.canAddAbstinence()) {
+            Toast.makeText(activity, "最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         LinearLayout body = column(activity);
         long nowInit = System.currentTimeMillis();
         final int[] targetMinutes = {existing == null ? 24 * 60 : existing.targetMinutes()};
         final int[] rewardMinutes = {existing == null ? 15 : existing.rewardMinutes};
         final long[] startedMs = {existing == null ? nowInit : existing.startedMs};
         final int[] iconChoice = {existing == null ? 0 : existing.iconIndex};
+        final String[] treeSpecies = {existing == null
+                ? FocusState.defaultTreeSpeciesForHours(targetMinutes[0] / 60)
+                : existing.resolvedTreeSpecies()};
+        final boolean[] userPickedSpecies = {existing != null};
         final java.util.LinkedHashSet<String> selectedLinks = new java.util.LinkedHashSet<>();
         if (existing != null) selectedLinks.addAll(existing.linkedPackages);
 
@@ -1829,6 +1947,7 @@ final class FocusSheets {
         daysInput.setText(String.valueOf(targetMinutes[0] / 1440));
         hoursInput.setText(String.valueOf(targetMinutes[0] / 60 % 24));
         minutesInput.setText(String.valueOf(targetMinutes[0] % 60));
+        Runnable[] rebuildSpecies = new Runnable[1];
         Runnable[] rebuildTargets = new Runnable[1];
         rebuildTargets[0] = () -> {
             targetRow.removeAllViews();
@@ -1844,7 +1963,11 @@ final class FocusSheets {
                     tapHaptic(v);
                     targetMinutes[0] = h * 60;
                     durationFields.setVisibility(View.GONE);
+                    if (!userPickedSpecies[0]) {
+                        treeSpecies[0] = FocusState.defaultTreeSpeciesForHours(h);
+                    }
                     rebuildTargets[0].run();
+                    if (rebuildSpecies[0] != null) rebuildSpecies[0].run();
                 });
                 weight(targetRow, c);
                 space(targetRow, 6);
@@ -1866,6 +1989,19 @@ final class FocusSheets {
         rebuildTargets[0].run();
         body.addView(targetRow);
         body.addView(durationFields, -1, -2);
+        gap(body, 14);
+
+        body.addView(text(activity, "阶段树种（到达目标结出果实）", 13, INK_SUB, true));
+        gap(body, 6);
+        LinearLayout speciesSlot = column(activity);
+        rebuildSpecies[0] = () -> {
+            speciesSlot.removeAllViews();
+            int hintHours = Math.max(1, targetMinutes[0] / 60);
+            speciesSlot.addView(buildTreeSpeciesPicker(activity, treeSpecies, hintHours,
+                    () -> userPickedSpecies[0] = true));
+        };
+        rebuildSpecies[0].run();
+        body.addView(speciesSlot, -1, -2);
         gap(body, 14);
 
         body.addView(text(activity, "起始时间", 13, INK_SUB, true));
@@ -2089,10 +2225,16 @@ final class FocusSheets {
                 } catch (NumberFormatException ignored) {}
             }
             if (existing == null) {
+                if (!state.canAddAbstinence()) {
+                    haptic(v, state.hapticFeedback, HapticKind.REJECT);
+                    Toast.makeText(activity, "最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                 state.addAbstinenceTrackedMinutes(UUID.randomUUID().toString(), nameValue,
                         startVal, targetMinutes[0], rewardMinutes[0], reasonVal, savingVal,
-                        iconChoice[0], selectedLinks, curNow, gift);
+                        iconChoice[0], selectedLinks, curNow, gift, treeSpecies[0]);
                 onChanged.run();
                 sheet.dismiss();
             } else {
@@ -2105,7 +2247,7 @@ final class FocusSheets {
                                         gift, selectedLinks, System.currentTimeMillis())), () -> {
                     if (cost == 0) haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                     state.updateAbstinenceMinutes(id, nameValue, startVal, targetMinutes[0], rewardMinutes[0],
-                            reasonVal, finalSaving, iconChoice[0], selectedLinks, System.currentTimeMillis(), true, gift);
+                            reasonVal, finalSaving, iconChoice[0], selectedLinks, System.currentTimeMillis(), true, gift, treeSpecies[0]);
                     onChanged.run();
                     sheet.dismiss();
                 });
@@ -2957,96 +3099,67 @@ final class FocusSheets {
             if (sheetRef[0] != null) sheetRef[0].dismiss();
             showGeneralSettings(activity, state, onCards, onChanged, onDismissBack);
         }));
-        gap(body, 10);
-        body.addView(settingRow(activity, R.drawable.ic_wallpaper, BLUE_SOFT, BLUE,
-                "计时与锁机背景", "自律 / 目的 / 早睡锁机背景", null, () -> TimerAppearance.showSettings(activity, null)));
         gap(body, 16);
 
-        body.addView(text(activity, "交互与视觉", 13, MUTED, true));
-        gap(body, 8);
-
-        LinearLayout hapticRow = row(activity);
-        hapticRow.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
-        hapticRow.setPadding(dp(activity, 14), dp(activity, 13), dp(activity, 14), dp(activity, 13));
-        hapticRow.addView(iconBadge(activity, R.drawable.ic_phone_lock, BLUE_SOFT, BLUE, 40, 20, 12));
-        space(hapticRow, 12);
-        weight(hapticRow, text(activity, "切页与操作震动反馈", 15, INK, true));
-        SwitchView hapticSw = new SwitchView(activity, state.hapticFeedback);
-        hapticSw.setContentDescription("开关震动反馈");
-        hapticSw.setOnToggleListener(on -> {
-            state.hapticFeedback = on;
-            onChanged.run();
-        });
-        hapticRow.addView(hapticSw);
-        hapticRow.setOnClickListener(v -> hapticSw.performClick());
-        body.addView(hapticRow);
-        gap(body, 10);
-
-        LinearLayout barRow = row(activity);
-        barRow.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
-        barRow.setPadding(dp(activity, 14), dp(activity, 13), dp(activity, 14), dp(activity, 13));
-        barRow.addView(iconBadge(activity, R.drawable.ic_lab, PURPLE_SOFT, PURPLE, 40, 20, 12));
-        space(barRow, 12);
-        weight(barRow, titleWithInfo(activity, "时间感知条", 15, INK,
-                "时间感知条", "使用受限应用时在顶部显示剩余时长进度条。"));
-        SwitchView sw = new SwitchView(activity, state.timeAwarenessBar);
-        sw.setContentDescription("开关时间感知条");
-        sw.setOnToggleListener(on -> {
-            state.timeAwarenessBar = on;
-            onChanged.run();
-        });
-        barRow.addView(sw);
-        barRow.setOnClickListener(v -> sw.performClick());
-        body.addView(barRow);
-        gap(body, 10);
-
-        LinearLayout themeAuraRow = row(activity);
-        themeAuraRow.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
-        themeAuraRow.setPadding(dp(activity, 14), dp(activity, 13), dp(activity, 14), dp(activity, 13));
-        themeAuraRow.addView(iconBadge(activity, R.drawable.ic_sun, CYAN_SOFT, CYAN, 40, 20, 12));
-        space(themeAuraRow, 12);
-        weight(themeAuraRow, titleWithInfo(activity, "主题氛围动效", 15, INK,
-                "主题氛围动效", "在页面顶部展示所选主题的动态意境天幕（晴空流云、落樱、极光流幕、书房微尘等），关闭后仅保留静态配色与暗纹。"));
-        SwitchView themeAuraSw = new SwitchView(activity, state.themeAtmosphereMotion);
-        themeAuraSw.setContentDescription("开关主题氛围动效");
-        themeAuraSw.setOnToggleListener(on -> {
-            state.themeAtmosphereMotion = on;
-            onChanged.run();
-        });
-        themeAuraRow.addView(themeAuraSw);
-        themeAuraRow.setOnClickListener(v -> themeAuraSw.performClick());
-        body.addView(themeAuraRow);
-        gap(body, 10);
-
-        LinearLayout auraRow = row(activity);
-        auraRow.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
-        auraRow.setPadding(dp(activity, 14), dp(activity, 13), dp(activity, 14), dp(activity, 13));
-        auraRow.addView(iconBadge(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE, 40, 20, 12));
-        space(auraRow, 12);
-        weight(auraRow, titleWithInfo(activity, "躺平流光动效", 15, INK,
-                "躺平流光动效", "躺平模式生效时自动在屏幕左右两侧展示紫色星尘流光，可随时关闭。"));
-        SwitchView auraSw = new SwitchView(activity, state.layFlatAuraEffect);
-        auraSw.setContentDescription("开关躺平流光动效");
-        auraSw.setOnToggleListener(on -> {
-            state.layFlatAuraEffect = on;
-            onChanged.run();
-        });
-        auraRow.addView(auraSw);
-        auraRow.setOnClickListener(v -> auraSw.performClick());
-        body.addView(auraRow);
-        gap(body, 14);
-
-        body.addView(settingRow(activity, R.drawable.ic_edit, BLUE_SOFT, BLUE,
-                "拦截素材库", "系统自带全屏/方图与自定义", null,
+        body.addView(settingsSectionTitle(activity, "背景与拦截素材"));
+        gap(body, 6);
+        LinearLayout mediaGroup = settingsGroupCard(activity, SURFACE_SUBTLE);
+        mediaGroup.addView(groupedNavRow(activity, R.drawable.ic_wallpaper, BLUE_SOFT, BLUE,
+                "计时与锁机背景", "自律 / 目的 / 早睡锁机背景",
+                null, 0, 0, null,
+                () -> TimerAppearance.showSettings(activity, null)));
+        addGroupDivider(mediaGroup);
+        mediaGroup.addView(groupedNavRow(activity, R.drawable.ic_shield, GREEN_SOFT, GREEN,
+                "拦截素材库", "系统自带全屏/方图与自定义",
+                null, 0, 0, null,
                 () -> BlockAppearanceSettings.show(activity, state, onChanged)));
+        body.addView(mediaGroup);
         gap(body, 16);
 
-        body.addView(text(activity, "首页与储蓄罐", 13, MUTED, true));
-        gap(body, 8);
-        body.addView(titleWithInfo(activity, "时间储蓄罐单次存取步长", 13, INK_SUB,
+        body.addView(settingsSectionTitle(activity, "交互与动效"));
+        gap(body, 6);
+        LinearLayout motionGroup = settingsGroupCard(activity, SURFACE_SUBTLE);
+        motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_tune, BLUE_SOFT, BLUE,
+                "切页与操作震动反馈", null, null, state.hapticFeedback, on -> {
+                    state.hapticFeedback = on;
+                    onChanged.run();
+                }));
+        addGroupDivider(motionGroup);
+        motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_hourglass, CYAN_SOFT, CYAN,
+                "时间感知条", "时间感知条", "使用受限应用时在顶部显示剩余时长进度条。",
+                state.timeAwarenessBar, on -> {
+                    state.timeAwarenessBar = on;
+                    onChanged.run();
+                }));
+        addGroupDivider(motionGroup);
+        motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_sun, AMBER_SOFT, AMBER,
+                "主题氛围动效", "主题氛围动效",
+                "在页面顶部展示所选主题的动态意境天幕（晴空流云、落樱、极光流幕、书房微尘等），关闭后仅保留静态配色与暗纹。",
+                state.themeAtmosphereMotion, on -> {
+                    state.themeAtmosphereMotion = on;
+                    onChanged.run();
+                }));
+        addGroupDivider(motionGroup);
+        motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
+                "躺平流光动效", "躺平流光动效",
+                "躺平模式生效时自动在屏幕左右两侧展示紫色星尘流光，可随时关闭。",
+                state.layFlatAuraEffect, on -> {
+                    state.layFlatAuraEffect = on;
+                    onChanged.run();
+                }));
+        body.addView(motionGroup);
+        gap(body, 16);
+
+        body.addView(settingsSectionTitle(activity, "页面与储蓄罐"));
+        gap(body, 6);
+        LinearLayout pageGroup = settingsGroupCard(activity, SURFACE_SUBTLE);
+
+        LinearLayout stepBlock = column(activity);
+        stepBlock.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+        stepBlock.addView(titleWithInfo(activity, "时间储蓄罐单次存取步长", 14, INK,
                 "储蓄罐规则",
                 "当前上限 " + state.vaultCapacityMinutes() + " 分（商店可扩至 120 分），04:00 不清零。"));
-        gap(body, 8);
+        gap(stepBlock, 9);
         int[] steps = {5, 10, 15, 30};
         LinearLayout stepRow = row(activity);
         Runnable[] rebuildSteps = new Runnable[1];
@@ -3055,10 +3168,10 @@ final class FocusSheets {
             for (int i = 0; i < steps.length; i++) {
                 int s = steps[i];
                 boolean active = state.vaultStepMinutes == s;
-                TextView c = pillButton(activity, s + " 分钟", active ? BLUE_SOFT : SURFACE_SUBTLE,
-                        active ? BLUE : INK_SUB, 12, 38);
+                TextView c = pillButton(activity, s + " 分钟", active ? BLUE_SOFT : CARD,
+                        active ? BLUE : INK_SUB, 12, 36);
                 c.setSingleLine(true);
-                if (!active) c.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 12));
+                c.setBackground(touchCard(activity, active ? BLUE_SOFT : CARD, active ? blueStroke() : BORDER, 12));
                 c.setOnClickListener(v -> {
                     tapHaptic(v);
                     state.vaultStepMinutes = s;
@@ -3070,11 +3183,13 @@ final class FocusSheets {
             }
         };
         rebuildSteps[0].run();
-        body.addView(stepRow);
-        gap(body, 12);
+        stepBlock.addView(stepRow);
+        pageGroup.addView(stepBlock);
 
-        body.addView(settingRow(activity, R.drawable.ic_edit, AMBER_SOFT, AMBER,
-                "管理兑换页卡片", null, null, () -> {
+        addGroupDivider(pageGroup);
+        pageGroup.addView(groupedNavRow(activity, R.drawable.ic_nav_redeem, AMBER_SOFT, AMBER,
+                "管理兑换页卡片", "自定义排序与显示项",
+                null, 0, 0, null, () -> {
                     suppressReturn[0] = true;
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     if (onDismissBack != null) {
@@ -3084,9 +3199,10 @@ final class FocusSheets {
                         onCards.run();
                     }
                 }));
-        gap(body, 10);
-        body.addView(settingRow(activity, R.drawable.ic_gift, BLUE_SOFT, BLUE,
-                "新手引导与权限向导", "重新配置后台权限或重看各页引导", null, () -> {
+        addGroupDivider(pageGroup);
+        pageGroup.addView(groupedNavRow(activity, R.drawable.ic_target, BLUE_SOFT, BLUE,
+                "新手引导与权限向导", "重新配置后台权限或重看各页引导",
+                null, 0, 0, null, () -> {
                     suppressReturn[0] = true;
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     Runnable reopen = () -> showGeneralSettings(activity, state, onCards, onChanged, onDismissBack);
@@ -3114,6 +3230,7 @@ final class FocusSheets {
                         if (!picked[0]) postReturn(activity, reopen);
                     });
                 }));
+        body.addView(pageGroup);
 
         sheetRef[0] = bottomSheet(activity, "通用设置", null, body);
         if (onDismissBack != null) {
@@ -3338,83 +3455,117 @@ final class FocusSheets {
         boolean localEmulatorDebug = BuildConfig.DEBUG && BuildConfig.LOCAL_EMULATOR_DEBUG
                 && "ranchu".equals(Build.HARDWARE);
         if (localEmulatorDebug) {
-            body.addView(settingRow(activity, R.drawable.ic_tune, PURPLE_SOFT, PURPLE,
-                    "调试模式", null, null, () -> {
+            body.addView(settingsSectionTitle(activity, "开发调试"));
+            gap(body, 6);
+            LinearLayout debugGroup = settingsGroupCard(activity, CARD);
+            debugGroup.addView(groupedNavRow(activity, R.drawable.ic_tune, PURPLE_SOFT, PURPLE,
+                    "调试模式", "模拟器快速调试入口",
+                    null, 0, 0, null, () -> {
                         if (sheetRef[0] != null) sheetRef[0].dismiss();
                         onDebug.run();
                     }));
-            gap(body, 8);
+            body.addView(debugGroup);
+            gap(body, 14);
         }
 
-        body.addView(settingRow(activity, R.drawable.ic_nav_rules, BLUE_SOFT, BLUE,
-                "应用规则", null, null, () -> {
+        // Section 1: 专注与规则
+        body.addView(settingsSectionTitle(activity, "专注与规则"));
+        gap(body, 6);
+        LinearLayout focusGroup = settingsGroupCard(activity, CARD);
+
+        String ruleChip = state.rules.isEmpty() ? "去配置" : state.rules.size() + " 个";
+        focusGroup.addView(groupedNavRow(activity, R.drawable.ic_nav_rules, BLUE_SOFT, BLUE,
+                "应用规则", "学习与受限应用管控",
+                ruleChip, state.rules.isEmpty() ? SURFACE_SUBTLE : BLUE_SOFT,
+                state.rules.isEmpty() ? MUTED : BLUE, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     MAIN.postDelayed(onRules, 80);
                 }));
-        gap(body, 8);
-
-        long now = System.currentTimeMillis();
-        boolean locked = state.isRuleLockActive(now);
-        body.addView(settingRow(activity, R.drawable.ic_lock, locked ? AMBER_SOFT : BLUE_SOFT, locked ? AMBER : BLUE,
-                "锁定模式", null, locked ? "剩 " + RuleLockUi.formatCompactRemaining(state.ruleLock.remainingMs(now)) : "未开启",
-                () -> {
-                    if (sheetRef[0] != null) sheetRef[0].dismiss();
-                    onRuleLock.run();
-                }));
-        gap(body, 8);
-
-        int ready = initialSnap.readyCount();
-        int total = KeepAliveManager.totalChecks();
-        TextView[] keepAlivePillRef = new TextView[1];
-        body.addView(settingRow(activity, R.drawable.ic_power, ready >= 4 ? GREEN_SOFT : BLUE_SOFT,
-                ready >= 4 ? GREEN : BLUE, "强力守护与系统", null,
-                ready + "/" + total + " 已就绪", keepAlivePillRef, () -> {
-                    if (sheetRef[0] != null) sheetRef[0].dismiss();
-                    onKeepAlive.run();
-                }));
-        gap(body, 8);
-
-        body.addView(settingRow(activity, R.drawable.ic_settings, PURPLE_SOFT, PURPLE,
-                "通用设置", null, null, () -> {
-                    if (sheetRef[0] != null) sheetRef[0].dismiss();
-                    onGeneral.run();
-                }));
-        gap(body, 8);
+        addGroupDivider(focusGroup);
 
         boolean layFlat = state.rateMode == FocusState.RateMode.LAY_FLAT;
         boolean indulgent = state.rateMode == FocusState.RateMode.INDULGENT;
-        boolean hasChest = state.canClaimIndulgentReward();
-        int bagCount = state.warehouseBadgeCount();
         int rateBg = layFlat ? PURPLE_SOFT : indulgent ? AMBER_SOFT : BLUE_SOFT;
         int rateFg = layFlat ? PURPLE : indulgent ? AMBER : BLUE;
-        body.addView(settingRow(activity, R.drawable.ic_tune,
-                rateBg, rateFg,
-                "模式切换", null,
-                state.rateMode.label, null, () -> {
+        focusGroup.addView(groupedNavRow(activity, R.drawable.ic_tune, rateBg, rateFg,
+                "模式切换", "时间获取比例与每日上限",
+                state.rateMode.label, rateBg, rateFg, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onRates.run();
                 }));
-        gap(body, 8);
+        addGroupDivider(focusGroup);
 
-        int shopBg = hasChest ? AMBER_SOFT : BLUE_SOFT;
-        int shopFg = hasChest ? AMBER : BLUE;
+        long now = System.currentTimeMillis();
+        boolean locked = state.isRuleLockActive(now);
+        focusGroup.addView(groupedNavRow(activity, R.drawable.ic_lock,
+                locked ? AMBER_SOFT : SURFACE_SUBTLE, locked ? AMBER : INK_SUB,
+                "锁定模式", locked ? "生效中 · 到期自动解锁" : "防冲动规则锁",
+                locked ? "剩 " + RuleLockUi.formatCompactRemaining(state.ruleLock.remainingMs(now)) : "未开启",
+                locked ? AMBER_SOFT : SURFACE_SUBTLE, locked ? AMBER : MUTED, null, () -> {
+                    if (sheetRef[0] != null) sheetRef[0].dismiss();
+                    onRuleLock.run();
+                }));
+        addGroupDivider(focusGroup);
+
+        boolean hasChest = state.canClaimIndulgentReward();
+        int bagCount = state.warehouseBadgeCount();
         String shopChip = hasChest ? "宝箱待领" : bagCount > 0 ? "背包 " + bagCount : null;
-        body.addView(settingRow(activity, R.drawable.ic_gift, shopBg, shopFg,
-                "时间商店", null, shopChip, null, () -> {
+        focusGroup.addView(groupedNavRow(activity, R.drawable.ic_shop,
+                hasChest ? AMBER_SOFT : GREEN_SOFT, hasChest ? AMBER : GREEN,
+                "时间商店", "时光杂货铺 · 道具与外观",
+                shopChip, hasChest ? AMBER_SOFT : BLUE_SOFT, hasChest ? AMBER : BLUE, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onRewards.run();
                 }));
-        gap(body, 8);
+        body.addView(focusGroup);
+        gap(body, 14);
 
-        body.addView(settingRow(activity, R.drawable.ic_info, BLUE_SOFT, BLUE,
-                "备份与恢复", null, null, () -> {
+        // Section 2: 外观与守护
+        body.addView(settingsSectionTitle(activity, "外观与守护"));
+        gap(body, 6);
+        LinearLayout systemGroup = settingsGroupCard(activity, CARD);
+
+        systemGroup.addView(groupedNavRow(activity, R.drawable.ic_settings, PURPLE_SOFT, PURPLE,
+                "通用设置", "主题外观、动效与素材库",
+                null, 0, 0, null, () -> {
+                    if (sheetRef[0] != null) sheetRef[0].dismiss();
+                    onGeneral.run();
+                }));
+        addGroupDivider(systemGroup);
+
+        int ready = initialSnap.readyCount();
+        int total = KeepAliveManager.totalChecks();
+        boolean keepOk = ready >= 4;
+        TextView[] keepAlivePillRef = new TextView[1];
+        FrameLayout[] keepAliveBadgeRef = new FrameLayout[1];
+        systemGroup.addView(groupedNavRowInternal(activity, R.drawable.ic_power,
+                keepOk ? GREEN_SOFT : AMBER_SOFT, keepOk ? GREEN : AMBER,
+                "强力守护与系统", "后台保活、权限与桌面组件",
+                ready + "/" + total + " 已就绪",
+                keepOk ? GREEN_SOFT : AMBER_SOFT, keepOk ? GREEN : AMBER,
+                keepAlivePillRef, keepAliveBadgeRef, () -> {
+                    if (sheetRef[0] != null) sheetRef[0].dismiss();
+                    onKeepAlive.run();
+                }));
+        addGroupDivider(systemGroup);
+
+        systemGroup.addView(groupedNavRow(activity, R.drawable.ic_deposit, CYAN_SOFT, CYAN,
+                "备份与恢复", "自动备份与数据迁移",
+                null, 0, 0, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onBackup.run();
                 }));
-        gap(body, 8);
+        body.addView(systemGroup);
+        gap(body, 14);
 
-        View feedback = settingRow(activity, R.drawable.ic_feedback, GREEN_SOFT, GREEN,
-                "反馈与交流", null, null, () -> {
+        // Section 3: 关于与支持
+        body.addView(settingsSectionTitle(activity, "关于与支持"));
+        gap(body, 6);
+        LinearLayout aboutGroup = settingsGroupCard(activity, CARD);
+
+        View feedback = groupedNavRow(activity, R.drawable.ic_feedback, GREEN_SOFT, GREEN,
+                "反馈与交流", "建议反馈、开源仓库与联系作者",
+                null, 0, 0, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onFeedback.run();
                 });
@@ -3424,24 +3575,67 @@ final class FocusSheets {
                 onDebug.run();
             }));
         }
-        body.addView(feedback);
-        gap(body, 8);
+        aboutGroup.addView(feedback);
+        addGroupDivider(aboutGroup);
 
         String ver = GitHubUpdates.installed(activity).versionName;
-        body.addView(settingRow(activity, R.drawable.ic_info, SURFACE_SUBTLE, INK_SUB,
-                "检查更新", null, "v" + ver, () -> {
+        aboutGroup.addView(groupedNavRow(activity, R.drawable.ic_update, BLUE_SOFT, BLUE,
+                "检查更新", "优先检测国内源并校验签名",
+                "v" + ver, BLUE_SOFT, BLUE, null, () -> {
                     if (sheetRef[0] != null) sheetRef[0].dismiss();
                     onUpdates.run();
                 }));
+        body.addView(aboutGroup);
+        gap(body, 14);
+
+        // Compact legal footer bar
+        LinearLayout legalBar = row(activity);
+        legalBar.setGravity(Gravity.CENTER);
+        TextView noticeLink = text(activity, UsagePolicyUi.NOTICE_TITLE, 12, INK_SUB, false);
+        noticeLink.setGravity(Gravity.CENTER);
+        noticeLink.setMinimumHeight(dp(activity, 36));
+        noticeLink.setPadding(dp(activity, 10), dp(activity, 6), dp(activity, 10), dp(activity, 6));
+        noticeLink.setBackground(touch(activity, 0x00000000, 10));
+        noticeLink.setOnClickListener(v -> {
+            tapHaptic(v);
+            UsagePolicyUi.showNotice(activity);
+        });
+        legalBar.addView(noticeLink);
+
+        View barSep = new View(activity);
+        barSep.setBackgroundColor(BORDER);
+        legalBar.addView(barSep, dp(activity, 1), dp(activity, 12));
+
+        TextView privacyLink = text(activity, "隐私政策", 12, INK_SUB, false);
+        privacyLink.setGravity(Gravity.CENTER);
+        privacyLink.setMinimumHeight(dp(activity, 36));
+        privacyLink.setPadding(dp(activity, 10), dp(activity, 6), dp(activity, 10), dp(activity, 6));
+        privacyLink.setBackground(touch(activity, 0x00000000, 10));
+        privacyLink.setOnClickListener(v -> {
+            tapHaptic(v);
+            UsagePolicyUi.showPrivacy(activity);
+        });
+        legalBar.addView(privacyLink);
+        body.addView(legalBar, -1, -2);
 
         sheetRef[0] = rightSheet(activity, "设置", body);
         KeepAliveManager.refreshStatusAsync(activity, snap -> {
             if (sheetRef[0] == null || !sheetRef[0].isShowing()) return;
             int r = snap.readyCount();
+            boolean ok = r >= 4;
+            int bg = ok ? GREEN_SOFT : AMBER_SOFT;
+            int fg = ok ? GREEN : AMBER;
             if (keepAlivePillRef[0] != null) {
                 keepAlivePillRef[0].setText(r + "/" + total + " 已就绪");
-                keepAlivePillRef[0].setTextColor(r >= 4 ? GREEN : BLUE);
-                keepAlivePillRef[0].setBackground(shape(activity, r >= 4 ? GREEN_SOFT : BLUE_SOFT, 8));
+                keepAlivePillRef[0].setTextColor(fg);
+                keepAlivePillRef[0].setBackground(shape(activity, bg, 8));
+            }
+            if (keepAliveBadgeRef[0] != null) {
+                keepAliveBadgeRef[0].setBackground(shape(activity, bg, 10));
+                if (keepAliveBadgeRef[0].getChildCount() > 0
+                        && keepAliveBadgeRef[0].getChildAt(0) instanceof ImageView iv) {
+                    iv.setColorFilter(fg);
+                }
             }
         });
     }
@@ -3771,6 +3965,129 @@ final class FocusSheets {
                 "调试模式",
                 "仅供开发测试与状态验证，正式版稳定后移除。");
         attachReturn(sheet, activity, onDismissBack);
+    }
+
+    static TextView settingsSectionTitle(Context context, String label) {
+        TextView title = text(context, label, 12, MUTED, true);
+        title.setPadding(dp(context, 6), 0, 0, 0);
+        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        return title;
+    }
+
+    static LinearLayout settingsGroupCard(Context context, int fillColor) {
+        LinearLayout card = column(context);
+        card.setBackground(cardBg(context, fillColor, BORDER, 18));
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(context, themeCardRadius(18)));
+            }
+        });
+        card.setClipToOutline(true);
+        if (fillColor == CARD) elevate(card, 1.5f);
+        return card;
+    }
+
+    static void addGroupDivider(LinearLayout group) {
+        Context context = group.getContext();
+        View divider = new View(context);
+        divider.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(context, 1));
+        lp.leftMargin = dp(context, 58);
+        lp.rightMargin = dp(context, 14);
+        group.addView(divider, lp);
+    }
+
+    private static RippleDrawable borderlessGroupRipple(Context context) {
+        int ripple = switch (colorTheme()) {
+            case FocusState.PALETTE_SAGE -> 0x1c7fa47b;
+            case FocusState.PALETTE_SAKURA -> 0x1cd67b96;
+            case FocusState.PALETTE_INDULGENT -> 0x1cde7a22;
+            case FocusState.PALETTE_LAY_FLAT -> 0x1c8368ee;
+            default -> 0x181a6bff;
+        };
+        return new RippleDrawable(ColorStateList.valueOf(ripple),
+                null, shape(context, 0xffffffff, 0));
+    }
+
+    static LinearLayout groupedNavRow(Activity activity, int iconRes, int badgeBg, int badgeTint,
+                                      String title, String sub, String statusChip,
+                                      int chipBg, int chipInk, TextView[] pillOut, Runnable onClick) {
+        return groupedNavRowInternal(activity, iconRes, badgeBg, badgeTint, title, sub,
+                statusChip, chipBg, chipInk, pillOut, null, onClick);
+    }
+
+    private static LinearLayout groupedNavRowInternal(Activity activity, int iconRes, int badgeBg, int badgeTint,
+                                                      String title, String sub, String statusChip,
+                                                      int chipBg, int chipInk, TextView[] pillOut,
+                                                      FrameLayout[] badgeOut, Runnable onClick) {
+        LinearLayout row = row(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(borderlessGroupRipple(activity));
+        row.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
+        FrameLayout badge = iconBadge(activity, iconRes, badgeBg, badgeTint, 34, 18, 10);
+        if (badgeOut != null) badgeOut[0] = badge;
+        row.addView(badge);
+        space(row, 12);
+
+        LinearLayout copy = column(activity);
+        TextView titleTv = text(activity, title, 15, INK, true);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copy.addView(titleTv);
+        if (sub != null && !sub.isEmpty()) {
+            gap(copy, 1);
+            TextView subTv = text(activity, sub, 11.5f, MUTED, false);
+            subTv.setSingleLine(true);
+            subTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(subTv);
+        }
+        weight(row, copy);
+
+        if (statusChip != null && !statusChip.isEmpty()) {
+            space(row, 6);
+            TextView pill = text(activity, statusChip, 11, chipInk, true);
+            pill.setSingleLine(true);
+            pill.setBackground(shape(activity, chipBg, 8));
+            pill.setPadding(dp(activity, 8), dp(activity, 3), dp(activity, 8), dp(activity, 3));
+            if (pillOut != null) pillOut[0] = pill;
+            row.addView(pill);
+            space(row, 4);
+        }
+        row.addView(iconView(activity, R.drawable.ic_chevron_right, 15, MUTED));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            tapHaptic(v);
+            onClick.run();
+        });
+        return row;
+    }
+
+    static LinearLayout groupedSwitchRow(Activity activity, int iconRes, int badgeBg, int badgeTint,
+                                         String title, String infoTitle, String infoMsg,
+                                         boolean checked, java.util.function.Consumer<Boolean> onToggle) {
+        LinearLayout row = row(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(borderlessGroupRipple(activity));
+        row.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
+        row.addView(iconBadge(activity, iconRes, badgeBg, badgeTint, 34, 18, 10));
+        space(row, 12);
+
+        if (infoTitle != null && !infoTitle.isEmpty()) {
+            weight(row, titleWithInfo(activity, title, 15, INK, infoTitle, infoMsg));
+        } else {
+            TextView titleTv = text(activity, title, 15, INK, true);
+            titleTv.setSingleLine(true);
+            titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            weight(row, titleTv);
+        }
+
+        SwitchView sw = new SwitchView(activity, checked);
+        sw.setContentDescription("开关" + title);
+        sw.setOnToggleListener(onToggle::accept);
+        row.addView(sw);
+        row.setOnClickListener(v -> sw.performClick());
+        return row;
     }
 
     private static LinearLayout settingRow(Activity activity, int iconRes, int badgeBg, int badgeTint,

@@ -54,6 +54,7 @@ final class BlockAppearanceSettings {
         LinearLayout body = column(activity);
         var preferences = activity.getPreferences(Context.MODE_PRIVATE);
         int[] filter = {0};
+        boolean[] shouldAnimateList = {false};
         LinearLayout filterPicker = column(activity);
         body.addView(filterPicker);
         gap(body, 8);
@@ -69,6 +70,7 @@ final class BlockAppearanceSettings {
                     filter[0], choice -> {
                         if (choice == filter[0]) return;
                         filter[0] = choice;
+                        shouldAnimateList[0] = true;
                         refreshRef[0].run();
                     });
             for (int i = 0; i < filters.getChildCount(); i += 2) {
@@ -83,6 +85,7 @@ final class BlockAppearanceSettings {
             LinearLayout choices = chipRow(activity, new String[]{"双列卡片", "列表"}, selectedLayout, choice -> {
                 if (choice == selectedLayout) return;
                 preferences.edit().putBoolean("blockLibraryListLayout", choice == 1).apply();
+                shouldAnimateList[0] = true;
                 refreshRef[0].run();
             });
             choices.getChildAt(2 * selectedLayout).setSelected(true);
@@ -120,6 +123,10 @@ final class BlockAppearanceSettings {
             }
             if (list.getChildCount() == 0) {
                 list.addView(text(activity, "没有符合条件的素材", 13, MUTED, false));
+            }
+            if (shouldAnimateList[0]) {
+                shouldAnimateList[0] = false;
+                animateContentEnter(list, 0, 0, 160L);
             }
         };
         refreshRef[0].run();
@@ -472,6 +479,7 @@ final class BlockAppearanceSettings {
                     sleepPreview[0] = false;
                     syncPills.run();
                     renderPreview.run();
+                    animateContentEnter(screenHost, -1, 14, 160L);
                 }
             });
             sleepChip.setOnClickListener(v -> {
@@ -480,6 +488,7 @@ final class BlockAppearanceSettings {
                     sleepPreview[0] = true;
                     syncPills.run();
                     renderPreview.run();
+                    animateContentEnter(screenHost, 1, 14, 160L);
                 }
             });
             toggleRow.addView(normalChip);
@@ -496,6 +505,7 @@ final class BlockAppearanceSettings {
             window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
             if (Build.VERSION.SDK_INT >= 29) window.setNavigationBarContrastEnforced(false);
             if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
+            window.setWindowAnimations(R.style.Animation_FocusGarden_FullScreen);
         }
         dialog.setContentView(wrapper);
         dialog.show();

@@ -215,6 +215,20 @@ final class FocusBackupCheck {
         equal(0L, restored.ruleLock.untilMs);
         equal(false, restored.bedtime);
         equal(0L, restored.sleepTargetEndMs);
+
+        // Abstinence tree species, stageStartedMs & harvestedTrees round-trip
+        var treeState = new FocusState();
+        treeState.applyFreshInstallDefaults(RESET, ZONE);
+        long tStart = RESET - 24L * 60L * MINUTE;
+        treeState.addAbstinenceTracked("tr1", "戒短视频", tStart, 24, 15, "专注", 0.0, 1, null, tStart, "lemon");
+        equal(15L * MINUTE, treeState.claimAbstinence("tr1", RESET, ZONE));
+        equal(72, treeState.advanceAbstinenceStage("tr1", "apple", RESET + MINUTE, ZONE));
+        FocusState treeRestored = FocusStore.decodeBackup(FocusStore.encode(treeState), dir.toFile());
+        FocusState.Abstinence trRestored = treeRestored.abstinences.get("tr1");
+        equal("apple", trRestored.resolvedTreeSpecies());
+        equal(RESET + MINUTE, trRestored.stageStartedMs);
+        equal(1, treeRestored.totalHarvestedTrees());
+        equal(1, treeRestored.harvestedTrees.getOrDefault("lemon", 0));
     }
 
     private static void checkInvalidArchive(Path dir) throws Exception {

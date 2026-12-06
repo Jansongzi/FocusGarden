@@ -82,7 +82,8 @@ final class BackupUi {
         body.addView(folder);
         gap(body, 8);
         body.addView(restore);
-        Dialog sheet = bottomSheet(activity, "备份与恢复", "系统定期备份到所选目录，最多保留最近 3 份。", body);
+        Dialog sheet = bottomSheet(activity, "备份与恢复", "最多保留最近 3 份自动备份。"
+                + "备份文件未加密，可能包含打卡点坐标、习惯记录和自定义图片，请妥善保管。", body);
         sheet.setOnDismissListener(d -> {
             if (picking == 0 && onBack != null) onBack.run();
         });

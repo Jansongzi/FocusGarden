@@ -2,6 +2,7 @@ package com.focusgarden.app;
 
 import android.Manifest;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -23,6 +24,7 @@ import static com.focusgarden.app.GardenUi.*;
 
 final class AreaCheckInUi {
     static final int PERMISSION_REQUEST = 42;
+    private static final String LOCATION_CONSENT = "precise_location_v1";
     private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter.ofPattern("M月d日 HH:mm");
 
     private final MainActivity activity;
@@ -35,6 +37,7 @@ final class AreaCheckInUi {
     private TextView status;
     private TextView busyButton;
     private CharSequence busyLabel;
+    private Dialog consentDialog;
     private Dialog permissionOwner;
     private Runnable permissionAction;
     private boolean permissionReady;
@@ -343,7 +346,7 @@ final class AreaCheckInUi {
 
     private void locate(Dialog owner, TextView button, AreaCheckIn.Point point, int meters,
                         Consumer<AreaCheckIn.Observation> onApproximate, AreaLocation.Callback callback) {
-        if (busyButton != null || permissionAction != null) return;
+        if (busyButton != null || permissionAction != null || consentDialog != null) return;
         Runnable begin = () -> {
             if (!owner.isShowing() || !activity.isResumedForUpdate()) return;
             busyButton = button;
@@ -356,6 +359,27 @@ final class AreaCheckInUi {
                 callback.finish(result, error, bestAccuracy);
             });
         };
+        var consent = activity.getSharedPreferences("privacy_consent", Context.MODE_PRIVATE);
+        if (consent.getBoolean(LOCATION_CONSENT, false)) {
+            requestLocation(owner, begin);
+            return;
+        }
+        Dialog prompt = cardDialog(activity, R.drawable.ic_target, BLUE_SOFT, BLUE,
+                UsagePolicyUi.LOCATION_TITLE, UsagePolicyUi.LOCATION_NOTICE, UsagePolicyUi.privacyButton(activity),
+                "不同意，返回", "同意并继续", false, true, owner::dismiss, () -> {
+                    if (!owner.isShowing() || !activity.isResumedForUpdate()) return;
+                    consent.edit().putBoolean(LOCATION_CONSENT, true).apply();
+                    requestLocation(owner, begin);
+                });
+        consentDialog = prompt;
+        prompt.setCanceledOnTouchOutside(false);
+        prompt.setOnCancelListener(d -> owner.dismiss());
+        prompt.setOnDismissListener(d -> {
+            if (consentDialog == prompt) consentDialog = null;
+        });
+    }
+
+    private void requestLocation(Dialog owner, Runnable begin) {
         if (hasPreciseLocation()) {
             begin.run();
         } else {
@@ -425,6 +449,7 @@ final class AreaCheckInUi {
     void destroy() {
         clearPermission();
         pause();
+        if (consentDialog != null) consentDialog.dismiss();
         if (editor != null) editor.dismiss();
         if (panel != null) panel.dismiss();
     }

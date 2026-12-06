@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>松时 · 外部调试控制台</title>
+  <style>
+    :root {
+      --bg: #f6f4ec;
+      --paper: #fffdf8;
+      --surface: #f0eee3;
+      --border: #dfe4d8;
+      --ink: #1e2a20;
+      --ink-sub: #5b695e;
+      --muted: #849287;
+      --sage: #4e754d;
+      --sage-strong: #3c603b;
+      --sage-soft: #e3eedd;
+      --amber: #c97a1c;
+      --amber-soft: #fdefd8;
+      --red: #c44943;
+      --red-soft: #fbe5e3;
+      --blue: #2e67c9;
+      --blue-soft: #e7f0ff;
+      --purple: #6f56d9;
+      --purple-soft: #efeaff;
+      --radius: 16px;
+      --shadow: 0 4px 16px rgba(34, 48, 35, 0.06);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 253, 248, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+    }
+    .topbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, #6da36a, #3c603b);
+      box-shadow: 0 2px 6px rgba(78, 117, 77, 0.35);
+    }
+    .brand h1 {
+      font-size: 16px;
+      margin: 0;
+      font-weight: 700;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface);
+      color: var(--ink-sub);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { background: var(--sage-soft); color: var(--sage-strong); border-color: #c7dec0; }
+    .badge.err { background: var(--red-soft); color: var(--red); border-color: #f3c6c3; }
+    .badge.warn { background: var(--amber-soft); color: var(--amber); border-color: #f6d5a4; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    select, input, textarea {
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    select:focus, input:focus, textarea:focus {
+      border-color: var(--sage);
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover { background: var(--surface); }
+    button:active { transform: translateY(1px); }
+    button.primary {
+      background: var(--sage);
+      color: #fff;
+      border-color: var(--sage-strong);
+    }
+    button.primary:hover { background: var(--sage-strong); }
+    button.soft-green { background: var(--sage-soft); color: var(--sage-strong); border-color: #c5dcc0; }
+    button.soft-blue { background: var(--blue-soft); color: var(--blue); border-color: #c7dbff; }
+    button.soft-amber { background: var(--amber-soft); color: var(--amber); border-color: #f4d6a8; }
+    button.danger { background: var(--red-soft); color: var(--red); border-color: #efc3c0; }
+    button.sm { font-size: 12px; padding: 5px 10px; border-radius: 8px; }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 20px 44px;
+    }
+
+    .error-banner {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--red-soft);
+      border: 1px solid #efb8b4;
+      color: #8f2d28;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .error-banner.show { display: block; }
+
+    /* Summary Cards */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+    .stat-val { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+    .stat-sub { font-size: 12px; color: var(--ink-sub); margin-top: 4px; }
+
+    .nav-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+    }
+
+    /* Main Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      padding: 9px 16px;
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink-sub);
+      border: 1px solid transparent;
+    }
+    .tab-btn.active {
+      background: var(--sage);
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(78, 117, 77, 0.25);
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      font-size: 15px;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card h3 {
+      font-size: 13px;
+      color: var(--ink-sub);
+      margin: 14px 0 8px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 110px;
+    }
+    .field label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .field input[type="number"] { width: 100px; }
+
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 8px;
+    }
+    .mode-pill {
+      text-align: left;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .mode-pill.active {
+      background: var(--sage-soft);
+      border-color: var(--sage);
+      color: var(--sage-strong);
+    }
+    .mode-pill .m-title { font-size: 13px; font-weight: 700; display: block; }
+    .mode-pill .m-ratio { font-size: 11px; color: var(--ink-sub); }
+
+    /* Trees */
+    .tree-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .tree-card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+    .tree-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: var(--surface);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0 10px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #6da36a, #3c603b);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    .progress-fill.ripe {
+      background: linear-gradient(90deg, #e5aa32, #d46a2c);
+    }
+
+    /* Appearance Swatches */
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 8px;
+    }
+    .theme-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      text-align: left;
+    }
+    .theme-item.active {
+      border-color: var(--sage);
+      background: var(--sage-soft);
+    }
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      border: 1px solid rgba(0,0,0,0.12);
+    }
+
+    .toggle-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    /* Snapshots & JSON */
+    .snap-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 460px;
+      overflow-y: auto;
+    }
+    .snap-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .code-area {
+      width: 100%;
+      min-height: 420px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.45;
+      background: #faf9f4;
+      resize: vertical;
+    }
+
+    /* Device preview & log */
+    .screen-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      background: var(--surface);
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+    .screen-img {
+      max-height: 560px;
+      max-width: 100%;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      cursor: zoom-in;
+      background: #111;
+    }
+    .log-box {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: #1b221c;
+      color: #e2eee2;
+      padding: 12px;
+      border-radius: 12px;
+      min-height: 360px;
+      max-height: 560px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 90;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: #1f2a20;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.err { background: #a8322c; }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(18, 24, 19, 0.62);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-box {
+      background: var(--paper);
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      max-width: 92vw;
+      max-height: 90vh;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: auto;
+    }
+    .modal-box img {
+      max-height: 76vh;
+      max-width: 100%;
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <h1>松时 · 外部调试控制台</h1>
+        <span id="connBadge" class="badge">检查连接中…</span>
+      </div>
+      <div class="toolbar">
+        <select id="deviceSelect" title="选择 Android 设备"></select>
+        <button id="refreshBtn" class="soft-green">刷新状态</button>
+        <label class="badge" style="cursor:pointer;">
+          <input id="autoPollToggle" type="checkbox" checked />
+          3s 自动轮询
+        </label>
+        <button id="launchBtn">拉起 App</button>
+        <button id="uiDayBtn" class="sm">系统日间</button>
+        <button id="uiNightBtn" class="sm">系统夜间</button>
+        <button id="quickShotBtn" class="soft-blue sm">实机截图</button>
+        <button id="quickLogBtn" class="sm">崩溃日志</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="errorBanner" class="error-banner"></div>
+
+    <section class="summary-grid">
+      <div class="stat-card">
+        <div class="stat-label">今日可用时长</div>
+        <div id="sumCredit" class="stat-val">--</div>
+        <div id="sumLogicDate" class="stat-sub">逻辑日 --</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">时间储蓄罐</div>
+        <div id="sumVault" class="stat-val">--</div>
+        <div id="sumVaultSub" class="stat-sub">容量 --</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">当前获取模式</div>
+        <div id="sumMode" class="stat-val">--</div>
+        <div id="sumCardsSub" class="stat-sub">放纵卡 -- · 躺平卡 --</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">锁定与守护状态</div>
+        <div id="sumLocks" class="stat-val" style="font-size:16px;padding-top:3px;">--</div>
+        <div style="margin-top:6px;">
+          <button id="unlockAllTopBtn" class="danger sm">一键解除全部锁定</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="nav-strip">
+      <div class="btn-group">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">App 快捷跳页：</span>
+        <button class="sm nav-jump" data-page="home">首页</button>
+        <button class="sm nav-jump" data-page="redeem">兑换</button>
+        <button class="sm nav-jump" data-page="abstinence">戒断花园</button>
+        <button class="sm nav-jump" data-page="insights">洞察</button>
+        <button class="sm nav-jump" data-page="rules">应用规则</button>
+      </div>
+      <div id="metaInfo" style="font-size:12px;color:var(--muted);">--</div>
+    </section>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="time">时间与卡牌</button>
+      <button class="tab-btn" data-tab="garden">戒断花园与果树</button>
+      <button class="tab-btn" data-tab="appearance">外观、早睡与开关</button>
+      <button class="tab-btn" data-tab="snapshots">快照与原始 JSON</button>
+      <button class="tab-btn" data-tab="preview">实机画面与日志</button>
+    </nav>
+
+    <!-- Panel 1: 时间与卡牌 -->
+    <section id="panel-time" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>今日可用时长调节</h2>
+          <div class="row">
+            <div class="field">
+              <label>设定可用（分钟）</label>
+              <input id="creditInput" type="number" min="0" max="9999" value="60" />
+            </div>
+            <button id="setCreditBtn" class="primary" style="margin-top:16px;">设置可用</button>
+          </div>
+          <div class="btn-group">
+            <button class="soft-green sm credit-delta" data-delta="10">+10 分</button>
+            <button class="soft-green sm credit-delta" data-delta="30">+30 分</button>
+            <button class="soft-green sm credit-delta" data-delta="60">+60 分</button>
+            <button class="sm credit-delta" data-delta="-10">-10 分</button>
+            <button class="sm credit-delta" data-delta="-30">-30 分</button>
+            <button id="zeroCreditBtn" class="danger sm">清零可用</button>
+          </div>
+
+          <h3>时间储蓄罐与扩容</h3>
+          <div class="row">
+            <div class="field">
+              <label>设定储蓄（分钟）</label>
+              <input id="vaultInput" type="number" min="0" max="120" value="0" />
+            </div>
+            <button id="setVaultBtn" class="soft-blue" style="margin-top:16px;">设置储蓄</button>
+            <div class="field">
+              <label>永久扩容次（0~7 -> 15~120分）</label>
+              <select id="vaultExpSelect"></select>
+            </div>
+            <div class="field">
+              <label>背包扩容卡</label>
+              <input id="vaultCardInput" type="number" min="0" max="7" value="0" style="width:72px;" />
+            </div>
+            <button id="applyVaultExpBtn" style="margin-top:16px;">应用容量</button>
+          </div>
+          <div class="btn-group">
+            <button class="soft-blue sm vault-delta" data-delta="30">+30 分</button>
+            <button class="soft-blue sm vault-delta" data-delta="60">+60 分</button>
+            <button class="sm vault-delta" data-delta="-30">-30 分</button>
+            <button id="fillVaultBtn" class="soft-green sm">存满储蓄罐</button>
+            <button id="zeroVaultBtn" class="danger sm">清零储蓄</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>六档获取模式与卡牌仓</h2>
+          <div id="modeGrid" class="mode-grid"></div>
+
+          <h3>放纵卡 / 躺平卡 / 宝箱 / 分期</h3>
+          <div class="row">
+            <div class="field">
+              <label>放纵卡（0~5）</label>
+              <input id="indulgentPassInput" type="number" min="0" max="5" value="0" />
+            </div>
+            <div class="field">
+              <label>待领宝箱（0~5）</label>
+              <input id="pendingBoxInput" type="number" min="0" max="5" value="0" />
+            </div>
+            <div class="field">
+              <label>躺平卡（0~2）</label>
+              <input id="layFlatInput" type="number" min="0" max="2" value="0" />
+            </div>
+            <div class="field">
+              <label>放纵分期（0~1200分）</label>
+              <input id="indulgentPaidInput" type="number" min="0" max="1200" value="0" />
+            </div>
+          </div>
+          <div class="btn-group">
+            <button id="applyCardsBtn" class="primary sm">应用卡牌数值</button>
+            <button id="advDayBtn" class="soft-amber sm">+1 天自律达标进度</button>
+            <button id="resetSwitchBtn" class="sm">重置今日切模式次数</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>每日上限与今日行为注入</h2>
+          <div class="row">
+            <div class="field">
+              <label>待办上限（分）</label>
+              <input id="todoCapInput" type="number" min="5" max="480" value="25" />
+            </div>
+            <div class="field">
+              <label>戒断上限（分）</label>
+              <input id="habitCapInput" type="number" min="5" max="480" value="25" />
+            </div>
+            <div class="field">
+              <label>步数上限（分）</label>
+              <input id="stepCapInput" type="number" min="5" max="480" value="30" />
+            </div>
+            <button id="applyCapsBtn" style="margin-top:16px;">保存每日上限</button>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label>今日系统步数</label>
+              <input id="stepsInput" type="number" min="0" max="200000" value="0" />
+            </div>
+            <div class="field">
+              <label>未领自律（分）</label>
+              <input id="offlineUnredeemedInput" type="number" min="0" max="600" value="0" />
+            </div>
+            <label style="margin-top:16px;font-size:13px;display:flex;align-items:center;gap:5px;">
+              <input id="signedInCheck" type="checkbox" /> 今日已签到
+            </label>
+            <button id="applyTodayBtn" class="soft-green" style="margin-top:16px;">应用今日行为</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>快捷测试工具箱</h2>
+          <div class="btn-group">
+            <button id="seedRedeemBtn" class="soft-green">模拟多源待兑换奖励（自律/早睡/步数）</button>
+            <button id="clearCooldownBtn">跳过待办/习惯冷静期</button>
+            <button id="resetFirstFreeBtn">重置首次免费修改机会</button>
+            <button id="mockSleepBtn" class="soft-amber">生成今日早睡待领奖励</button>
+            <button id="resetGuidesBtn" class="danger">重置全部新手引导</button>
+            <button id="completeGuidesBtn">跳过/完成全部新手引导</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 2: 戒断花园与果树 -->
+    <section id="panel-garden" class="panel">
+      <div id="treeList" class="tree-list"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>快速种一棵测试戒断树</h2>
+          <div class="row">
+            <div class="field" style="flex:1;min-width:160px;">
+              <label>项目名称</label>
+              <input id="newTreeName" type="text" placeholder="例如：戒刷短视频" value="测试专注戒断" />
+            </div>
+            <div class="field">
+              <label>树种</label>
+              <select id="newTreeSpecies">
+                <option value="lemon">青柠树 (lemon)</option>
+                <option value="apple">红苹果树 (apple)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>目标时长（小时）</label>
+              <input id="newTreeHours" type="number" min="1" max="8760" value="24" />
+            </div>
+            <div class="field">
+              <label>阶段奖励（分）</label>
+              <input id="newTreeReward" type="number" min="5" max="30" value="10" />
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>初始进度</label>
+              <select id="newTreeProgress">
+                <option value="0.0">刚种下 (0%)</option>
+                <option value="0.10">嫩芽苗 (10%)</option>
+                <option value="0.40">小树苗 (40%)</option>
+                <option value="0.75">繁茂成树 (75%)</option>
+                <option value="0.95">花期挂果 (95%)</option>
+                <option value="1.0">已成熟可采摘 (100%)</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1;">
+              <label>初心备注（可选）</label>
+              <input id="newTreeReason" type="text" placeholder="把时间留给更重要的事" />
+            </div>
+            <button id="addTreeBtn" class="primary" style="margin-top:16px;">种下新树并前往戒断页</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>果园累计收获与抵御统计</h2>
+          <div class="row">
+            <div class="field">
+              <label>已收获青柠树</label>
+              <input id="lemonHarvestInput" type="number" min="0" max="999" value="0" />
+            </div>
+            <div class="field">
+              <label>已收获红苹果树</label>
+              <input id="appleHarvestInput" type="number" min="0" max="999" value="0" />
+            </div>
+            <div class="field">
+              <label>累计抵御冲动（次）</label>
+              <input id="urgeCountInput" type="number" min="0" max="9999" value="0" />
+            </div>
+            <button id="applyOrchardStatsBtn" class="soft-green" style="margin-top:16px;">保存果园统计</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 3: 外观、早睡与开关 -->
+    <section id="panel-appearance" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>应用主题与外观皮肤（热切换 + 自动解锁）</h2>
+          <div class="row">
+            <span style="font-size:12px;color:var(--muted);font-weight:700;">应用深浅模式：</span>
+            <button class="sm theme-mode-btn" data-tmode="0">跟随系统</button>
+            <button class="sm theme-mode-btn" data-tmode="1">固定浅色</button>
+            <button class="sm theme-mode-btn" data-tmode="2">固定深色</button>
+            <button id="unlockShopBtn" class="soft-amber sm" style="margin-left:auto;">一键解锁全部商店外观</button>
+          </div>
+
+          <h3>应用配色主题</h3>
+          <div id="themeGrid" class="theme-grid"></div>
+
+          <h3>小猪/储蓄罐皮肤 与 兑换粒子动效</h3>
+          <div class="row">
+            <div class="field" style="flex:1;">
+              <label>储蓄罐外观皮肤</label>
+              <select id="piggySkinSelect"></select>
+            </div>
+            <button id="applySkinBtn" class="soft-green" style="margin-top:16px;">装备皮肤</button>
+          </div>
+          <div class="row">
+            <div class="field" style="flex:1;">
+              <label>兑换粒子动效</label>
+              <select id="redeemFxSelect"></select>
+            </div>
+            <button id="applyFxBtn" class="soft-blue" style="margin-top:16px;">装备动效</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>早睡锁机调度与功能开关</h2>
+          <div class="row">
+            <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;">
+              <input id="bedtimeCheck" type="checkbox" /> 启用早睡挑战强制锁机
+            </label>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>入睡锁定时间</label>
+              <input id="sleepStartInput" type="time" value="23:00" />
+            </div>
+            <div class="field">
+              <label>起床解锁时间</label>
+              <input id="sleepEndInput" type="time" value="07:00" />
+            </div>
+            <div class="field">
+              <label>早睡奖励（15~45分）</label>
+              <input id="sleepRewardInput" type="number" min="15" max="45" value="15" />
+            </div>
+            <button id="applySleepBtn" class="primary" style="margin-top:16px;">应用早睡配置</button>
+          </div>
+
+          <h3>全局交互与保活开关</h3>
+          <div id="toggleList" class="toggle-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 4: 快照与原始 JSON -->
+    <section id="panel-snapshots" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>测试场景快照（保存至本机）</h2>
+          <div class="row">
+            <input id="snapNameInput" type="text" placeholder="输入快照名，如：戒断可采摘" style="flex:1;" />
+            <button id="saveSnapBtn" class="primary">保存当前状态快照</button>
+          </div>
+          <div id="snapList" class="snap-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>完整状态 JSON 编辑器（rawState）</span>
+            <span class="btn-group">
+              <button id="reloadRawBtn" class="sm">重新拉取</button>
+              <button id="formatRawBtn" class="sm">格式化</button>
+              <button id="applyRawBtn" class="primary sm">写入并热刷新</button>
+            </span>
+          </h2>
+          <textarea id="rawJsonEditor" class="code-area" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 5: 实机画面与日志 -->
+    <section id="panel-preview" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>
+            <span>实机画面实时预览</span>
+            <span class="btn-group">
+              <label style="font-size:12px;font-weight:500;display:flex;align-items:center;gap:4px;">
+                <input id="autoShotCheck" type="checkbox" /> 动作后自动截屏
+              </label>
+              <button id="refreshShotBtn" class="soft-blue sm">刷新截图</button>
+            </span>
+          </h2>
+          <div class="screen-wrap">
+            <img id="previewImg" class="screen-img" alt="点击「刷新截图」获取当前设备屏幕" />
+            <a id="downloadShotLink" download="focusgarden_debug.png" style="font-size:12px;color:var(--blue);">下载当前截图 PNG</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>Logcat 实时日志（AndroidRuntime:E / FocusStore / Debug）</span>
+            <button id="refreshLogBtn" class="sm">刷新日志</button>
+          </h2>
+          <pre id="logOutput" class="log-box">点击「刷新日志」拉取设备日志…</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <strong id="modalTitle">预览</strong>
+        <button id="modalCloseBtn" class="sm">关闭</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const stateStore = {
+      serial: "",
+      snapshot: null,
+      rawDirty: false,
+      activeTab: "time",
+      pollTimer: null,
+      busy: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    let toastTimer = null;
+    function showToast(msg, isError = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = "toast show" + (isError ? " err" : "");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function setErrorBanner(msg) {
+      const el = $("errorBanner");
+      if (!msg) {
+        el.classList.remove("show");
+        el.textContent = "";
+      } else {
+        el.textContent = msg;
+        el.classList.add("show");
+      }
+    }
+
+    function fmtDurationMs(ms) {
+      const sec = Math.max(0, Math.floor(ms / 1000));
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return `${d}天 ${h}小时`;
+      if (h > 0) return `${h}小时 ${m}分`;
+      return `${m} 分钟`;
+    }
+
+    function fmtMinuteClock(totalMin) {
+      const m = ((Number(totalMin) || 0) % 1440 + 1440) % 1440;
+      const hh = String(Math.floor(m / 60)).padStart(2, "0");
+      const mm = String(m % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+
+    function parseClockMinutes(val) {
+      const parts = String(val || "00:00").split(":");
+      if (parts.length !== 2) return 0;
+      return Math.max(0, Math.min(1439, Number(parts[0]) * 60 + Number(parts[1])));
+    }
+
+    async function apiFetch(url, options = {}) {
+      const resp = await fetch(url, options);
+      const data = await resp.json();
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || data.message || `HTTP ${resp.status}`);
+      }
+      return data;
+    }
+
+    function currentSerialParam() {
+      return stateStore.serial ? `serial=${encodeURIComponent(stateStore.serial)}` : "";
+    }
+
+    async function loadDevices() {
+      try {
+        const res = await apiFetch("/api/devices");
+        const sel = $("deviceSelect");
+        const prev = stateStore.serial || sel.value;
+        sel.innerHTML = "";
+        const readyDevices = (res.devices || []).filter((d) => d.state === "device");
+        if (!res.devices || res.devices.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "未发现设备";
+          sel.appendChild(opt);
+          stateStore.serial = "";
+        } else {
+          res.devices.forEach((d) => {
+            const opt = document.createElement("option");
+            opt.value = d.serial;
+            opt.textContent = `${d.serial} (${d.state}${d.model ? " · " + d.model : ""})`;
+            sel.appendChild(opt);
+          });
+          if (prev && res.devices.some((d) => d.serial === prev)) {
+            sel.value = prev;
+          } else if (readyDevices.length > 0) {
+            sel.value = readyDevices[0].serial;
+          }
+          stateStore.serial = sel.value;
+        }
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    }
+
+    async function refreshState(silent = false) {
+      try {
+        const qs = currentSerialParam();
+        const data = await apiFetch(`/api/state${qs ? "?" + qs : ""}`);
+        stateStore.snapshot = data;
+        setErrorBanner("");
+        const badge = $("connBadge");
+        badge.className = "badge ok";
+        badge.textContent = `已连接 · ${stateStore.serial || "默认设备"}`;
+        renderSnapshot(data);
+      } catch (e) {
+        const badge = $("connBadge");
+        badge.className = "badge err";
+        badge.textContent = "未连接 Debug 通道";
+        setErrorBanner(e.message);
+        if (!silent) showToast(e.message, true);
+      }
+    }
+
+    async function runAction(payload, okToast) {
+      try {
+        const data = await apiFetch("/api/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serial: stateStore.serial, payload }),
+        });
+        if (data.snapshot) {
+          stateStore.snapshot = data.snapshot;
+          renderSnapshot(data.snapshot);
+        }
+        setErrorBanner("");
+        showToast(okToast || data.message || "已生效");
+        if ($("autoShotCheck").checked || stateStore.activeTab === "preview") {
+          refreshScreenshot();
+        }
+        return data;
+      } catch (e) {
+        showToast(e.message, true);
+        throw e;
+      }
+    }
+
+    function setInputIfIdle(id, val) {
+      const el = $(id);
+      if (el && document.activeElement !== el) {
+        el.value = String(val);
+      }
+    }
+
+    function renderSnapshot(env) {
+      const s = env.summary || {};
+      const cat = s.catalog || {};
+
+      $("sumCredit").textContent = fmtDurationMs(s.creditMs || 0);
+      $("sumLogicDate").textContent = `逻辑日 ${env.logicDate || "--"} (${env.zone || ""})`;
+      $("sumVault").textContent = `${fmtDurationMs(s.vaultMs || 0)} / ${s.vaultCapacityMinutes || 15} 分`;
+      $("sumVaultSub").textContent = `已扩容 ${s.vaultExpansionCount || 0}/7 次 · 背包扩容卡 ${s.vaultExpandCards || 0} 张`;
+      $("sumMode").textContent = s.rateModeLabel || s.rateMode || "--";
+      $("sumCardsSub").textContent = `放纵卡 ${s.indulgentPasses || 0}/5 · 躺平卡 ${s.layFlatCards || 0}/2 · 宝箱 ${s.pendingIndulgentRewards || 0}`;
+
+      const locks = s.locks || {};
+      const activeLocks = [];
+      if (locks.stopwatch) activeLocks.push("自律正计时");
+      if (locks.countdown) activeLocks.push("自律倒计时");
+      if (locks.bedtime) activeLocks.push("睡眠锁机");
+      if (locks.sober) activeLocks.push("目的模式");
+      if (locks.ruleLock) activeLocks.push(`规则锁定(${fmtDurationMs(locks.ruleLockRemainingMs || 0)})`);
+      $("sumLocks").textContent = activeLocks.length ? activeLocks.join(" / ") : "未锁定";
+
+      $("metaInfo").textContent = `${env.packageName} · DEBUG=${env.buildDebug} · 引导 ${s.completedGuidesCount || 0}/${s.totalGuidesCount || 0} · 首免已用 ${s.freeConfigUsedCount || 0}`;
+
+      // Panel 1 inputs
+      setInputIfIdle("creditInput", Math.round((s.creditMs || 0) / 60000));
+      setInputIfIdle("vaultInput", Math.round((s.vaultMs || 0) / 60000));
+      const expSel = $("vaultExpSelect");
+      if (expSel.options.length === 0) {
+        for (let i = 0; i <= 7; i++) {
+          const opt = document.createElement("option");
+          opt.value = String(i);
+          opt.textContent = `${i} 次 (${15 + i * 15} 分钟)`;
+          expSel.appendChild(opt);
+        }
+      }
+      if (document.activeElement !== expSel) expSel.value = String(s.vaultExpansionCount || 0);
+      setInputIfIdle("vaultCardInput", s.vaultExpandCards || 0);
+
+      // Rate modes
+      const mg = $("modeGrid");
+      mg.innerHTML = "";
+      (cat.rateModes || []).forEach((m) => {
+        const btn = document.createElement("button");
+        btn.className = "mode-pill" + (m.name === s.rateMode ? " active" : "");
+        btn.innerHTML = `<span class="m-title">${esc(m.label)}</span><span class="m-ratio">${esc(m.ratioText)}</span>`;
+        btn.onclick = () => runAction({ action: "set_rate_mode", mode: m.name });
+        mg.appendChild(btn);
+      });
+
+      setInputIfIdle("indulgentPassInput", s.indulgentPasses || 0);
+      setInputIfIdle("pendingBoxInput", s.pendingIndulgentRewards || 0);
+      setInputIfIdle("layFlatInput", s.layFlatCards || 0);
+      setInputIfIdle("indulgentPaidInput", s.indulgentPaidMinutes || 0);
+      setInputIfIdle("todoCapInput", s.todoDailyCapMinutes || 25);
+      setInputIfIdle("habitCapInput", s.habitDailyCapMinutes || 25);
+      setInputIfIdle("stepCapInput", s.stepDailyCapMinutes || 30);
+      setInputIfIdle("stepsInput", s.stepsToday || 0);
+      setInputIfIdle("offlineUnredeemedInput", Math.round((s.offlineUnredeemedMs || 0) / 60000));
+      $("signedInCheck").checked = Boolean(s.todaySignedIn);
+
+      // Panel 2: Abstinence Garden
+      renderTrees(s.abstinences || []);
+      const harvested = s.harvestedTrees || {};
+      setInputIfIdle("lemonHarvestInput", harvested.lemon || 0);
+      setInputIfIdle("appleHarvestInput", harvested.apple || 0);
+      setInputIfIdle("urgeCountInput", s.totalUrgeResistedCount || 0);
+
+      // Panel 3: Appearance & Sleep & Toggles
+      document.querySelectorAll(".theme-mode-btn").forEach((btn) => {
+        const active = Number(btn.dataset.tmode) === s.themeMode;
+        btn.className = "sm theme-mode-btn" + (active ? " primary" : "");
+      });
+
+      const tg = $("themeGrid");
+      tg.innerHTML = "";
+      (cat.themes || []).forEach((t) => {
+        const active = t.palette === s.colorTheme;
+        const btn = document.createElement("button");
+        btn.className = "theme-item" + (active ? " active" : "");
+        btn.innerHTML = `<span class="swatch" style="background:${esc(t.accentHex)}"></span><div><div style="font-size:13px;font-weight:700;">${esc(t.name)}</div><div style="font-size:11px;color:var(--ink-sub);">${esc(t.subtitle)}</div></div>`;
+        btn.onclick = () => runAction({ action: "set_appearance", colorTheme: t.palette });
+        tg.appendChild(btn);
+      });
+
+      const skinSel = $("piggySkinSelect");
+      skinSel.innerHTML = "";
+      (cat.piggySkins || []).forEach((sk) => {
+        const opt = document.createElement("option");
+        opt.value = sk.id;
+        opt.textContent = `${sk.name} · ${sk.subtitle}`;
+        skinSel.appendChild(opt);
+      });
+      if (document.activeElement !== skinSel) skinSel.value = s.equippedPiggySkin || "default";
+
+      const fxSel = $("redeemFxSelect");
+      fxSel.innerHTML = "";
+      (cat.redeemEffects || []).forEach((fx) => {
+        const opt = document.createElement("option");
+        opt.value = fx.id;
+        opt.textContent = `${fx.name} · ${fx.subtitle}`;
+        fxSel.appendChild(opt);
+      });
+      if (document.activeElement !== fxSel) fxSel.value = s.equippedRedeemEffect || "default";
+
+      $("bedtimeCheck").checked = Boolean(s.bedtime);
+      setInputIfIdle("sleepStartInput", fmtMinuteClock(s.sleepStart));
+      setInputIfIdle("sleepEndInput", fmtMinuteClock(s.sleepEnd));
+      setInputIfIdle("sleepRewardInput", s.earlySleepRewardMinutes || 15);
+
+      const togglesSpec = [
+        ["hapticFeedback", "震动反馈"],
+        ["timeAwarenessBar", "顶部时间感知条"],
+        ["layFlatAuraEffect", "躺平流光动效"],
+        ["themeAtmosphereMotion", "主题动态氛围"],
+        ["vaultCardCollapsed", "首页储蓄卡收起"],
+        ["floatingBall", "悬浮球开关"],
+        ["guardSettingsDuringFocus", "自律期间保护系统设置"],
+      ];
+      const tl = $("toggleList");
+      tl.innerHTML = "";
+      togglesSpec.forEach(([key, label]) => {
+        const lbl = document.createElement("label");
+        lbl.className = "toggle-item";
+        lbl.innerHTML = `<span>${esc(label)}</span><input type="checkbox" ${s[key] ? "checked" : ""} />`;
+        lbl.querySelector("input").onchange = (e) => {
+          runAction({ action: "set_toggles", [key]: e.target.checked });
+        };
+        tl.appendChild(lbl);
+      });
+
+      // Panel 4: Raw JSON (preserve user edits if dirty or focused)
+      const editor = $("rawJsonEditor");
+      if (!stateStore.rawDirty && document.activeElement !== editor && env.rawState) {
+        editor.value = JSON.stringify(env.rawState, null, 2);
+      }
+    }
+
+    function renderTrees(abstinences) {
+      const container = $("treeList");
+      if (!abstinences.length) {
+        container.innerHTML = `<div class="card" style="grid-column:1/-1;color:var(--ink-sub);">当前暂无进行中的戒断项目，可在下方快速种一棵测试戒断树。</div>`;
+        return;
+      }
+      container.innerHTML = "";
+      abstinences.forEach((a) => {
+        const pct = Math.round((a.stageProgress || 0) * 100);
+        let statusTag = `<span class="badge">${esc(a.stageName)} · ${pct}%</span>`;
+        if (a.rewardClaimed) {
+          statusTag = `<span class="badge ok">本阶已收获</span>`;
+        } else if (a.guardRemainingMs > 0) {
+          statusTag = `<span class="badge warn">防刷护盾中 (${fmtDurationMs(a.guardRemainingMs)})</span>`;
+        } else if (a.canClaim) {
+          statusTag = `<span class="badge warn">硕果已成熟 · 可采摘！</span>`;
+        }
+
+        const card = document.createElement("div");
+        card.className = "tree-card";
+        card.innerHTML = `
+          <div class="tree-head">
+            <div>
+              <div style="font-size:15px;font-weight:700;">${esc(a.name)}</div>
+              <div style="font-size:12px;color:var(--ink-sub);">
+                目标 ${a.targetHours}h · 奖励 ${esc(a.customReward || "+" + a.rewardMinutes + " 分钟")} · 已坚持 ${fmtDurationMs(a.elapsedMs || 0)}
+              </div>
+            </div>
+            ${statusTag}
+          </div>
+          <div class="progress-bar">
+            <div class="progress-fill ${a.canClaim ? "ripe" : ""}" style="width:${Math.min(100, pct)}%;"></div>
+          </div>
+          <div class="btn-group" style="margin-bottom:8px;">
+            <button class="sm" data-prog="0.10">嫩芽 10%</button>
+            <button class="sm" data-prog="0.40">小树苗 40%</button>
+            <button class="sm" data-prog="0.75">成树 75%</button>
+            <button class="sm" data-prog="0.95">花期 95%</button>
+            <button class="soft-amber sm" data-prog="1.0">成熟可采摘 100%</button>
+          </div>
+          <div class="btn-group">
+            <button class="sm" data-species="${a.treeSpecies === "lemon" ? "apple" : "lemon"}">切换为${a.treeSpecies === "lemon" ? "红苹果树" : "青柠树"}</button>
+            <button class="sm" data-guard="${a.guardRemainingMs > 0 ? "0" : "1"}">${a.guardRemainingMs > 0 ? "清除防刷护盾" : "模拟 2h 护盾"}</button>
+            <button class="soft-blue sm" data-detail="1">跳至树详情页</button>
+            <button class="danger sm" data-del="1">删除</button>
+          </div>
+        `;
+        card.querySelectorAll("button[data-prog]").forEach((btn) => {
+          btn.onclick = () => runAction({
+            action: "set_abstinence_progress",
+            id: a.id,
+            progress: Number(btn.dataset.prog),
+            guarded: false,
+            rewardClaimed: false,
+          });
+        });
+        card.querySelector("button[data-species]").onclick = (e) => runAction({
+          action: "set_abstinence_species",
+          id: a.id,
+          species: e.currentTarget.dataset.species,
+        });
+        card.querySelector("button[data-guard]").onclick = (e) => runAction({
+          action: "set_abstinence_progress",
+          id: a.id,
+          progress: a.stageProgress || 1.0,
+          guarded: e.currentTarget.dataset.guard === "1",
+          rewardClaimed: false,
+        });
+        card.querySelector("button[data-detail]").onclick = () => runAction({
+          action: "navigate",
+          page: "abstinence_detail",
+          detailId: a.id,
+        });
+        card.querySelector("button[data-del]").onclick = () => runAction({
+          action: "delete_abstinence",
+          id: a.id,
+        });
+        container.appendChild(card);
+      });
+    }
+
+    async function loadSnapshots() {
+      try {
+        const res = await apiFetch("/api/snapshots");
+        const list = $("snapList");
+        if (!res.snapshots || !res.snapshots.length) {
+          list.innerHTML = `<div style="font-size:13px;color:var(--ink-sub);padding:8px 0;">暂无已保存的场景快照</div>`;
+          return;
+        }
+        list.innerHTML = "";
+        res.snapshots.forEach((snap) => {
+          const item = document.createElement("div");
+          item.className = "snap-item";
+          const dt = new Date(snap.updatedAt).toLocaleString();
+          item.innerHTML = `
+            <div>
+              <div style="font-size:13px;font-weight:700;">${esc(snap.name)}</div>
+              <div style="font-size:11px;color:var(--muted);">${esc(dt)} · ${(snap.size / 1024).toFixed(1)} KB</div>
+            </div>
+            <div class="btn-group">
+              <button class="soft-green sm">还原</button>
+              <button class="danger sm">删除</button>
+            </div>
+          `;
+          item.querySelectorAll("button")[0].onclick = async () => {
+            try {
+              const res2 = await apiFetch("/api/snapshots/restore", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ serial: stateStore.serial, name: snap.name }),
+              });
+              stateStore.rawDirty = false;
+              if (res2.snapshot) {
+                stateStore.snapshot = res2.snapshot;
+                renderSnapshot(res2.snapshot);
+              }
+              showToast(res2.message || `已还原快照「${snap.name}」`);
+            } catch (e) {
+              showToast(e.message, true);
+            }
+          };
+          item.querySelectorAll("button")[1].onclick = async () => {
+            try {
+              await apiFetch(`/api/snapshots?name=${encodeURIComponent(snap.name)}`, { method: "DELETE" });
+              showToast(`已删除快照「${snap.name}」`);
+              loadSnapshots();
+            } catch (e) {
+              showToast(e.message, true);
+            }
+          };
+          list.appendChild(item);
+        });
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    }
+
+    function screenshotUrl() {
+      const qs = currentSerialParam();
+      return `/api/device/screenshot?${qs ? qs + "&" : ""}t=${Date.now()}`;
+    }
+
+    function refreshScreenshot(openModal = false) {
+      const url = screenshotUrl();
+      $("previewImg").src = url;
+      $("downloadShotLink").href = url;
+      if (openModal) {
+        $("modalTitle").textContent = `实机画面（${stateStore.serial || "默认设备"}）`;
+        $("modalBody").innerHTML = `<img src="${url}" alt="实机截图" />`;
+        $("modalBackdrop").classList.add("show");
+      }
+    }
+
+    async function refreshLogcat(openModal = false) {
+      try {
+        const qs = currentSerialParam();
+        const res = await apiFetch(`/api/device/logcat${qs ? "?" + qs : ""}`);
+        const text = res.log && res.log.trim() ? res.log : "暂无 AndroidRuntime:E 或 Debug 调试日志";
+        $("logOutput").textContent = text;
+        if (openModal) {
+          $("modalTitle").textContent = "Logcat 日志";
+          $("modalBody").innerHTML = `<pre class="log-box" style="min-width:620px;">${esc(text)}</pre>`;
+          $("modalBackdrop").classList.add("show");
+        }
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    }
+
+    function setupEvents() {
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+          btn.classList.add("active");
+          stateStore.activeTab = btn.dataset.tab;
+          $(`panel-${stateStore.activeTab}`).classList.add("active");
+          if (stateStore.activeTab === "preview") refreshScreenshot();
+        };
+      });
+
+      $("deviceSelect").onchange = (e) => {
+        stateStore.serial = e.target.value;
+        refreshState();
+      };
+      $("refreshBtn").onclick = async () => {
+        await loadDevices();
+        await refreshState();
+        showToast("状态已刷新");
+      };
+      $("autoPollToggle").onchange = () => resetPolling();
+
+      $("launchBtn").onclick = async () => {
+        try {
+          await apiFetch("/api/device/launch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serial: stateStore.serial }),
+          });
+          showToast("已拉起松时 App");
+        } catch (e) { showToast(e.message, true); }
+      };
+
+      const setUiMode = async (mode) => {
+        try {
+          const res = await apiFetch("/api/device/uimode", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serial: stateStore.serial, mode }),
+          });
+          showToast(res.message);
+          setTimeout(() => refreshState(true), 400);
+        } catch (e) { showToast(e.message, true); }
+      };
+      $("uiDayBtn").onclick = () => setUiMode("no");
+      $("uiNightBtn").onclick = () => setUiMode("yes");
+
+      $("quickShotBtn").onclick = () => refreshScreenshot(true);
+      $("quickLogBtn").onclick = () => refreshLogcat(true);
+      $("modalCloseBtn").onclick = () => $("modalBackdrop").classList.remove("show");
+      $("modalBackdrop").onclick = (e) => {
+        if (e.target === $("modalBackdrop")) $("modalBackdrop").classList.remove("show");
+      };
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") $("modalBackdrop").classList.remove("show");
+      });
+
+      document.querySelectorAll(".nav-jump").forEach((btn) => {
+        btn.onclick = () => runAction({ action: "navigate", page: btn.dataset.page });
+      });
+
+      $("unlockAllTopBtn").onclick = () => runAction({ action: "unlock_all" });
+      $("setCreditBtn").onclick = () => runAction({ action: "set_credit", minutes: Number($("creditInput").value || 0) });
+      document.querySelectorAll(".credit-delta").forEach((btn) => {
+        btn.onclick = () => runAction({ action: "adjust_credit", deltaMinutes: Number(btn.dataset.delta) });
+      });
+      $("zeroCreditBtn").onclick = () => runAction({ action: "set_credit", minutes: 0 });
+
+      $("setVaultBtn").onclick = () => runAction({ action: "set_vault", minutes: Number($("vaultInput").value || 0) });
+      document.querySelectorAll(".vault-delta").forEach((btn) => {
+        btn.onclick = () => runAction({ action: "adjust_vault", deltaMinutes: Number(btn.dataset.delta) });
+      });
+      $("fillVaultBtn").onclick = () => runAction({ action: "fill_vault" });
+      $("zeroVaultBtn").onclick = () => runAction({ action: "set_vault", minutes: 0 });
+      $("applyVaultExpBtn").onclick = () => runAction({
+        action: "set_vault_expansion",
+        expansionCount: Number($("vaultExpSelect").value || 0),
+        expandCards: Number($("vaultCardInput").value || 0),
+      });
+
+      $("applyCardsBtn").onclick = () => runAction({
+        action: "set_cards",
+        indulgentPasses: Number($("indulgentPassInput").value || 0),
+        pendingIndulgentRewards: Number($("pendingBoxInput").value || 0),
+        layFlatCards: Number($("layFlatInput").value || 0),
+        indulgentPaidMinutes: Number($("indulgentPaidInput").value || 0),
+      });
+      $("advDayBtn").onclick = () => runAction({ action: "advance_disciplined_day" });
+      $("resetSwitchBtn").onclick = () => runAction({ action: "reset_mode_switch" });
+
+      $("applyCapsBtn").onclick = () => runAction({
+        action: "set_daily_caps",
+        todoDailyCapMinutes: Number($("todoCapInput").value || 25),
+        habitDailyCapMinutes: Number($("habitCapInput").value || 25),
+        stepDailyCapMinutes: Number($("stepCapInput").value || 30),
+      });
+      $("applyTodayBtn").onclick = () => runAction({
+        action: "set_today_metrics",
+        steps: Number($("stepsInput").value || 0),
+        offlineUnredeemedMinutes: Number($("offlineUnredeemedInput").value || 0),
+        signedIn: $("signedInCheck").checked,
+      });
+
+      $("seedRedeemBtn").onclick = () => runAction({ action: "seed_redeemables" });
+      $("clearCooldownBtn").onclick = () => runAction({ action: "clear_cooldowns" });
+      $("resetFirstFreeBtn").onclick = () => runAction({ action: "reset_first_free" });
+      $("mockSleepBtn").onclick = () => runAction({ action: "mock_early_sleep_reward" });
+      $("resetGuidesBtn").onclick = () => runAction({ action: "reset_guides" });
+      $("completeGuidesBtn").onclick = () => runAction({ action: "complete_all_guides" });
+
+      // Garden
+      $("addTreeBtn").onclick = () => {
+        const name = $("newTreeName").value.trim();
+        if (!name) return showToast("请输入戒断项目名称", true);
+        runAction({
+          action: "add_abstinence",
+          name,
+          species: $("newTreeSpecies").value,
+          targetHours: Number($("newTreeHours").value || 24),
+          rewardMinutes: Number($("newTreeReward").value || 10),
+          progress: Number($("newTreeProgress").value || 0),
+          reason: $("newTreeReason").value.trim(),
+          navigate: "abstinence",
+        });
+      };
+      $("applyOrchardStatsBtn").onclick = () => runAction({
+        action: "set_orchard_stats",
+        lemonHarvested: Number($("lemonHarvestInput").value || 0),
+        appleHarvested: Number($("appleHarvestInput").value || 0),
+        totalUrgeResistedCount: Number($("urgeCountInput").value || 0),
+      });
+
+      // Appearance
+      document.querySelectorAll(".theme-mode-btn").forEach((btn) => {
+        btn.onclick = () => runAction({ action: "set_appearance", themeMode: Number(btn.dataset.tmode) });
+      });
+      $("unlockShopBtn").onclick = () => runAction({ action: "unlock_all_shop_items" });
+      $("applySkinBtn").onclick = () => runAction({ action: "set_appearance", equippedPiggySkin: $("piggySkinSelect").value });
+      $("applyFxBtn").onclick = () => runAction({ action: "set_appearance", equippedRedeemEffect: $("redeemFxSelect").value });
+      $("applySleepBtn").onclick = () => runAction({
+        action: "set_sleep_config",
+        bedtime: $("bedtimeCheck").checked,
+        sleepStart: parseClockMinutes($("sleepStartInput").value),
+        sleepEnd: parseClockMinutes($("sleepEndInput").value),
+        earlySleepRewardMinutes: Number($("sleepRewardInput").value || 15),
+      });
+
+      // Snapshots & JSON
+      $("saveSnapBtn").onclick = async () => {
+        const name = $("snapNameInput").value.trim();
+        if (!name) return showToast("请填写快照名称", true);
+        try {
+          const res = await apiFetch("/api/snapshots", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serial: stateStore.serial, name }),
+          });
+          $("snapNameInput").value = "";
+          showToast(res.message);
+          loadSnapshots();
+        } catch (e) { showToast(e.message, true); }
+      };
+
+      const editor = $("rawJsonEditor");
+      editor.addEventListener("input", () => { stateStore.rawDirty = true; });
+      $("reloadRawBtn").onclick = () => {
+        stateStore.rawDirty = false;
+        refreshState();
+      };
+      $("formatRawBtn").onclick = () => {
+        try {
+          const parsed = JSON.parse(editor.value);
+          editor.value = JSON.stringify(parsed, null, 2);
+          showToast("JSON 格式化完成");
+        } catch (e) {
+          showToast("JSON 格式有误：" + e.message, true);
+        }
+      };
+      $("applyRawBtn").onclick = async () => {
+        try {
+          const parsed = JSON.parse(editor.value);
+          await runAction({ action: "replace_raw_state", rawState: parsed }, "完整状态已写入并热刷新");
+          stateStore.rawDirty = false;
+        } catch (e) {
+          showToast("应用失败：" + e.message, true);
+        }
+      };
+
+      // Preview
+      $("refreshShotBtn").onclick = () => refreshScreenshot(false);
+      $("previewImg").onclick = () => refreshScreenshot(true);
+      $("refreshLogBtn").onclick = () => refreshLogcat(false);
+    }
+
+    function resetPolling() {
+      clearInterval(stateStore.pollTimer);
+      if ($("autoPollToggle").checked) {
+        stateStore.pollTimer = setInterval(() => {
+          if (!document.hidden) refreshState(true);
+        }, 3000);
+      }
+    }
+
+    (async function boot() {
+      setupEvents();
+      await loadDevices();
+      await refreshState(true);
+      await loadSnapshots();
+      resetPolling();
+    })();
+  </script>
+</body>
+</html>

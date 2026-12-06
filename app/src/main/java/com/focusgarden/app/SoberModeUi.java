@@ -103,7 +103,9 @@ final class SoberModeUi {
         });
         body.addView(appearance, -1, -2);
 
-        Dialog sheet = bottomSheet(activity, "开启目的模式", null, body, true,
+        Dialog sheet = bottomSheet(activity, "开启目的模式",
+                "目的模式期间，全局白名单不生效。请把本次需要的应用加入目标应用列表。开始后，可在计时页暂停或结束。",
+                body, true,
                 "目的模式",
                 "期间可用所选应用，仅按受限目标应用的实际使用扣费。");
         start.setOnClickListener(v -> {

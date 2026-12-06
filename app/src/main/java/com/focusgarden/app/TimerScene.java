@@ -114,6 +114,7 @@ final class TimerScene {
                 decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
             }
+            window.setWindowAnimations(R.style.Animation_FocusGarden_FullScreen);
         }
         dialog.show();
         if (window != null) {

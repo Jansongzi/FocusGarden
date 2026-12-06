@@ -1,5 +1,7 @@
 package com.focusgarden.app;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
@@ -8,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
@@ -24,14 +27,19 @@ import android.os.VibratorManager;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -44,6 +52,9 @@ import java.util.function.IntConsumer;
 
 final class GardenUi {
     static final int ON_ACCENT = 0xffffffff;
+    static final Interpolator SILK_ENTER = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    static final Interpolator SILK_EXIT = new PathInterpolator(0.32f, 0.72f, 0f, 1f);
+    static final Interpolator SILK_STANDARD = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
     static int PAPER = 0xfff3f5f9;
     static int CARD = 0xffffffff;
@@ -1119,20 +1130,19 @@ final class GardenUi {
 
     private static Dialog edgeSheet(Activity activity, String title, String subtitle, View body, boolean scrollBody,
                                     String infoTitle, String infoMsg, View leadingAction, boolean fromRight) {
-        Dialog dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setCanceledOnTouchOutside(true);
-
-        LinearLayout sheet = column(activity);
+        LinearLayout sheet = fromRight ? new RightSheetDragLayout(activity) : column(activity);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
+        bg.setColor(fromRight ? PAPER : CARD);
         float r = dp(activity, 24);
-        if (!fromRight) bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        if (fromRight) bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
+        else bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(bg);
-        if (!fromRight) addBottomSheetGrip(activity, dialog, sheet);
+        FrameLayout grip = null;
+        if (!fromRight) grip = createBottomSheetGrip(activity, sheet);
 
         // Header
         LinearLayout head = row(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(activity, 20), dp(activity, fromRight ? 16 : 2), dp(activity, 20), dp(activity, 12));
         if (leadingAction != null) {
             head.addView(leadingAction);
@@ -1154,6 +1164,18 @@ final class GardenUi {
         }
         weight(head, titles);
 
+        FrameLayout closeBtn = null;
+        if (fromRight) {
+            space(head, 8);
+            closeBtn = new FrameLayout(activity);
+            closeBtn.setBackground(touchCard(activity, CARD, BORDER, 17));
+            closeBtn.addView(iconView(activity, R.drawable.ic_close, 15, INK_SUB),
+                    new FrameLayout.LayoutParams(dp(activity, 15), dp(activity, 15), Gravity.CENTER));
+            closeBtn.setContentDescription("关闭");
+            closeBtn.setFocusable(true);
+            head.addView(closeBtn, dp(activity, 34), dp(activity, 34));
+        }
+
         sheet.addView(head);
 
         View sep = new View(activity);
@@ -1161,7 +1183,8 @@ final class GardenUi {
         sheet.addView(sep, -1, dp(activity, 1));
 
         LinearLayout wrap = column(activity);
-        wrap.setPadding(dp(activity, 20), dp(activity, 16), dp(activity, 20), dp(activity, 24));
+        int hPad = dp(activity, fromRight ? 16 : 20);
+        wrap.setPadding(hPad, dp(activity, fromRight ? 14 : 16), hPad, dp(activity, fromRight ? 22 : 24));
         View content = wrap;
         if (scrollBody) {
             ScrollView scroller = new ScrollView(activity);
@@ -1175,21 +1198,257 @@ final class GardenUi {
         sheet.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         sheet.setFocusableInTouchMode(true);
         sheet.requestFocus();
-        dialog.setContentView(sheet);
 
-        Window win = dialog.getWindow();
-        if (win != null) {
-            win.setBackgroundDrawableResource(android.R.color.transparent);
+        AnimatedSheetDialog dialog = new AnimatedSheetDialog(
+                activity, sheet, fromRight, fromRight ? 1f : 0.8f, darkTheme ? 0.62f : 0.42f);
+        if (closeBtn != null) {
+            closeBtn.setOnClickListener(v -> {
+                tapHaptic(v);
+                dialog.dismiss();
+            });
+        }
+        if (sheet instanceof RightSheetDragLayout dragLayout) {
+            dragLayout.attachDialog(dialog);
+        }
+        if (grip != null) {
+            bindBottomSheetDragHandle(grip, dialog, sheet);
+        }
+        dialog.show();
+        return dialog;
+    }
+
+    static AnimatedSheetDialog createCustomBottomSheet(Activity activity, View sheetView,
+                                                     float heightRatio, float dimAlpha) {
+        return new AnimatedSheetDialog(activity, sheetView, false, heightRatio, dimAlpha);
+    }
+
+    private static FrameLayout createBottomSheetGrip(Activity activity, LinearLayout sheet) {
+        FrameLayout grip = new FrameLayout(activity);
+        grip.setContentDescription("向下拖动关闭面板");
+        grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        View handle = new View(activity);
+        int gripColor = switch (activePalette) {
+            case FocusState.PALETTE_SAGE -> darkTheme ? 0xff3a4a39 : 0xffcedac6;
+            case FocusState.PALETTE_SAKURA -> darkTheme ? 0xff4b3740 : 0xffe4cdd6;
+            case FocusState.PALETTE_INDULGENT -> darkTheme ? 0xff524031 : 0xffe4d2be;
+            case FocusState.PALETTE_LAY_FLAT -> darkTheme ? 0xff463d61 : 0xffd7cff0;
+            default -> darkTheme ? 0xff3a4860 : 0xffd5dde9;
+        };
+        handle.setBackground(shape(activity, gripColor, 3));
+        grip.addView(handle, new FrameLayout.LayoutParams(dp(activity, 42), dp(activity, 4), Gravity.CENTER));
+        sheet.addView(grip, -1, dp(activity, 34));
+        return grip;
+    }
+
+    static void bindBottomSheetDragHandle(View grip, AnimatedSheetDialog dialog, View sheetView) {
+        if (grip == null || dialog == null || sheetView == null) return;
+        int touchSlop = ViewConfiguration.get(grip.getContext()).getScaledTouchSlop();
+        float dismissVelocity = dp(grip.getContext(), 550);
+        grip.setOnTouchListener(new View.OnTouchListener() {
+            private float downY;
+            private float startTy;
+            private boolean passedSlop;
+            private VelocityTracker vt;
+
+            private void trackRaw(MotionEvent ev) {
+                if (vt == null) vt = VelocityTracker.obtain();
+                MotionEvent copy = MotionEvent.obtain(ev);
+                copy.setLocation(ev.getRawX(), ev.getRawY());
+                vt.addMovement(copy);
+                copy.recycle();
+            }
+
+            private void recycleTracker() {
+                if (vt != null) {
+                    vt.recycle();
+                    vt = null;
+                }
+            }
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (dialog.isDismissing()) return true;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN -> {
+                        dialog.cancelActiveAnim();
+                        startTy = Math.max(0f, sheetView.getTranslationY());
+                        downY = event.getRawY();
+                        passedSlop = false;
+                        recycleTracker();
+                        trackRaw(event);
+                    }
+                    case MotionEvent.ACTION_MOVE -> {
+                        trackRaw(event);
+                        float dy = event.getRawY() - downY;
+                        if (!passedSlop && dy > touchSlop) {
+                            passedSlop = true;
+                            downY = event.getRawY();
+                            dy = 0f;
+                        }
+                        if (passedSlop) {
+                            dialog.updateDragOffset(Math.max(0f, startTy + dy));
+                        }
+                    }
+                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        trackRaw(event);
+                        float vy = 0f;
+                        if (vt != null) {
+                            vt.computeCurrentVelocity(1000);
+                            vy = vt.getYVelocity();
+                        }
+                        recycleTracker();
+                        float ty = sheetView.getTranslationY();
+                        float threshold = Math.min(dp(grip.getContext(), 110), sheetView.getHeight() * 0.22f);
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                                && (vy > dismissVelocity || ty >= threshold)) {
+                            dialog.cancel();
+                        } else {
+                            dialog.settleOpen();
+                        }
+                        passedSlop = false;
+                    }
+                    default -> {}
+                }
+                return true;
+            }
+        });
+    }
+
+    static final class AnimatedSheetDialog extends Dialog {
+        private final Activity activity;
+        private final View sheetView;
+        private final boolean fromRight;
+        private final float heightRatio;
+        private final FrameLayout rootOverlay;
+        private final View scrim;
+        private ValueAnimator activeAnim;
+        private boolean cancelableFlag = true;
+        private boolean canceledOnTouchOutsideFlag = true;
+        private boolean dismissing;
+        private boolean superDismissed;
+
+        AnimatedSheetDialog(Activity activity, View sheetView, boolean fromRight,
+                            float heightRatio, float dimAlpha) {
+            super(activity);
+            this.activity = activity;
+            this.sheetView = sheetView;
+            this.fromRight = fromRight;
+            this.heightRatio = heightRatio;
+
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+            super.setCancelable(true);
+            super.setCanceledOnTouchOutside(true);
+
+            rootOverlay = new FrameLayout(activity);
+            rootOverlay.setClipChildren(false);
+            rootOverlay.setClipToPadding(false);
+
+            scrim = new View(activity);
+            scrim.setBackgroundColor(Color.argb(Math.max(0, Math.min(255, Math.round(dimAlpha * 255f))), 0, 0, 0));
+            scrim.setAlpha(0f);
+            scrim.setOnClickListener(v -> {
+                if (cancelableFlag && canceledOnTouchOutsideFlag && !dismissing) {
+                    cancel();
+                }
+            });
+            rootOverlay.addView(scrim, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
             View viewport = activity.findViewById(android.R.id.content);
-            if (fromRight) {
-                int width = viewport.getWidth();
-                if (width <= 0) width = activity.getResources().getDisplayMetrics().widthPixels;
-                win.setGravity(Gravity.RIGHT);
-                win.setLayout(Math.min(dp(activity, 420), Math.round(width * 0.88f)),
-                        WindowManager.LayoutParams.MATCH_PARENT);
+            int viewW = viewport != null ? viewport.getWidth() : 0;
+            if (viewW <= 0) viewW = activity.getResources().getDisplayMetrics().widthPixels;
+            int viewH = viewport != null ? viewport.getHeight() : 0;
+            if (viewH <= 0) viewH = activity.getResources().getDisplayMetrics().heightPixels;
+
+            final int desiredW = Math.min(dp(activity, 420), Math.round(viewW * 0.88f));
+            final int desiredH = Math.round(viewH * heightRatio);
+            final int baseLeft = sheetView.getPaddingLeft();
+            final int baseTop = sheetView.getPaddingTop();
+            final int baseRight = sheetView.getPaddingRight();
+            final int baseBottom = sheetView.getPaddingBottom();
+
+            sheetView.setClickable(true);
+            FrameLayout.LayoutParams sheetLp = fromRight
+                    ? new FrameLayout.LayoutParams(desiredW, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END)
+                    : new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, desiredH, Gravity.BOTTOM);
+            rootOverlay.addView(sheetView, sheetLp);
+
+            rootOverlay.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {}
+                @Override public void onViewDetachedFromWindow(View v) { cancelActiveAnim(); }
+            });
+
+            rootOverlay.setOnApplyWindowInsetsListener((view, insets) -> {
+                if (fromRight) {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        var edge = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                        sheetView.setPadding(baseLeft + edge.left, baseTop + edge.top,
+                                baseRight + edge.right, baseBottom + edge.bottom);
+                    } else {
+                        sheetView.setPadding(
+                                baseLeft + insets.getSystemWindowInsetLeft(),
+                                baseTop + insets.getSystemWindowInsetTop(),
+                                baseRight + insets.getSystemWindowInsetRight(),
+                                baseBottom + insets.getSystemWindowInsetBottom());
+                    }
+                } else {
+                    int sysTop;
+                    int sysLeft;
+                    int sysRight;
+                    int bottomMargin;
+                    int contentBottomPad;
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        var topEdges = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+                        var navEdges = insets.getInsets(WindowInsets.Type.navigationBars());
+                        var imeEdges = insets.getInsets(WindowInsets.Type.ime());
+                        sysTop = topEdges.top;
+                        sysLeft = Math.max(navEdges.left, topEdges.left);
+                        sysRight = Math.max(navEdges.right, topEdges.right);
+                        int navBottom = navEdges.bottom;
+                        int imeBottom = imeEdges.bottom;
+                        boolean imeVisible = imeBottom > navBottom;
+                        bottomMargin = imeVisible ? imeBottom : 0;
+                        contentBottomPad = imeVisible ? 0 : navBottom;
+                    } else {
+                        sysTop = insets.getSystemWindowInsetTop();
+                        sysLeft = insets.getSystemWindowInsetLeft();
+                        sysRight = insets.getSystemWindowInsetRight();
+                        bottomMargin = insets.getSystemWindowInsetBottom();
+                        contentBottomPad = 0;
+                    }
+                    int screenH = Math.max(rootOverlay.getHeight(),
+                            activity.getResources().getDisplayMetrics().heightPixels);
+                    int maxH = Math.max(dp(activity, 220), screenH - sysTop - bottomMargin - dp(activity, 12));
+                    int targetH = Math.min(desiredH + (bottomMargin == 0 ? contentBottomPad : 0), maxH);
+                    if (sheetView.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+                        if (lp.height != targetH || lp.bottomMargin != bottomMargin
+                                || lp.leftMargin != sysLeft || lp.rightMargin != sysRight) {
+                            lp.height = targetH;
+                            lp.bottomMargin = bottomMargin;
+                            lp.leftMargin = sysLeft;
+                            lp.rightMargin = sysRight;
+                            sheetView.setLayoutParams(lp);
+                        }
+                    }
+                    if (sheetView.getPaddingBottom() != baseBottom + contentBottomPad) {
+                        sheetView.setPadding(baseLeft, baseTop, baseRight, baseBottom + contentBottomPad);
+                    }
+                }
+                return insets;
+            });
+
+            setContentView(rootOverlay);
+            Window win = getWindow();
+            if (win != null) {
+                win.setBackgroundDrawableResource(android.R.color.transparent);
+                win.setGravity(Gravity.FILL);
+                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.setWindowAnimations(0);
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
                 win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                win.setStatusBarColor(android.graphics.Color.TRANSPARENT);
-                win.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+                win.setStatusBarColor(Color.TRANSPARENT);
+                win.setNavigationBarColor(Color.TRANSPARENT);
                 if (Build.VERSION.SDK_INT >= 29) {
                     win.setStatusBarContrastEnforced(false);
                     win.setNavigationBarContrastEnforced(false);
@@ -1205,84 +1464,348 @@ final class GardenUi {
                     win.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
                 }
-                sheet.setOnApplyWindowInsetsListener((view, insets) -> {
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        var edge = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                        sheet.setPadding(edge.left, edge.top, edge.right, edge.bottom);
-                    } else {
-                        sheet.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-                    }
-                    return insets;
-                });
-            } else {
-                int height = viewport.getHeight();
-                if (height <= 0) height = activity.getResources().getDisplayMetrics().heightPixels;
-                win.setGravity(Gravity.BOTTOM);
-                win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, Math.round(height * 0.8f));
             }
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            win.setDimAmount(darkTheme ? 0.62f : 0.42f);
-            win.setWindowAnimations(fromRight
-                    ? R.style.Animation_FocusGarden_RightSheet : R.style.Animation_FocusGarden_BottomSheet);
         }
-        dialog.show();
-        if (fromRight) {
+
+        boolean isDismissing() {
+            return dismissing || superDismissed;
+        }
+
+        @Override public void setCancelable(boolean flag) {
+            cancelableFlag = flag;
+            super.setCancelable(flag);
+        }
+
+        @Override public void setCanceledOnTouchOutside(boolean cancel) {
+            canceledOnTouchOutsideFlag = cancel;
+            super.setCanceledOnTouchOutside(cancel);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (dismissing) return true;
+            return super.dispatchTouchEvent(ev);
+        }
+
+        @Override public void cancel() {
+            if (superDismissed || dismissing) return;
+            super.cancel();
+        }
+
+        @Override public void show() {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            dismissing = false;
+            superDismissed = false;
+            cancelActiveAnim();
+            sheetView.setVisibility(View.INVISIBLE);
+            scrim.setAlpha(0f);
+            super.show();
+            Window win = getWindow();
             applySystemBars(win, darkTheme);
-            sheet.requestApplyInsets();
+            rootOverlay.requestApplyInsets();
+            sheetView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    sheetView.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (!isShowing() || dismissing || superDismissed) return true;
+                    if (RedeemUi.reducedMotion(activity)) {
+                        if (fromRight) sheetView.setTranslationX(0f);
+                        else sheetView.setTranslationY(0f);
+                        scrim.setAlpha(1f);
+                        sheetView.setVisibility(View.VISIBLE);
+                        return true;
+                    }
+                    float startOffset = fromRight
+                            ? Math.max(sheetView.getWidth(), dp(activity, 320))
+                            : Math.max(sheetView.getHeight(), dp(activity, 420));
+                    if (fromRight) sheetView.setTranslationX(startOffset);
+                    else sheetView.setTranslationY(startOffset);
+                    sheetView.setVisibility(View.VISIBLE);
+                    startEnterAnim(startOffset);
+                    return true;
+                }
+            });
         }
-        return dialog;
+
+        private void startEnterAnim(float startOffset) {
+            cancelActiveAnim();
+            sheetView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(340L);
+            anim.setInterpolator(SILK_ENTER);
+            anim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float offset = startOffset * (1f - f);
+                if (fromRight) sheetView.setTranslationX(offset);
+                else sheetView.setTranslationY(offset);
+                scrim.setAlpha(Math.min(1f, f * 1.15f));
+            });
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationCancel(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                }
+
+                @Override public void onAnimationEnd(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                }
+            });
+            activeAnim = anim;
+            anim.start();
+        }
+
+        void cancelActiveAnim() {
+            if (activeAnim != null) {
+                ValueAnimator prev = activeAnim;
+                activeAnim = null;
+                prev.cancel();
+            }
+            sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+
+        void updateDragOffset(float offsetPx) {
+            float clamped = Math.max(0f, offsetPx);
+            float maxDim = Math.max(1f, fromRight ? sheetView.getWidth() : sheetView.getHeight());
+            if (fromRight) sheetView.setTranslationX(clamped);
+            else sheetView.setTranslationY(clamped);
+            scrim.setAlpha(Math.max(0f, Math.min(1f, 1f - clamped / maxDim)));
+        }
+
+        void settleOpen() {
+            if (dismissing || superDismissed) return;
+            cancelActiveAnim();
+            if (RedeemUi.reducedMotion(activity)) {
+                updateDragOffset(0f);
+                return;
+            }
+            float startOffset = fromRight ? sheetView.getTranslationX() : sheetView.getTranslationY();
+            float startAlpha = scrim.getAlpha();
+            if (Math.abs(startOffset) < 0.5f && startAlpha >= 0.99f) {
+                updateDragOffset(0f);
+                return;
+            }
+            sheetView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(240L);
+            anim.setInterpolator(SILK_ENTER);
+            anim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float offset = startOffset * (1f - f);
+                if (fromRight) sheetView.setTranslationX(offset);
+                else sheetView.setTranslationY(offset);
+                scrim.setAlpha(startAlpha + (1f - startAlpha) * f);
+            });
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationCancel(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                }
+
+                @Override public void onAnimationEnd(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                }
+            });
+            activeAnim = anim;
+            anim.start();
+        }
+
+        private void hideIme() {
+            View focused = getCurrentFocus();
+            if (focused == null) focused = sheetView;
+            InputMethodManager imm = activity.getSystemService(InputMethodManager.class);
+            if (imm != null && focused != null && focused.getWindowToken() != null) {
+                imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            }
+        }
+
+        private void finishSuperDismiss() {
+            if (superDismissed) return;
+            superDismissed = true;
+            try {
+                super.dismiss();
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        @Override public void dismiss() {
+            if (superDismissed || dismissing) return;
+            if (RedeemUi.reducedMotion(activity)
+                    || activity.isFinishing() || activity.isDestroyed()
+                    || !isShowing() || !sheetView.isAttachedToWindow()
+                    || sheetView.getWidth() <= 0 || sheetView.getHeight() <= 0) {
+                cancelActiveAnim();
+                finishSuperDismiss();
+                return;
+            }
+            dismissing = true;
+            cancelActiveAnim();
+            hideIme();
+            float fromOffset = fromRight ? sheetView.getTranslationX() : sheetView.getTranslationY();
+            float fromAlpha = scrim.getAlpha();
+            float targetOffset = fromRight ? sheetView.getWidth() : sheetView.getHeight();
+            float remainFrac = Math.max(0.2f, Math.min(1f, (targetOffset - fromOffset) / Math.max(1f, targetOffset)));
+            long dur = Math.max(120L, Math.round(250f * remainFrac));
+            sheetView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(dur);
+            anim.setInterpolator(SILK_EXIT);
+            anim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float offset = fromOffset + (targetOffset - fromOffset) * f;
+                if (fromRight) sheetView.setTranslationX(offset);
+                else sheetView.setTranslationY(offset);
+                scrim.setAlpha(Math.max(0f, fromAlpha * (1f - f)));
+            });
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationCancel(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                    finishSuperDismiss();
+                }
+
+                @Override public void onAnimationEnd(Animator animation) {
+                    sheetView.setLayerType(View.LAYER_TYPE_NONE, null);
+                    if (activeAnim == animation) activeAnim = null;
+                    finishSuperDismiss();
+                }
+            });
+            activeAnim = anim;
+            anim.start();
+        }
     }
 
-    private static void addBottomSheetGrip(Activity activity, Dialog dialog, LinearLayout sheet) {
-        FrameLayout grip = new FrameLayout(activity);
-        grip.setContentDescription("向下拖动关闭面板");
-        grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        View handle = new View(activity);
-        int gripColor = switch (activePalette) {
-            case FocusState.PALETTE_SAGE -> darkTheme ? 0xff3a4a39 : 0xffcedac6;
-            case FocusState.PALETTE_SAKURA -> darkTheme ? 0xff4b3740 : 0xffe4cdd6;
-            case FocusState.PALETTE_INDULGENT -> darkTheme ? 0xff524031 : 0xffe4d2be;
-            case FocusState.PALETTE_LAY_FLAT -> darkTheme ? 0xff463d61 : 0xffd7cff0;
-            default -> darkTheme ? 0xff3a4860 : 0xffd5dde9;
-        };
-        handle.setBackground(shape(activity, gripColor, 3));
-        grip.addView(handle, new FrameLayout.LayoutParams(dp(activity, 42), dp(activity, 4), Gravity.CENTER));
-        sheet.addView(grip, -1, dp(activity, 34));
-        int touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        grip.setOnTouchListener(new View.OnTouchListener() {
-            private float down;
+    private static final class RightSheetDragLayout extends LinearLayout {
+        private final int touchSlop;
+        private final float dismissVelocity;
+        private AnimatedSheetDialog dialog;
+        private float downX;
+        private float downY;
+        private float startTx;
+        private boolean dragging;
+        private VelocityTracker vt;
 
-            @Override public boolean onTouch(View view, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN -> {
-                        sheet.animate().cancel();
-                        down = event.getRawY() - sheet.getTranslationY();
-                    }
-                    case MotionEvent.ACTION_MOVE ->
-                            sheet.setTranslationY(Math.max(0f, event.getRawY() - down - touchSlop));
-                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (event.getActionMasked() == MotionEvent.ACTION_UP
-                                && sheet.getTranslationY() >= Math.min(dp(activity, 96), sheet.getHeight() * 0.2f)) {
-                            dialog.dismiss();
-                        } else {
-                            sheet.animate().translationY(0f).setDuration(180)
-                                    .setInterpolator(new DecelerateInterpolator()).start();
-                        }
-                    }
-                    default -> {}
-                }
-                return true;
+        RightSheetDragLayout(Context context) {
+            super(context);
+            setOrientation(VERTICAL);
+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            dismissVelocity = dp(context, 500);
+        }
+
+        void attachDialog(AnimatedSheetDialog dialog) {
+            this.dialog = dialog;
+        }
+
+        private void trackRaw(MotionEvent ev) {
+            if (vt == null) vt = VelocityTracker.obtain();
+            MotionEvent copy = MotionEvent.obtain(ev);
+            copy.setLocation(ev.getRawX(), ev.getRawY());
+            vt.addMovement(copy);
+            copy.recycle();
+        }
+
+        private void recycleTracker() {
+            if (vt != null) {
+                vt.recycle();
+                vt = null;
             }
-        });
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (dialog == null || dialog.isDismissing()) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    downX = ev.getRawX();
+                    downY = ev.getRawY();
+                    dragging = false;
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    float dx = ev.getRawX() - downX;
+                    float dy = ev.getRawY() - downY;
+                    if (dx > touchSlop && dx > Math.abs(dy) * 1.4f) {
+                        dragging = true;
+                        startTx = Math.max(0f, getTranslationX());
+                        downX = ev.getRawX();
+                        dialog.cancelActiveAnim();
+                        recycleTracker();
+                        trackRaw(ev);
+                        return true;
+                    }
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false;
+                    recycleTracker();
+                }
+                default -> {}
+            }
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            if (dialog == null || dialog.isDismissing()) return super.onTouchEvent(ev);
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    downX = ev.getRawX();
+                    downY = ev.getRawY();
+                    startTx = Math.max(0f, getTranslationX());
+                    dragging = false;
+                    recycleTracker();
+                    trackRaw(ev);
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    trackRaw(ev);
+                    float dx = ev.getRawX() - downX;
+                    float dy = ev.getRawY() - downY;
+                    if (!dragging && dx > touchSlop && dx > Math.abs(dy) * 1.4f) {
+                        dragging = true;
+                        startTx = Math.max(0f, getTranslationX());
+                        downX = ev.getRawX();
+                        dialog.cancelActiveAnim();
+                        dx = 0f;
+                    }
+                    if (dragging) {
+                        dialog.updateDragOffset(Math.max(0f, startTx + dx));
+                        return true;
+                    }
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    trackRaw(ev);
+                    boolean wasDragging = dragging;
+                    dragging = false;
+                    float vx = 0f;
+                    if (vt != null) {
+                        vt.computeCurrentVelocity(1000);
+                        vx = vt.getXVelocity();
+                    }
+                    recycleTracker();
+                    if (wasDragging) {
+                        if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                                && (vx > dismissVelocity || getTranslationX() >= getWidth() * 0.28f)) {
+                            dialog.cancel();
+                        } else {
+                            dialog.settleOpen();
+                        }
+                        return true;
+                    }
+                }
+                default -> {}
+            }
+            return super.onTouchEvent(ev);
+        }
     }
 
     static Dialog cardDialog(Activity activity, int iconRes, int badgeBg, int badgeTint,
                              String title, String message, View extraContent,
                              String cancelLabel, String confirmLabel, boolean danger,
                              boolean cancelable, Runnable onConfirm) {
+        return cardDialog(activity, iconRes, badgeBg, badgeTint, title, message, extraContent,
+                cancelLabel, confirmLabel, danger, cancelable, null, onConfirm);
+    }
+
+    static Dialog cardDialog(Activity activity, int iconRes, int badgeBg, int badgeTint,
+                             String title, String message, View extraContent,
+                             String cancelLabel, String confirmLabel, boolean danger,
+                             boolean cancelable, Runnable onCancel, Runnable onConfirm) {
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(cancelable);
@@ -1335,6 +1858,7 @@ final class GardenUi {
                 cancelBtn.setOnClickListener(v -> {
                     tapHaptic(v);
                     dialog.dismiss();
+                    if (onCancel != null) onCancel.run();
                 });
                 weight(btnRow, cancelBtn);
                 if (confirmLabel != null) space(btnRow, 10);
@@ -1361,20 +1885,43 @@ final class GardenUi {
             win.setGravity(Gravity.CENTER);
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             win.setDimAmount(0.45f);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
 
-        card.setScaleX(0.94f);
-        card.setScaleY(0.94f);
-        card.setAlpha(0f);
-        card.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(160)
-                .setInterpolator(new DecelerateInterpolator(1.6f))
-                .start();
         dialog.show();
         return dialog;
+    }
+
+    static void animateContentEnter(View view, int slideDir, int offsetDp, long durationMs) {
+        if (view == null || RedeemUi.reducedMotion(view.getContext())) return;
+        view.animate().cancel();
+        float startTx = slideDir * dp(view.getContext(), offsetDp);
+        long dur = Math.max(durationMs, 220L);
+        view.setAlpha(0f);
+        view.setTranslationX(startTx);
+        Runnable startAnim = () -> view.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(dur)
+                .setInterpolator(SILK_ENTER)
+                .withLayer()
+                .start();
+        if (view.getWidth() <= 0) {
+            view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    view.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (view.isAttachedToWindow()) {
+                        startAnim.run();
+                    } else {
+                        view.setAlpha(1f);
+                        view.setTranslationX(0f);
+                    }
+                    return true;
+                }
+            });
+        } else {
+            startAnim.run();
+        }
     }
 
     static Dialog infoDialog(Activity activity, int iconRes, int badgeBg, int badgeTint,

@@ -66,13 +66,15 @@ final class FocusState {
     static final int PALETTE_AURORA = 6;
     static final int PALETTE_STUDY = 7;
     static final int[] ABSTINENCE_STAGE_HOURS = {24, 72, 168, 360, 720, 1440, 2160, 4320, 6480, 8760};
+    static final int MAX_ACTIVE_ABSTINENCES = 3;
+    static final String[] TREE_SPECIES_IDS = {"lemon", "apple", "peach", "orange", "cherry", "pear"};
     static final int MAX_ABSTINENCE_UI_REWARD_MINUTES = 30;
     static final long ABSTINENCE_BACKDATE_GUARD_MS = 24L * 60 * MINUTE;
     static final long ABSTINENCE_BACKDATE_GRACE_MS = 5L * MINUTE;
     static final int ABSTINENCE_CONFIG_CHANGE_COST_MINUTES = 15;
     static final int MAX_ABSTINENCE_RUNS = 40;
 
-    static final String GUIDE_DISCLAIMER = "disclaimer";
+    static final String GUIDE_DISCLAIMER = "usage_notice_v1";
     static final String GUIDE_PERMS = "perm_setup";
     static final String GUIDE_HOME = "home";
     static final String GUIDE_REDEEM = "redeem";
@@ -275,6 +277,10 @@ final class FocusState {
         String rewardLabel() {
             return customReward.isEmpty() ? "+" + rewardMinutes + " 分钟" : customReward;
         }
+
+        String resolvedTreeSpecies() {
+            return normalizeTreeSpecies(treeSpecies, targetHours);
+        }
         int rewardMinutes;
         int completedCount;
         int relapseCount;
@@ -286,6 +292,9 @@ final class FocusState {
         long createdMs;
         long rewardGuardUntilMs;
         int totalEarnedMinutes;
+        int urgeResistedCount;
+        String treeSpecies = "";
+        long stageStartedMs;
         long previousStartedMs;
         String previousStartedForDate = "";
         int previouslyClaimedTargetHours;
@@ -307,6 +316,7 @@ final class FocusState {
             this.id = id;
             this.name = name;
             this.startedMs = startedMs;
+            this.stageStartedMs = startedMs;
             this.createdMs = startedMs;
             this.targetHours = Math.max(1, Math.min(8760, targetHours));
             this.rewardMinutes = Math.max(5, Math.min(480, rewardMinutes));
@@ -482,6 +492,10 @@ final class FocusState {
     boolean rewardsSeeded;
     boolean freeLearningSlotUsed;
     boolean freeHabitSlotUsed;
+    int totalUrgeResistedCount;
+    long archivedAbstinenceMs;
+    int archivedAbstinenceEarnedMinutes;
+    final Map<String, Integer> harvestedTrees = new LinkedHashMap<>();
 
     boolean timeAwarenessBar = true;
     boolean layFlatAuraEffect = true;
@@ -2467,36 +2481,101 @@ final class FocusState {
         return abstinenceReached(a, now) && !a.rewardClaimed && abstinenceGuardRemainingMs(a, now) <= 0L;
     }
 
-    void addAbstinence(String id, String name, long startedMs, int targetHours, int rewardMinutes) {
-        addAbstinence(id, name, startedMs, targetHours, rewardMinutes, "", 0.0, 0);
+    static boolean isKnownTreeSpecies(String species) {
+        if (species == null) return false;
+        for (String id : TREE_SPECIES_IDS) {
+            if (id.equals(species)) return true;
+        }
+        return false;
     }
 
-    void addAbstinence(String id, String name, long startedMs, int targetHours, int rewardMinutes,
-                       String reason, double dailySavingYuan, int iconIndex) {
-        if (id == null || name == null) return;
+    static String defaultTreeSpeciesForHours(int targetHours) {
+        return targetHours <= 24 ? "lemon" : "apple";
+    }
+
+    static String normalizeTreeSpecies(String species, int targetHours) {
+        return isKnownTreeSpecies(species) ? species : defaultTreeSpeciesForHours(targetHours);
+    }
+
+    boolean canAddAbstinence() {
+        return abstinences.size() < MAX_ACTIVE_ABSTINENCES;
+    }
+
+    float abstinenceStageProgress(Abstinence a, long now) {
+        if (a == null) return 0f;
+        long stageStart = a.stageStartedMs > 0L ? Math.max(a.startedMs, a.stageStartedMs) : a.startedMs;
+        long targetEnd = a.startedMs + abstinenceTargetMs(a);
+        if (now >= targetEnd) return 1f;
+        long span = Math.max(MINUTE, targetEnd - stageStart);
+        return Math.max(0f, Math.min(1f, (float) Math.max(0L, now - stageStart) / (float) span));
+    }
+
+    int totalHarvestedTrees() {
+        int sum = 0;
+        for (Integer count : harvestedTrees.values()) {
+            if (count != null && count > 0) sum += count;
+        }
+        return sum;
+    }
+
+    private void recordTreeHarvest(Abstinence a) {
+        if (a == null) return;
+        String species = a.resolvedTreeSpecies();
+        harvestedTrees.put(species, harvestedTrees.getOrDefault(species, 0) + 1);
+    }
+
+    boolean addAbstinence(String id, String name, long startedMs, int targetHours, int rewardMinutes) {
+        return addAbstinence(id, name, startedMs, targetHours, rewardMinutes, "", 0.0, 0);
+    }
+
+    boolean addAbstinence(String id, String name, long startedMs, int targetHours, int rewardMinutes,
+                          String reason, double dailySavingYuan, int iconIndex) {
+        if (id == null || name == null) return false;
         String trimmed = name.trim();
-        if (trimmed.isEmpty()) return;
-        abstinences.put(id, new Abstinence(id, trimmed, startedMs, targetHours, rewardMinutes,
-                0, 0, 0L, false, reason, dailySavingYuan, iconIndex));
+        if (trimmed.isEmpty()) return false;
+        if (!abstinences.containsKey(id) && abstinences.size() >= MAX_ACTIVE_ABSTINENCES) return false;
+        Abstinence a = new Abstinence(id, trimmed, startedMs, targetHours, rewardMinutes,
+                0, 0, 0L, false, reason, dailySavingYuan, iconIndex);
+        a.treeSpecies = defaultTreeSpeciesForHours(a.targetHours);
+        abstinences.put(id, a);
         freeHabitSlotUsed = true;
+        return true;
     }
 
-    void addAbstinenceTracked(String id, String name, long startedMs, int targetHours, int rewardMinutes,
-                              String reason, double dailySavingYuan, int iconIndex,
-                              Collection<String> linkedPackages, long now) {
-        addAbstinenceTrackedMinutes(id, name, startedMs, targetHours * 60, rewardMinutes,
+    boolean addAbstinenceTracked(String id, String name, long startedMs, int targetHours, int rewardMinutes,
+                                 String reason, double dailySavingYuan, int iconIndex,
+                                 Collection<String> linkedPackages, long now) {
+        return addAbstinenceTracked(id, name, startedMs, targetHours, rewardMinutes,
                 reason, dailySavingYuan, iconIndex, linkedPackages, now, "");
     }
 
-    void addAbstinenceTrackedMinutes(String id, String name, long startedMs, int targetMinutes, int rewardMinutes,
-                                     String reason, double dailySavingYuan, int iconIndex,
-                                     Collection<String> linkedPackages, long now, String customReward) {
-        if (id == null || name == null) return;
+    boolean addAbstinenceTracked(String id, String name, long startedMs, int targetHours, int rewardMinutes,
+                                 String reason, double dailySavingYuan, int iconIndex,
+                                 Collection<String> linkedPackages, long now, String treeSpecies) {
+        return addAbstinenceTrackedMinutes(id, name, startedMs, targetHours * 60, rewardMinutes,
+                reason, dailySavingYuan, iconIndex, linkedPackages, now, "", treeSpecies);
+    }
+
+    boolean addAbstinenceTrackedMinutes(String id, String name, long startedMs, int targetMinutes, int rewardMinutes,
+                                        String reason, double dailySavingYuan, int iconIndex,
+                                        Collection<String> linkedPackages, long now, String customReward) {
+        return addAbstinenceTrackedMinutes(id, name, startedMs, targetMinutes, rewardMinutes,
+                reason, dailySavingYuan, iconIndex, linkedPackages, now, customReward, "");
+    }
+
+    boolean addAbstinenceTrackedMinutes(String id, String name, long startedMs, int targetMinutes, int rewardMinutes,
+                                        String reason, double dailySavingYuan, int iconIndex,
+                                        Collection<String> linkedPackages, long now, String customReward,
+                                        String treeSpecies) {
+        if (id == null || name == null) return false;
         String trimmed = name.trim();
-        if (trimmed.isEmpty()) return;
+        if (trimmed.isEmpty()) return false;
+        if (!abstinences.containsKey(id) && abstinences.size() >= MAX_ACTIVE_ABSTINENCES) return false;
         Abstinence a = new Abstinence(id, trimmed, startedMs, targetMinutes / 60, rewardMinutes,
                 0, 0, 0L, false, reason, dailySavingYuan, iconIndex);
         a.setTargetMinutes(targetMinutes);
+        a.treeSpecies = normalizeTreeSpecies(treeSpecies, a.targetHours);
+        a.stageStartedMs = startedMs;
         a.customReward = customReward;
         a.createdMs = now;
         if (startedMs < now - ABSTINENCE_BACKDATE_GRACE_MS) {
@@ -2510,6 +2589,7 @@ final class FocusState {
         }
         abstinences.put(id, a);
         freeHabitSlotUsed = true;
+        return true;
     }
 
     int abstinenceConfigCostMinutes(Abstinence existing, int newTargetHours, int newRewardMinutes) {
@@ -2551,6 +2631,15 @@ final class FocusState {
     void updateAbstinenceMinutes(String id, String name, long startedMs, int targetMinutes, int rewardMinutes,
                                 String reason, double dailySavingYuan, int iconIndex, Collection<String> linkedPackages,
                                 long now, boolean protectBackdate, String customReward) {
+        Abstinence existing = abstinences.get(id);
+        updateAbstinenceMinutes(id, name, startedMs, targetMinutes, rewardMinutes, reason, dailySavingYuan,
+                iconIndex, linkedPackages, now, protectBackdate, customReward,
+                existing == null ? "" : existing.treeSpecies);
+    }
+
+    void updateAbstinenceMinutes(String id, String name, long startedMs, int targetMinutes, int rewardMinutes,
+                                String reason, double dailySavingYuan, int iconIndex, Collection<String> linkedPackages,
+                                long now, boolean protectBackdate, String customReward, String treeSpecies) {
         Abstinence a = abstinences.get(id);
         if (a == null || name == null) return;
         String trimmed = name.trim();
@@ -2562,13 +2651,18 @@ final class FocusState {
         boolean backdatedOrShortened = protectBackdate
                 && (startedMs < a.startedMs - ABSTINENCE_BACKDATE_GRACE_MS || clampedTarget < a.targetMinutes());
         a.name = trimmed;
-        if (startedMs != a.startedMs) {
+        long prevStart = a.startedMs;
+        if (startedMs != prevStart) {
             a.previousStartedMs = 0L;
             a.previousStartedForDate = "";
             a.previouslyClaimedTargetHours = 0;
         }
         a.startedMs = startedMs;
+        if (a.stageStartedMs <= 0L || a.stageStartedMs == prevStart || a.stageStartedMs < startedMs) {
+            a.stageStartedMs = startedMs;
+        }
         a.setTargetMinutes(clampedTarget);
+        a.treeSpecies = normalizeTreeSpecies(treeSpecies, a.targetHours);
         a.customReward = customReward;
         a.rewardMinutes = clampedReward;
         a.reason = reason == null ? "" : reason.trim();
@@ -2591,7 +2685,12 @@ final class FocusState {
     }
 
     boolean removeAbstinence(String id, long now) {
-        return canDeleteAbstinence(now) && abstinences.remove(id) != null;
+        if (!canDeleteAbstinence(now)) return false;
+        Abstinence removed = abstinences.remove(id);
+        if (removed == null) return false;
+        archivedAbstinenceMs += abstinenceCumulativeMs(removed, now);
+        archivedAbstinenceEarnedMinutes += Math.max(0, removed.totalEarnedMinutes);
+        return true;
     }
 
     long pendingAbstinenceRewardMs(long now) {
@@ -2742,11 +2841,12 @@ final class FocusState {
         return new ClaimAllResult(total, timerMs, sleepMs, todoMs, abstinenceMs, stepMs, learningMs, wakeMs, areaMs, claimed);
     }
 
-    private static void addAbstinenceRun(Abstinence a, AbstinenceRun run) {
+    private void addAbstinenceRun(Abstinence a, AbstinenceRun run) {
         if (a == null || run == null) return;
         a.runs.add(run);
         while (a.runs.size() > MAX_ABSTINENCE_RUNS) {
-            a.runs.remove(0);
+            AbstinenceRun evicted = a.runs.remove(0);
+            archivedAbstinenceMs += evicted.durationMs();
         }
     }
 
@@ -2761,6 +2861,10 @@ final class FocusState {
     }
 
     int advanceAbstinenceStage(String id, long now, ZoneId zone) {
+        return advanceAbstinenceStage(id, "", now, zone);
+    }
+
+    int advanceAbstinenceStage(String id, String nextTreeSpecies, long now, ZoneId zone) {
         Abstinence a = abstinences.get(id);
         if (a == null) return 0;
         long elapsed = abstinenceElapsedMs(a, now);
@@ -2768,11 +2872,14 @@ final class FocusState {
         int next = nextAbstinenceStageHours(a.targetHours);
         if (next > a.targetHours) {
             a.setTargetMinutes(next * 60);
+            a.stageStartedMs = now;
+            a.treeSpecies = normalizeTreeSpecies(nextTreeSpecies, next);
             a.rewardClaimed = false;
             syncResetDay(now, zone);
             logEvent(date(now, zone), now, "HABIT", "进阶下一阶段 · " + a.name,
                     "保持连胜推进至 " + next + " 小时目标", 0L);
         } else {
+            a.treeSpecies = normalizeTreeSpecies(nextTreeSpecies, a.targetHours);
             resetAbstinence(id, now, zone, false, "", "");
         }
         return a.targetHours;
@@ -2794,6 +2901,7 @@ final class FocusState {
         a.completedCount++;
         a.longestMs = Math.max(a.longestMs, elapsed);
         a.totalEarnedMinutes += (int) (reward / MINUTE);
+        recordTreeHarvest(a);
         String d = date(now, zone);
         Day day = day(d);
         day.checkIns++;
@@ -2812,6 +2920,7 @@ final class FocusState {
         a.rewardClaimed = true;
         a.completedCount++;
         a.longestMs = Math.max(a.longestMs, abstinenceElapsedMs(a, now));
+        recordTreeHarvest(a);
         logEvent(date(now, zone), now, "HABIT", "领取戒断奖励 · " + a.name, a.customReward, 0L);
         return true;
     }
@@ -2850,6 +2959,7 @@ final class FocusState {
             a.previouslyClaimedTargetHours = 0;
         }
         a.startedMs = now;
+        a.stageStartedMs = now;
         a.rewardClaimed = false;
         syncResetDay(now, zone);
         logEvent(date(now, zone), now, "HABIT",
@@ -2895,6 +3005,7 @@ final class FocusState {
                 a.previousStartedForDate = key;
                 a.previouslyClaimedTargetHours = a.rewardClaimed ? a.targetHours : 0;
                 a.startedMs = relapseAt;
+                a.stageStartedMs = relapseAt;
                 if (abstinenceElapsedMs(a, now) < abstinenceTargetMs(a)) a.rewardClaimed = false;
             }
             syncResetDay(now, zone);
@@ -2908,6 +3019,7 @@ final class FocusState {
             if (key.equals(a.previousStartedForDate) && a.previousStartedMs > 0L && a.previousStartedMs <= now) {
                 long restartedAt = a.startedMs;
                 a.startedMs = a.previousStartedMs;
+                a.stageStartedMs = a.startedMs;
                 a.previousStartedMs = 0L;
                 a.previousStartedForDate = "";
                 a.rewardClaimed = a.rewardClaimed || a.previouslyClaimedTargetHours == a.targetHours;
@@ -2970,6 +3082,57 @@ final class FocusState {
             best = Math.max(best, Math.max(a.longestMs, abstinenceElapsedMs(a, now)));
         }
         return best;
+    }
+
+    long abstinenceCumulativeMs(Abstinence a, long now) {
+        if (a == null) return 0L;
+        long total = abstinenceElapsedMs(a, now);
+        for (AbstinenceRun run : a.runs) {
+            total += run.durationMs();
+        }
+        return Math.max(a.longestMs, total);
+    }
+
+    long totalAbstinencePersistedMs(long now) {
+        long total = Math.max(0L, archivedAbstinenceMs);
+        for (Abstinence a : abstinences.values()) {
+            total += abstinenceCumulativeMs(a, now);
+        }
+        return total;
+    }
+
+    int totalAbstinenceDays(long now) {
+        return (int) (totalAbstinencePersistedMs(now) / (24L * 60L * MINUTE));
+    }
+
+    int totalAbstinenceEarnedMinutes() {
+        int total = Math.max(0, archivedAbstinenceEarnedMinutes);
+        for (Abstinence a : abstinences.values()) {
+            total += Math.max(0, a.totalEarnedMinutes);
+        }
+        return total;
+    }
+
+    static int abstinenceGardenStageForDays(int cumulativeDays) {
+        if (cumulativeDays >= 30) return 4;
+        if (cumulativeDays >= 7) return 3;
+        if (cumulativeDays >= 3) return 2;
+        if (cumulativeDays >= 1) return 1;
+        return 0;
+    }
+
+    int abstinenceGardenStage(long now) {
+        return abstinenceGardenStageForDays(totalAbstinenceDays(now));
+    }
+
+    void recordAbstinenceUrgeResisted(String id, long now, ZoneId zone) {
+        totalUrgeResistedCount++;
+        Abstinence a = id == null ? null : abstinences.get(id);
+        if (a != null) {
+            a.urgeResistedCount++;
+            syncResetDay(now, zone);
+            logEvent(date(now, zone), now, "HABIT", "抵御一次冲动 · " + a.name, "稳住节奏，继续坚持", 0L);
+        }
     }
 
     long lifetimeDisciplineMs(long now) {

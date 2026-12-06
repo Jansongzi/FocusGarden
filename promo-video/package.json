@@ -1,0 +1,23 @@
+{
+  "name": "songshi-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "16:9 promotional video for Songshi (FocusGarden v1.7.12)",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render": "remotion render src/index.ts SongshiPromo16x9 out/songshi-promo-16x9.mp4 --codec=h264 --pixel-format=yuv420p --crf=17 --audio-codec=aac --audio-bitrate=192k",
+    "mix-bgm": "swiftc -O scripts/render_bgm_stems.swift -o /tmp/render_bgm_stems && /tmp/render_bgm_stems /tmp/bgm_melodic_48k.wav && python3 scripts/mix_promo_audio.py"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@remotion/cli": "4.0.547",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.1",
+    "typescript": "^5.7.2"
+  }
+}

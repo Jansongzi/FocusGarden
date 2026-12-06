@@ -14,18 +14,19 @@ final class CheckInUi {
 
     static void show(MainActivity activity, FocusState state) {
         LinearLayout body = column(activity);
-        render(activity, state, body, YearMonth.from(FocusState.today()));
+        render(activity, state, body, YearMonth.from(FocusState.today()), 0);
         bottomSheet(activity, "签到日历", "每天签到可领取 10 分钟可用时长，凌晨 04:00 重置", body);
     }
 
-    private static void render(MainActivity activity, FocusState state, LinearLayout body, YearMonth month) {
+    private static void render(MainActivity activity, FocusState state, LinearLayout body,
+                               YearMonth month, int slideDir) {
         body.removeAllViews();
         LocalDate today = FocusState.today();
         LinearLayout heading = row(activity);
         TextView previous = monthButton(activity, "‹", "上个月", true);
         previous.setOnClickListener(v -> {
             tapHaptic(v);
-            render(activity, state, body, month.minusMonths(1));
+            render(activity, state, body, month.minusMonths(1), -1);
         });
         heading.addView(previous, dp(activity, 42), -2);
         TextView title = text(activity, month.getYear() + "年" + month.getMonthValue() + "月", 16, INK, true);
@@ -36,7 +37,7 @@ final class CheckInUi {
         next.setOnClickListener(v -> {
             if (!canNext) return;
             tapHaptic(v);
-            render(activity, state, body, month.plusMonths(1));
+            render(activity, state, body, month.plusMonths(1), 1);
         });
         heading.addView(next, dp(activity, 42), -2);
         body.addView(heading);
@@ -51,6 +52,7 @@ final class CheckInUi {
         body.addView(weekdays);
         gap(body, 6);
 
+        LinearLayout monthGrid = column(activity);
         LocalDate first = month.atDay(1);
         LocalDate firstCell = first.minusDays(first.getDayOfWeek().getValue() - 1L);
         int count = 0;
@@ -72,10 +74,14 @@ final class CheckInUi {
                 params.setMargins(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 2));
                 line.addView(cell, params);
             }
-            body.addView(line);
+            monthGrid.addView(line);
         }
-        gap(body, 12);
-        body.addView(text(activity, "本月已签到 " + count + " 天", 13, INK_SUB, false));
+        gap(monthGrid, 12);
+        monthGrid.addView(text(activity, "本月已签到 " + count + " 天", 13, INK_SUB, false));
+        body.addView(monthGrid);
+        if (slideDir != 0) {
+            animateContentEnter(monthGrid, slideDir, 18, 170L);
+        }
     }
 
     private static TextView monthButton(MainActivity activity, String arrow, String label, boolean enabled) {

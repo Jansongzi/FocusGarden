@@ -69,7 +69,7 @@ final class OnboardingUi {
         LinearLayout header = row(activity);
         header.addView(iconBadge(activity, R.drawable.ic_info, BLUE_SOFT, BLUE, 36, 18, 11));
         space(header, 10);
-        header.addView(text(activity, "开源及版权声明", 18, INK, true));
+        weight(header, text(activity, UsagePolicyUi.NOTICE_TITLE, 18, INK, true));
         card.addView(header);
         gap(card, 12);
 
@@ -84,24 +84,8 @@ final class OnboardingUi {
         scroller.setVerticalScrollBarEnabled(true);
         scroller.setScrollbarFadingEnabled(false);
 
-        LinearLayout content = column(activity);
+        LinearLayout content = UsagePolicyUi.noticeBody(activity);
         content.setPadding(0, dp(activity, 2), dp(activity, 6), dp(activity, 6));
-        String[] paragraphs = {
-                "本项目免费提供并公开源代码，旨在为用户提供便捷的使用体验，鼓励学习、交流与共同完善。",
-                "未经授权，禁止以任何形式对本项目进行商业转售、付费分发或其他营利性销售。若您通过第三方付费渠道获取本项目，请及时联系卖家申请退款，谨防上当受骗。",
-                "本项目所使用的部分图片及其他素材来源于互联网，相关版权归原作者或权利人所有。如有任何版权争议或侵权问题，请联系项目开发者，我们将在核实后及时进行删除或替换处理。",
-                "感谢您的理解、支持与监督。"
-        };
-        for (int i = 0; i < paragraphs.length; i++) {
-            TextView pTv = text(activity, paragraphs[i], 14, INK_SUB, false);
-            pTv.setLineSpacing(dp(activity, 4), 1.08f);
-            content.addView(pTv, -1, -2);
-            if (i + 1 < paragraphs.length) gap(content, 12);
-        }
-        gap(content, 14);
-        TextView endMark = text(activity, "— 已阅读至底部 —", 12, MUTED, false);
-        endMark.setGravity(Gravity.CENTER);
-        content.addView(endMark, -1, -2);
         scroller.addView(content, -1, -2);
         scrollBox.addView(scroller, new FrameLayout.LayoutParams(-1, viewH));
         card.addView(scrollBox, -1, -2);
@@ -120,6 +104,7 @@ final class OnboardingUi {
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(isDark() ? 0.65f : 0.46f);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
 
         final boolean[] reachedBottom = {false};
@@ -144,7 +129,7 @@ final class OnboardingUi {
         nextBtn.setOnClickListener(v -> {
             if (!reachedBottom[0]) {
                 haptic(v, state.hapticFeedback, HapticKind.REJECT);
-                Toast.makeText(activity, "请先向下滑动阅读至声明底部哦～", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, "请先阅读至声明底部", Toast.LENGTH_SHORT).show();
                 return;
             }
             if (accepted[0]) return;
@@ -158,19 +143,12 @@ final class OnboardingUi {
 
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
-                Toast.makeText(activity, "请先阅读开源及版权声明后进入下一步", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, "请先阅读使用须知与免责声明", Toast.LENGTH_SHORT).show();
                 return true;
             }
             return false;
         });
 
-        if (!RedeemUi.reducedMotion(activity)) {
-            card.setScaleX(0.95f);
-            card.setScaleY(0.95f);
-            card.setAlpha(0f);
-            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(170)
-                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        }
         dialog.show();
         scroller.post(checkAtBottom);
 
@@ -266,6 +244,7 @@ final class OnboardingUi {
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(isDark() ? 0.65f : 0.46f);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
 
         final PermRenderSignature[] lastRendered = {null};
@@ -419,13 +398,6 @@ final class OnboardingUi {
         });
 
         renderSnap.accept(KeepAliveManager.cachedStatus(activity));
-        if (!RedeemUi.reducedMotion(activity)) {
-            card.setScaleX(0.95f);
-            card.setScaleY(0.95f);
-            card.setAlpha(0f);
-            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(170)
-                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        }
         dialog.show();
         triggerRefresh.run();
 
@@ -518,6 +490,7 @@ final class OnboardingUi {
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(0.48f);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
         warn.setOnDismissListener(d -> {
             if (onDismissed != null) onDismissed.run();
@@ -619,8 +592,8 @@ final class OnboardingUi {
         parent.addView(line, -1, dp(parent.getContext(), 1));
     }
 
-    private static final String REST_PROMPT = "已进入睡眠保护时段，期间自律将不再产生时间收益（跨时段自律仅结算非睡眠保护时段的收益）。"
-            + "熬夜不利于身体健康，开启早睡模式，好好休息吧！";
+    private static final String REST_PROMPT = "已进入睡眠保护时段，自律仅结算非保护时段的收益。开启早睡锁机将限制应用访问。"
+            + "请先确认系统电话和必要应用可以打开。\n\n" + FocusSheets.BEDTIME_EXIT_RISK;
 
     static void showSleepScheduleError(Activity activity, FocusState.SleepScheduleIssue issue) {
         switch (issue) {
@@ -678,6 +651,7 @@ final class OnboardingUi {
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(isDark() ? 0.65f : 0.46f);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
 
         dialog.show();
@@ -845,6 +819,7 @@ final class OnboardingUi {
         private float bubbleArrowCenterX;
         private int layoutRetryCount;
         private boolean finished;
+        private int lastAnimatedStep = -1;
 
         private SpotlightGuideView(FrameLayout host, ScrollView scroller,
                                    List<GuideStep> steps, Runnable onFinish) {
@@ -970,6 +945,11 @@ final class OnboardingUi {
             int clampedStart = Math.max(0, Math.min(initialStep, valid.size() - 1));
             SpotlightGuideView view = new SpotlightGuideView(host, scroller, valid, onFinish);
             host.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            if (!RedeemUi.reducedMotion(host.getContext())) {
+                view.setAlpha(0f);
+                view.animate().alpha(1f).setDuration(180L)
+                        .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            }
             view.requestFocus();
             host.post(() -> view.showStep(clampedStart, true));
             return view;
@@ -982,8 +962,13 @@ final class OnboardingUi {
         void dismiss() {
             if (finished) return;
             finished = true;
-            detachFromHost();
             if (onFinish != null) onFinish.run();
+            if (!RedeemUi.reducedMotion(getContext()) && isAttachedToWindow()) {
+                animate().cancel();
+                animate().alpha(0f).setDuration(140L).withEndAction(this::detachFromHost).start();
+            } else {
+                detachFromHost();
+            }
         }
 
         void dismissWithoutFinish() {
@@ -1170,6 +1155,20 @@ final class OnboardingUi {
 
             buildBubblePath(ctx, r, halfArrowW, arrowH);
             invalidate();
+            if (!RedeemUi.reducedMotion(ctx) && lastAnimatedStep != currentIndex) {
+                lastAnimatedStep = currentIndex;
+                cardContent.animate().cancel();
+                mascotImg.animate().cancel();
+                float liftPx = dp(ctx, 8);
+                cardContent.setAlpha(0f);
+                cardContent.setTranslationY(liftPx);
+                cardContent.animate().alpha(1f).translationY(0f).setDuration(160L)
+                        .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+                mascotImg.setAlpha(0f);
+                mascotImg.setTranslationY(liftPx);
+                mascotImg.animate().alpha(1f).translationY(0f).setDuration(160L)
+                        .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            }
         }
 
         private void buildBubblePath(Context ctx, float r, float halfArrowW, float arrowH) {

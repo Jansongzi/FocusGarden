@@ -751,14 +751,14 @@ final class CardCraftUi {
         }
     }
 
-    private static Dialog createOverlayDialog(MainActivity activity) {
+    static Dialog createOverlayDialog(MainActivity activity) {
         Dialog dialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(false);
         return dialog;
     }
 
-    private static void setupOverlayWindow(Dialog dialog) {
+    static void setupOverlayWindow(Dialog dialog) {
         Window win = dialog.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(0x00000000));
@@ -768,6 +768,7 @@ final class CardCraftUi {
             win.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
             if (Build.VERSION.SDK_INT >= 29) win.setNavigationBarContrastEnforced(false);
             if (Build.VERSION.SDK_INT >= 30) win.setDecorFitsSystemWindows(false);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_FadeOverlay);
             applySystemBars(win, true);
         }
     }

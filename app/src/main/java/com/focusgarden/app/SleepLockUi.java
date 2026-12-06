@@ -222,6 +222,7 @@ final class SleepLockUi extends Dialog {
             win.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
             if (Build.VERSION.SDK_INT >= 29) win.setNavigationBarContrastEnforced(false);
             if (Build.VERSION.SDK_INT >= 30) win.setDecorFitsSystemWindows(false);
+            win.setWindowAnimations(R.style.Animation_FocusGarden_FullScreen);
         }
         show();
         if (win != null) {

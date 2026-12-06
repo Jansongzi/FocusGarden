@@ -12,6 +12,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -362,8 +363,16 @@ final class RedeemUi {
         }
 
         void setEnabledColors(int face, int base, int ink) {
+            setEnabledColors(face, base, ink, 0);
+        }
+
+        void setEnabledColors(int face, int base, int ink, int rim) {
             baseView.setBackground(shape(getContext(), base, radiusDp));
-            faceBox.setBackground(shape(getContext(), face, radiusDp));
+            GradientDrawable faceBg = shape(getContext(), face, radiusDp);
+            if (rim != 0) {
+                faceBg.setStroke(Math.max(1, dp(getContext(), 1.5f)), rim);
+            }
+            faceBox.setBackground(faceBg);
             labelView.setTextColor(ink);
             if (iconView != null) iconView.setColorFilter(ink);
         }

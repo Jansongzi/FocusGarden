@@ -492,7 +492,7 @@ final class RuleLockUi {
         ringBox.addView(ring, new FrameLayout.LayoutParams(dp(activity, 86), dp(activity, 86), Gravity.CENTER));
         card.addView(ringBox, -1, -2);
         gap(card, 8);
-        card.addView(centered(activity, strengthening ? "加严前请冷静思考 30 秒" : "开启前请冷静思考 30 秒",
+        card.addView(centered(activity, strengthening ? "确认加严规则锁定？" : "确认开启规则锁定？",
                 17, INK, true));
         gap(card, 4);
         card.addView(centered(activity, "请核对本次生效的规则与解锁时间", 12, MUTED, false));
@@ -510,7 +510,40 @@ final class RuleLockUi {
         TextView unlockTime = text(activity, "", 12, INK_SUB, false);
         period.addView(unlockTime);
         summary.addView(period);
+        gap(summary, 10);
+        summary.addView(note(activity, "确认后，到期前无法在松时内提前解除、缩短或放宽已锁规则。"
+                        + "请先确认锁定期间能打开系统电话和必要的通讯、导航、工作及就医应用。无法确认时，请返回修改。",
+                AMBER_SOFT, amberStroke(), AMBER));
 
+        if (items.contains(RuleLock.Item.EARLY_SLEEP)) {
+            gap(summary, 8);
+            String detail = "锁定期间无法修改作息，也无法主动退出、延后或暂停夜间锁机。";
+            if (!state.bedtime) {
+                detail += " 确认后将自动按 " + FocusSheets.sleepScheduleLabel(state.sleepStart, state.sleepEnd) + " 执行。";
+            }
+            summary.addView(note(activity, detail, BLUE_SOFT, blueStroke(), INK_SUB));
+        }
+        if (items.contains(RuleLock.Item.GLOBAL_ALLOWLIST)) {
+            gap(summary, 8);
+            summary.addView(note(activity, "锁定后无法新增免控应用，请在确认前补齐。",
+                    BLUE_SOFT, blueStroke(), INK_SUB));
+        }
+        if (items.contains(RuleLock.Item.SETTINGS_GUARD)) {
+            gap(summary, 8);
+            String detail = "自律期间会限制访问系统设置，30 秒临时放行也将停用。";
+            if (!state.guardSettingsDuringFocus) detail += " 确认后将自动启用自律中防关闭设置。";
+            summary.addView(note(activity, detail, BLUE_SOFT, blueStroke(), INK_SUB));
+        }
+        if (items.contains(RuleLock.Item.DEVICE_ADMIN)) {
+            gap(summary, 8);
+            summary.addView(note(activity, "如果防冲动卸载保护已启用，锁定期间无法在松时内关闭。",
+                    BLUE_SOFT, blueStroke(), INK_SUB));
+        }
+        if (items.stream().anyMatch(RuleLock.Item::hasSystemRecovery)) {
+            gap(summary, 8);
+            summary.addView(note(activity, "由 Android 管理的守护项可在未启用时补开。补开后，松时内对应的设置入口会锁定。",
+                    BLUE_SOFT, blueStroke(), INK_SUB));
+        }
         if (!items.isEmpty()) {
             gap(summary, 10);
             summary.addView(text(activity, (strengthening ? "本次追加 " : "本次锁定 ") + items.size() + " 项", 13, INK, true));
@@ -520,23 +553,6 @@ final class RuleLockUi {
                 summary.addView(ruleLabel(activity, item));
             }
         }
-        if (items.contains(RuleLock.Item.EARLY_SLEEP) && !state.bedtime) {
-            gap(summary, 8);
-            summary.addView(note(activity, "确认后将自动启用早睡锁机，按当前作息 "
-                            + FocusSheets.sleepScheduleLabel(state.sleepStart, state.sleepEnd) + " 执行。",
-                    BLUE_SOFT, blueStroke(), INK_SUB));
-        }
-        if (items.contains(RuleLock.Item.SETTINGS_GUARD) && !state.guardSettingsDuringFocus) {
-            gap(summary, 8);
-            summary.addView(note(activity, "确认后将自动启用自律中防关闭设置。", BLUE_SOFT, blueStroke(), INK_SUB));
-        }
-        if (items.stream().anyMatch(RuleLock.Item::hasSystemRecovery)) {
-            gap(summary, 8);
-            summary.addView(note(activity, "由 Android 管理的守护项可在未启用时补开。补开后，松时内对应的设置入口会锁定。",
-                    BLUE_SOFT, blueStroke(), INK_SUB));
-        }
-        gap(summary, 10);
-        summary.addView(note(activity, "确认后到期前不可提前解除或松绑", AMBER_SOFT, amberStroke(), AMBER));
         int maxHeight = Math.max(dp(activity, 100), (int) (activity.getResources()
                 .getDisplayMetrics().heightPixels * 0.38f));
         MaxHeightScrollView scroller = new MaxHeightScrollView(activity, maxHeight);
@@ -561,6 +577,7 @@ final class RuleLockUi {
             window.setGravity(Gravity.CENTER);
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             window.setDimAmount(0.45f);
+            window.setWindowAnimations(R.style.Animation_FocusGarden_CardDialog);
         }
         Handler handler = new Handler(Looper.getMainLooper());
         long duration = RuleLock.THINKING_SECONDS * 1000L;

@@ -60,6 +60,11 @@ fi
 
 sed 's/<manifest /<manifest package="com.focusgarden.app" /' \
     app/src/main/AndroidManifest.xml > "$work/AndroidManifest.xml"
+if [ "$debug" = "true" ]; then
+    awk '/<\/application>/ { print "        <provider android:name=\".FocusDebugProvider\" android:authorities=\"com.focusgarden.app.debug\" android:exported=\"true\" />" } { print }' \
+        "$work/AndroidManifest.xml" > "$work/AndroidManifest.debug.xml"
+    mv "$work/AndroidManifest.debug.xml" "$work/AndroidManifest.xml"
+fi
 "$tools/aapt2" compile --dir app/src/main/res -o "$work/resources.zip"
 "$tools/aapt2" link --manifest "$work/AndroidManifest.xml" -I "$android" \
     --java "$work/gen" --min-sdk-version 27 --target-sdk-version 35 \
