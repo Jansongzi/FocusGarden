@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -49,6 +50,10 @@ final class GitHubUpdates {
     private static final Pattern GITEE_WEB_LATEST = Pattern.compile("class=['\"]ui label latest-version['\"]");
     private static final Pattern GITEE_WEB_NOTES = Pattern.compile(
             "<textarea class=['\"]content['\"][^>]*>(.*?)</textarea>", Pattern.DOTALL);
+    private static final String PREFS = "github_updates";
+    private static final String KEY_DOWNLOADED_CODE = "downloadedCode";
+    private static final String KEY_DOWNLOADED_VERSION = "downloadedVersion";
+    private static final String UPDATE_FILE = "focus-garden-update.apk";
     private static volatile PackageInfo cachedInstalled;
 
     record Asset(String name, URL url, long size, String sha) {}
@@ -65,8 +70,26 @@ final class GitHubUpdates {
         }
     }
 
+    private static File updatesDir(Context context) {
+        File dir = new File(context.getFilesDir(), "updates");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+
+    private static File pendingFile(Context context) {
+        return new File(updatesDir(context), UPDATE_FILE);
+    }
+
+    private static File legacyPending(Context context) {
+        return new File(context.getCacheDir(), UPDATE_FILE);
+    }
+
     static File pending(Context context) {
-        return new File(context.getCacheDir(), "focus-garden-update.apk");
+        File persistent = pendingFile(context);
+        if (persistent.isFile()) return persistent;
+        File legacy = legacyPending(context);
+        if (legacy.isFile()) return legacy;
+        return persistent;
     }
 
     static Uri installUri(Context context) {
@@ -78,8 +101,70 @@ final class GitHubUpdates {
     }
 
     static boolean hasPending(Context context, PackageInfo current) {
-        long downloaded = context.getSharedPreferences("github_updates", Context.MODE_PRIVATE).getLong("downloadedCode", 0);
+        long downloaded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_DOWNLOADED_CODE, 0);
         return downloaded > code(current) && pending(context).isFile();
+    }
+
+    static String pendingVersion(Context context, PackageInfo current) {
+        if (!hasPending(context, current)) return null;
+        var prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String stored = prefs.getString(KEY_DOWNLOADED_VERSION, "");
+        if (!stored.isEmpty()) return stored;
+        PackageInfo archive = context.getPackageManager().getPackageArchiveInfo(pending(context).getAbsolutePath(), 0);
+        if (archive != null && archive.versionName != null && !archive.versionName.isEmpty()) {
+            prefs.edit().putString(KEY_DOWNLOADED_VERSION, archive.versionName).apply();
+            return archive.versionName;
+        }
+        return null;
+    }
+
+    static boolean isPendingUpToDate(String installedVersion, String pendingVersion, String releaseVersion) {
+        if (installedVersion == null || pendingVersion == null || releaseVersion == null) return false;
+        if (installedVersion.isEmpty() || pendingVersion.isEmpty() || releaseVersion.isEmpty()) return false;
+        try {
+            return UpdateRules.compare(pendingVersion, installedVersion) > 0
+                    && UpdateRules.compare(pendingVersion, releaseVersion) >= 0;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    static boolean hasPendingForRelease(Context context, PackageInfo current, String releaseVersion) {
+        return hasPending(context, current)
+                && isPendingUpToDate(current.versionName, pendingVersion(context, current), releaseVersion);
+    }
+
+    static void clearPending(Context context) {
+        try {
+            Files.deleteIfExists(pendingFile(context).toPath());
+        } catch (IOException ignored) {
+        }
+        try {
+            Files.deleteIfExists(legacyPending(context).toPath());
+        } catch (IOException ignored) {
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_DOWNLOADED_CODE)
+                .remove(KEY_DOWNLOADED_VERSION)
+                .commit();
+    }
+
+    static void cleanupObsoletePending(Context context, PackageInfo current) {
+        long downloaded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_DOWNLOADED_CODE, 0);
+        if (downloaded > 0 && downloaded <= code(current)) {
+            clearPending(context);
+        }
+    }
+
+    static PackageInfo validatePending(Context context) throws IOException {
+        try {
+            return validate(context, pending(context));
+        } catch (IOException e) {
+            clearPending(context);
+            throw e;
+        }
     }
 
     static Release latestUpdate(String installedVersion) throws Exception {
@@ -401,7 +486,7 @@ final class GitHubUpdates {
     }
 
     private static void download(Context context, Asset asset, String release, Set<String> hosts) throws Exception {
-        File temp = File.createTempFile("focus-update-", ".apk", context.getCacheDir());
+        File temp = File.createTempFile("focus-update-", ".apk", updatesDir(context));
         try {
             HttpsURLConnection connection = connect(asset.url, hosts, false);
             try {
@@ -446,9 +531,19 @@ final class GitHubUpdates {
     static void stage(Context context, File apk, String release) throws Exception {
         PackageInfo archive = validate(context, apk);
         if (UpdateRules.compare(archive.versionName, release) != 0) throw new IOException("安装包版本与发布标签不一致");
-        Files.move(apk.toPath(), pending(context).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        boolean saved = context.getSharedPreferences("github_updates", Context.MODE_PRIVATE).edit()
-                .putLong("downloadedCode", code(archive)).commit();
+        File target = pendingFile(context);
+        try {
+            Files.move(apk.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(apk.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.deleteIfExists(legacyPending(context).toPath());
+        String downloadedVersion = archive.versionName == null || archive.versionName.isEmpty()
+                ? release : archive.versionName;
+        boolean saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_DOWNLOADED_CODE, code(archive))
+                .putString(KEY_DOWNLOADED_VERSION, downloadedVersion)
+                .commit();
         if (!saved) throw new IOException("无法保存下载状态");
     }
 

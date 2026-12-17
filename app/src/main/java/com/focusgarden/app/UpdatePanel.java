@@ -3,6 +3,7 @@ package com.focusgarden.app;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +27,7 @@ final class UpdatePanel {
     private GitHubUpdates.Release deferredRelease;
     private Runnable returnAfterClose;
     private boolean transitioning;
+    private boolean resumeInstallAfterSettings;
 
     UpdatePanel(MainActivity activity) {
         this.activity = activity;
@@ -33,11 +35,26 @@ final class UpdatePanel {
 
     void checkAutomatically() {
         if (deferredRelease != null || hasPanel() || BUSY.get()) return;
+        GitHubUpdates.cleanupObsoletePending(activity, GitHubUpdates.installed(activity));
+        if (resumeInstallAfterSettings) return;
         check(false);
     }
 
     void presentWhenReady() {
-        if (deferredRelease == null || !activity.canShowAutomaticUpdate() || hasPanel() || BUSY.get()) return;
+        if (!activity.canShowAutomaticUpdate() || hasPanel() || BUSY.get()) return;
+        if (resumeInstallAfterSettings) {
+            resumeInstallAfterSettings = false;
+            PackageInfo current = GitHubUpdates.installed(activity);
+            if (GitHubUpdates.hasPending(activity, current)) {
+                if (activity.getPackageManager().canRequestPackageInstalls()) {
+                    install();
+                } else {
+                    showPendingDialog(current);
+                }
+                return;
+            }
+        }
+        if (deferredRelease == null) return;
         GitHubUpdates.Release release = deferredRelease;
         deferredRelease = null;
         showRelease(release);
@@ -71,32 +88,40 @@ final class UpdatePanel {
     void open(Runnable onClosed) {
         returnAfterClose = onClosed;
         deferredRelease = null;
-        var current = GitHubUpdates.installed(activity);
-        String version = current.versionName;
+        PackageInfo current = GitHubUpdates.installed(activity);
+        GitHubUpdates.cleanupObsoletePending(activity, current);
         if (GitHubUpdates.hasPending(activity, current)) {
             ignoreAutomaticResult = checking;
-            Dialog[] dialogRef = new Dialog[1];
-            TextView recheck = GardenUi.secondaryButton(activity, "重新检查最新版本");
-            recheck.setOnClickListener(v -> {
-                GardenUi.tapHaptic(v);
-                transitioning = true;
-                if (dialogRef[0] != null) dialogRef[0].dismiss();
-                transitioning = false;
-                check(true);
-            });
-            dialogRef[0] = GardenUi.cardDialog(activity, R.drawable.ic_info, GardenUi.BLUE_SOFT, GardenUi.BLUE,
-                    "发现待安装更新",
-                    "当前版本 v" + version + "\n已下载新版安装包，可以直接覆盖安装，或重新检查更新。",
-                    recheck, "稍后", "立即安装", false, true, () -> {
-                        transitioning = true;
-                        install();
-                        transitioning = false;
-                    });
-            panel = dialogRef[0];
-            bindReturn(panel);
+            showPendingDialog(current);
             return;
         }
         check(true);
+    }
+
+    private void showPendingDialog(PackageInfo current) {
+        String version = current.versionName;
+        String pendingVer = GitHubUpdates.pendingVersion(activity, current);
+        String downloadedLabel = formatVersion(pendingVer);
+        String message = downloadedLabel.isEmpty()
+                ? "当前版本 v" + version + "\n已下载新版安装包，可以直接覆盖安装，或重新检查更新。"
+                : "当前版本 v" + version + "\n已下载 " + downloadedLabel + " 安装包，可以直接覆盖安装，或重新检查更新。";
+        Dialog[] dialogRef = new Dialog[1];
+        TextView recheck = GardenUi.secondaryButton(activity, "重新检查最新版本");
+        recheck.setOnClickListener(v -> {
+            GardenUi.tapHaptic(v);
+            transitioning = true;
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            transitioning = false;
+            check(true);
+        });
+        dialogRef[0] = GardenUi.cardDialog(activity, R.drawable.ic_info, GardenUi.BLUE_SOFT, GardenUi.BLUE,
+                "发现待安装更新", message, recheck, "稍后", "立即安装", false, true, () -> {
+                    transitioning = true;
+                    install();
+                    transitioning = false;
+                });
+        panel = dialogRef[0];
+        bindReturn(panel);
     }
 
     private void check(boolean manual) {
@@ -164,6 +189,21 @@ final class UpdatePanel {
     }
 
     private void showRelease(GitHubUpdates.Release release) {
+        PackageInfo current = GitHubUpdates.installed(activity);
+        if (GitHubUpdates.hasPendingForRelease(activity, current, release.version())) {
+            String trimmedNotes = release.notes().trim();
+            String detail = trimmedNotes.isEmpty()
+                    ? "该版本安装包已下载并校验完成，可直接覆盖安装，无需重新下载。"
+                    : trimmedNotes + "\n\n该版本安装包已下载到本地，可直接覆盖安装，无需重新下载。";
+            panel = GardenUi.confirmDialog(activity, R.drawable.ic_check, GardenUi.GREEN_SOFT, GardenUi.GREEN,
+                    "已下载新版本 " + formatVersion(release.version()), detail, "稍后安装", "立即安装", false, () -> {
+                        transitioning = true;
+                        install();
+                        transitioning = false;
+                    });
+            bindReturn(panel);
+            return;
+        }
         if (release.assets().isEmpty()) {
             panel = GardenUi.infoDialog(activity, R.drawable.ic_info, GardenUi.AMBER_SOFT, GardenUi.AMBER,
                     "发现新版本 " + release.version(), "新版本暂无可用的安装包附件，请稍后再试。", "知道了");
@@ -219,30 +259,38 @@ final class UpdatePanel {
     }
 
     private void downloadAsset(GitHubUpdates.Asset asset, String releaseVersion) {
+        if (GitHubUpdates.hasPendingForRelease(activity, GitHubUpdates.installed(activity), releaseVersion)) {
+            showDownloadedReadyDialog(releaseVersion);
+            return;
+        }
         run("正在下载更新", "正在下载并校验安装包…", () -> {
             GitHubUpdates.downloadUpdate(activity.getApplicationContext(), asset, releaseVersion);
             return releaseVersion;
-        }, version -> {
-            panel = GardenUi.confirmDialog(activity, R.drawable.ic_check, GardenUi.GREEN_SOFT, GardenUi.GREEN,
-                    "已下载 " + version, "版本和签名校验已通过，是否立即覆盖安装？",
-                    "稍后安装", "立即安装", false, () -> {
-                        transitioning = true;
-                        install();
-                        transitioning = false;
-                    });
-            bindReturn(panel);
-        });
+        }, this::showDownloadedReadyDialog);
+    }
+
+    private void showDownloadedReadyDialog(String version) {
+        panel = GardenUi.confirmDialog(activity, R.drawable.ic_check, GardenUi.GREEN_SOFT, GardenUi.GREEN,
+                "已下载 " + version, "版本和签名校验已通过，是否立即覆盖安装？",
+                "稍后安装", "立即安装", false, () -> {
+                    transitioning = true;
+                    install();
+                    transitioning = false;
+                });
+        bindReturn(panel);
     }
 
     private void install() {
         run("正在准备安装", "正在核对安装包签名与完整性…",
-                () -> GitHubUpdates.validate(activity.getApplicationContext(), GitHubUpdates.pending(activity)), archive -> {
+                () -> GitHubUpdates.validatePending(activity.getApplicationContext()), archive -> {
             if (!activity.getPackageManager().canRequestPackageInstalls()) {
                 panel = GardenUi.confirmDialog(activity, R.drawable.ic_shield, GardenUi.AMBER_SOFT, GardenUi.AMBER,
                         "需要安装授权", "允许松时请求安装后，返回「检查更新」并点击「立即安装」。",
-                        "稍后", "前往设置", false, () -> activity.startActivity(
-                                new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                        Uri.parse("package:" + activity.getPackageName()))));
+                        "稍后", "前往设置", false, () -> {
+                            resumeInstallAfterSettings = true;
+                            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + activity.getPackageName())));
+                        });
                 bindReturn(panel);
                 return;
             }
@@ -290,6 +338,11 @@ final class UpdatePanel {
     private void message(String title, String detail) {
         panel = GardenUi.infoDialog(activity, R.drawable.ic_info, GardenUi.BLUE_SOFT, GardenUi.BLUE, title, detail, "知道了");
         bindReturn(panel);
+    }
+
+    private static String formatVersion(String version) {
+        if (version == null || version.isEmpty()) return "";
+        return (version.charAt(0) == 'v' || version.charAt(0) == 'V') ? version : "v" + version;
     }
 
     private static String errorMessage(Exception e) {

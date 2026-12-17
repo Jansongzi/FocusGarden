@@ -102,6 +102,21 @@ final class UpdateRulesCheck {
             // Without an APK, the client will fall back to GitHub.
         }
 
+        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3"))
+            throw new AssertionError("Matching pending APK must satisfy release");
+        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "v1.8.3", "1.8.3"))
+            throw new AssertionError("Version prefix differences must still match");
+        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.4", "v1.8.3"))
+            throw new AssertionError("Newer pending APK must satisfy older release");
+        if (GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.4"))
+            throw new AssertionError("Outdated pending APK must not satisfy newer release");
+        if (GitHubUpdates.isPendingUpToDate("1.8.3", "1.8.3", "v1.8.3"))
+            throw new AssertionError("Already-installed version must not count as pending");
+        if (GitHubUpdates.isPendingUpToDate("1.8.2", "", "v1.8.3")
+                || GitHubUpdates.isPendingUpToDate("1.8.2", null, "v1.8.3")
+                || GitHubUpdates.isPendingUpToDate("1.8.2", "bad", "v1.8.3"))
+            throw new AssertionError("Invalid pending version must be rejected");
+
         System.out.println("PASS: repository, stable version comparison, digest validation, web release parsing and update source priority");
     }
 
