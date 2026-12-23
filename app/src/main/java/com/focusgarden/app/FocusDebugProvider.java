@@ -40,6 +40,28 @@ public final class FocusDebugProvider extends ContentProvider {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final long MAIN_TIMEOUT_SECONDS = 5L;
 
+    // Only used by the explicitly launched emulator preview. Never saved to FocusStore.
+    static FocusState insightSample(LocalDate today) {
+        FocusState sample = new FocusState();
+        sample.customDisciplineCategories.put("NAP", "睡午觉");
+        int[] minutes = {92, 124, 47, 63, 108, 136, 39};
+        for (int i = 0; i < 84; i++) {
+            String key = today.minusDays(i).toString();
+            FocusState.Day day = sample.day(key);
+            int m = minutes[i % minutes.length];
+            day.focusMs = m * FocusState.MINUTE;
+            day.disciplineCategoryMs.put("VOCABULARY", (m - 27) * FocusState.MINUTE);
+            day.disciplineCategoryMs.put("STUDY", 10 * FocusState.MINUTE);
+            day.disciplineCategoryMs.put("NAP", 13 * FocusState.MINUTE);
+            day.disciplineCategoryMs.put("FITNESS", 4 * FocusState.MINUTE);
+            day.earnedMs = (m / 2 + 15 + i % 3 * 17) * FocusState.MINUTE;
+            day.spentMs = (26 + i * 29 % 83) * FocusState.MINUTE;
+            day.usage.put("com.android.settings", (11 + i % 5) * FocusState.MINUTE);
+            if (i < 3) sample.disciplinedDays.add(key);
+        }
+        return sample;
+    }
+
     @Override public boolean onCreate() {
         return true;
     }

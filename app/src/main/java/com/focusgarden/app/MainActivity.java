@@ -86,6 +86,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private int ruleCategory;
     private int dayOffset;
     private int insightsMode;
+    private InsightChart.Metric trendMetric = InsightChart.Metric.DISCIPLINE;
+    private int trendIndex = -1;
+    private FocusState insightSample;
+    private boolean showingSample;
     private DisciplineInsights.Period disciplinePeriod = DisciplineInsights.Period.WEEK;
     private DisciplineInsights.Range customDisciplineRange;
     private int timerTabMode; // 0 = 自律正计时, 1 = 自律倒计时
@@ -293,6 +297,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
             ruleCategory = saved.getInt("ruleCategory");
             dayOffset = saved.getInt("dayOffset");
             insightsMode = saved.getInt("insightsMode");
+            trendMetric = InsightChart.Metric.values()[saved.getInt("trendMetric")];
+            trendIndex = saved.getInt("trendIndex", -1);
             int savedPeriod = saved.getInt("disciplinePeriod", disciplinePeriod.ordinal());
             disciplinePeriod = DisciplineInsights.Period.values()[savedPeriod];
             if (saved.containsKey("disciplineFrom")) {
@@ -304,6 +310,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
             selectedAbstinenceId = saved.getString("selectedAbstinenceId");
             ArrayList<String> expanded = saved.getStringArrayList("expandedRedeemCards");
             if (expanded != null) state.expandedRedeemCards.addAll(expanded);
+        }
+        if (BuildConfig.DEBUG && BuildConfig.LOCAL_EMULATOR_DEBUG && "ranchu".equals(Build.HARDWARE)
+                && getIntent().getBooleanExtra("previewInsights", false)) {
+            insightSample = FocusDebugProvider.insightSample(FocusState.today());
+            showingSample = saved == null || saved.getBoolean("showingSample");
+            if (saved == null) tab = INSIGHTS_PAGE;
         }
         topInset = statusBarFallback();
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
@@ -334,6 +346,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         out.putInt("ruleCategory", ruleCategory);
         out.putInt("dayOffset", dayOffset);
         out.putInt("insightsMode", insightsMode);
+        out.putInt("trendMetric", trendMetric.ordinal());
+        out.putInt("trendIndex", trendIndex);
+        out.putBoolean("showingSample", showingSample);
         out.putInt("disciplinePeriod", disciplinePeriod.ordinal());
         if (customDisciplineRange != null) {
             out.putLong("disciplineFrom", customDisciplineRange.start().toEpochDay());
@@ -4108,6 +4123,18 @@ public final class MainActivity extends Activity implements SensorEventListener 
         TextView h = text(this, "洞察", 26, INK, true);
         if (Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
         titleBox.addView(h);
+        if (insightSample != null && insightsMode == 0) {
+            space(titleBox, 10);
+            TextView badge = pillButton(this, showingSample ? "示例数据" : "真实数据", BLUE_SOFT, BLUE, 10, 30);
+            badge.setTextSize(12);
+            badge.setOnClickListener(v -> {
+                tapHaptic(v);
+                showingSample = !showingSample;
+                trendIndex = -1;
+                redraw();
+            });
+            titleBox.addView(badge, -2, -2);
+        }
         weight(head, titleBox);
         space(head, 8);
         head.addView(pageSettingsButton(), dp(this, 38), dp(this, 38));
@@ -4131,7 +4158,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         LinearLayout bodySection = column(this);
         if (insightsMode == 0) {
-            insightsStats(bodySection, today, selected, selectedDay);
+            insightsStats(bodySection, today, showingSample ? insightSample : state);
         } else {
             insightsTimeline(bodySection, today, selected, selectedDay);
         }
@@ -4143,95 +4170,116 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    private void insightsStats(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
+    private void insightsStats(LinearLayout target, LocalDate today, FocusState data) {
         long now = System.currentTimeMillis();
-        DisciplineInsights.populate(this, target, state, today, now, disciplinePeriod, customDisciplineRange, period -> {
+        DisciplineInsights.populate(this, target, data, today, now, disciplinePeriod, customDisciplineRange, period -> {
             if (disciplinePeriod == period) return;
+            trendIndex = -1;
             disciplinePeriod = period;
             redraw();
         }, () -> DisciplineInsights.chooseDates(this, today, customDisciplineRange, range -> {
+            trendIndex = -1;
             customDisciplineRange = range;
             disciplinePeriod = DisciplineInsights.Period.CUSTOM;
             redraw();
         }));
         gap(target, 12);
 
-        LinearLayout week = surfaceCard();
-        LinearLayout weekLabel = row(this);
-        weekLabel.setGravity(Gravity.CENTER_VERTICAL);
-        weight(weekLabel, text(this, "最近 7 天", 16, INK, true));
-        TextView dateChip = text(this, selected.format(DATE), 11.5f, BLUE, true);
-        dateChip.setFontFeatureSettings("tnum");
-        dateChip.setBackground(shape(this, BLUE_SOFT, 8));
-        dateChip.setPadding(dp(this, 8), dp(this, 4), dp(this, 8), dp(this, 4));
-        weekLabel.addView(dateChip);
-        week.addView(weekLabel);
-        gap(week, 12);
+        DisciplineInsights.Range range = DisciplineInsights.Range.of(disciplinePeriod, today, customDisciplineRange);
+        var bars = InsightChart.bars(data, today, now, disciplinePeriod, range, trendMetric);
+        var picked = trendIndex >= 0 && trendIndex < bars.size() ? bars.get(trendIndex) : null;
+        DisciplineInsights.Range detailRange = picked == null ? range : picked.range();
+        LinearLayout trend = surfaceCard();
+        LinearLayout header = row(this);
+        weight(header, text(this, disciplinePeriod == DisciplineInsights.Period.DAY ? "近 7 天对比" : "时间趋势", 16, INK, true));
+        String detailLabel = picked != null ? detailRange.label() : switch (disciplinePeriod) {
+            case DAY -> "今天";
+            case WEEK -> "本周";
+            case MONTH -> "本月";
+            case YEAR -> "今年";
+            case CUSTOM -> "所选时段";
+        };
+        long value = picked != null ? picked.value() : disciplinePeriod == DisciplineInsights.Period.DAY
+                ? bars.get(bars.size() - 1).value() : bars.stream().mapToLong(InsightChart.Bar::value).sum();
+        TextView summary = text(this, detailLabel + "  " + DisciplineInsights.compact(value), 13, trendMetric.color(), true);
+        summary.setFontFeatureSettings("tnum");
+        header.addView(summary, -2, -2);
+        trend.addView(header);
+        gap(trend, 10);
 
-        long max = FocusState.MINUTE;
-        for (int i = 0; i < 7; i++) {
-            FocusState.Day d = state.days.get(today.minusDays(i).toString());
-            if (d != null) max = Math.max(max, d.focusMs + d.offlineMs + d.learningMs + d.limitedMs);
-        }
-
-        LinearLayout chart = row(this);
-        DateTimeFormatter shortDate = DateTimeFormatter.ofPattern("M/d");
-        for (int i = 6; i >= 0; i--) {
-            int offset = i;
-            LocalDate date = today.minusDays(offset);
-            FocusState.Day day = state.days.getOrDefault(date.toString(), new FocusState.Day());
-            LinearLayout col = column(this);
-            boolean picked = offset == dayOffset;
-            col.setBackground(touch(this, picked ? BLUE_SOFT : CARD, 11));
-            col.setPadding(0, dp(this, 6), 0, dp(this, 4));
-            col.addView(new InsightChart(this, day, max), -1, dp(this, 84));
-            gap(col, 5);
-            TextView dayName = text(this, date.format(shortDate), 11, picked ? BLUE : MUTED, picked);
-            dayName.setFontFeatureSettings("tnum");
-            dayName.setGravity(Gravity.CENTER);
-            dayName.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            col.addView(dayName, -1, -2);
-            col.setSelected(picked);
-            col.setContentDescription(date.format(DATE) + "，自律时长 " + duration(day.focusMs + day.offlineMs)
-                    + "，学习 " + duration(day.learningMs) + "，限制应用 " + duration(day.limitedMs));
-            col.setOnClickListener(v -> {
+        LinearLayout metrics = row(this);
+        for (InsightChart.Metric metric : InsightChart.Metric.values()) {
+            boolean active = metric == trendMetric;
+            TextView label = text(this, metric.label, 13, active ? metric.color() : MUTED, active);
+            label.setGravity(Gravity.CENTER);
+            label.setMinHeight(dp(this, 34));
+            label.setSelected(active);
+            if (active) label.setBackground(shape(this, (metric.color() & 0x00ffffff) | 0x20000000, 10));
+            label.setOnClickListener(v -> {
+                if (trendMetric == metric) return;
                 tapHaptic(v);
-                dayOffset = offset;
+                trendMetric = metric;
                 redraw();
             });
+            weight(metrics, label);
+        }
+        trend.addView(metrics);
+        gap(trend, 12);
+
+        long max = bars.stream().mapToLong(InsightChart.Bar::value).max().orElse(0);
+        LinearLayout chart = row(this);
+        for (int i = 0; i < bars.size(); i++) {
+            int index = i;
+            var bar = bars.get(i);
+            boolean active = bar == picked;
+            LinearLayout col = column(this);
+            col.addView(new InsightChart(this, bar.value(), max, trendMetric.color(), active), -1, dp(this, 78));
+            gap(col, 7);
+            String axis = bars.size() > 8 && i % 2 != 0 && !active ? "" : bar.label();
+            TextView date = text(this, axis, 11, active ? trendMetric.color() : MUTED, active);
+            date.setSingleLine();
+            date.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            date.setGravity(Gravity.CENTER);
+            col.addView(date, -1, dp(this, 20));
+            col.setSelected(active);
+            col.setContentDescription(bar.range().label() + "，" + trendMetric.label + " " + duration(bar.value()));
+            if (bar.future()) {
+                col.setAlpha(0.4f);
+                col.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            } else {
+                col.setOnClickListener(v -> {
+                    tapHaptic(v);
+                    trendIndex = active ? -1 : index;
+                    if (!showingSample && !active && bar.range().start().equals(bar.range().end())) {
+                        long offset = today.toEpochDay() - bar.range().start().toEpochDay();
+                        if (offset >= 0 && offset <= 6) dayOffset = (int) offset;
+                    }
+                    redraw();
+                });
+            }
             weight(chart, col);
         }
-        week.addView(chart);
-        gap(week, 10);
+        trend.addView(chart);
+        target.addView(trend);
+        gap(target, 16);
 
-        LinearLayout key = row(this);
-        chartKey(key, "自律", BLUE);
-        chartKey(key, "学习", GREEN);
-        chartKey(key, "限制应用", AMBER);
-        week.addView(key);
-        gap(week, 12);
-
-        // Integrated compact 3-column strip for selected day
-        LinearLayout dayStrip = row(this);
-        dayStrip.setGravity(Gravity.CENTER_VERTICAL);
-        dayStrip.setBackground(shape(this, SURFACE_SUBTLE, 14));
-        dayStrip.setPadding(dp(this, 6), dp(this, 10), dp(this, 6), dp(this, 10));
-        addInsightStatCol(dayStrip, "自律", duration(selectedDay.focusMs + selectedDay.offlineMs), BLUE, true);
-        addInsightStatCol(dayStrip, "收入", duration(selectedDay.earnedMs), GREEN, true);
-        addInsightStatCol(dayStrip, "支出", duration(selectedDay.spentMs), AMBER, false);
-        week.addView(dayStrip, -1, -2);
-
-        target.addView(week);
-        gap(target, 14);
-
-        target.addView(text(this, "应用时长", 16, INK, true));
+        LinearLayout appHeader = row(this);
+        weight(appHeader, text(this, "应用时长", 16, INK, true));
+        appHeader.addView(text(this, detailRange.label(), 12, MUTED, false));
+        target.addView(appHeader);
         gap(target, 10);
 
-        var entries = new ArrayList<>(selectedDay.usage.entrySet());
+        Map<String, Long> usage = new LinkedHashMap<>();
+        String start = detailRange.start().toString(), end = detailRange.end().toString();
+        data.days.forEach((date, day) -> {
+            if (date.compareTo(start) >= 0 && date.compareTo(end) <= 0)
+                day.usage.forEach((pkg, time) -> usage.merge(pkg, time, Long::sum));
+        });
+        var entries = new ArrayList<>(usage.entrySet());
         entries.sort(java.util.Map.Entry.comparingByValue(Comparator.reverseOrder()));
         LinearLayout detail = surfaceCard();
         if (entries.isEmpty()) {
-            detail.addView(text(this, "当天暂无应用使用记录", 13, MUTED, false));
+            detail.addView(text(this, "这段时间暂无应用使用记录", 13, MUTED, false));
         } else {
             long topUsage = Math.max(1L, entries.get(0).getValue());
             for (int i = 0; i < entries.size(); i++) {
@@ -4269,25 +4317,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
         }
         target.addView(detail);
-    }
-
-    private void addInsightStatCol(LinearLayout container, String label, String value, int accent, boolean dividerAfter) {
-        LinearLayout col = column(this);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView valTv = text(this, value, 14.5f, accent, true);
-        valTv.setFontFeatureSettings("tnum");
-        valTv.setGravity(Gravity.CENTER);
-        col.addView(valTv);
-        gap(col, 2);
-        TextView capTv = text(this, label, 11, MUTED, false);
-        capTv.setGravity(Gravity.CENTER);
-        col.addView(capTv);
-        weight(container, col);
-        if (dividerAfter) {
-            View rule = new View(this);
-            rule.setBackgroundColor(BORDER);
-            container.addView(rule, dp(this, 1), dp(this, 24));
-        }
     }
 
     private void insightsTimeline(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
@@ -4492,15 +4521,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (i + 1 < labels.length) space(options, 4);
         }
         return options;
-    }
-
-    private void chartKey(LinearLayout key, String label, int color) {
-        View dot = new View(this);
-        dot.setBackground(shape(this, color, 5));
-        key.addView(dot, dp(this, 9), dp(this, 9));
-        space(key, 5);
-        key.addView(text(this, label, 12, MUTED, false));
-        space(key, 14);
     }
 
     private List<String> packagesForCategory(FocusState.Category category) {
@@ -4965,7 +4985,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                             insightsGuideTarget,
                             R.drawable.guide_mascot_book,
                             "查看统计与时间线",
-                            "「数据统计」记录你的专注时长与 7 日趋势，「时间线」可以回看每笔时间的收支明细哦！",
+                            "「数据统计」可以按时段查看自律分类和收支趋势，「时间线」可以回看每笔时间的收支明细哦！",
                             15, 3));
                 }
             }
