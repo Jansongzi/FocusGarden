@@ -4,6 +4,7 @@ import java.util.List;
 
 final class OrchardDoroCheck {
     public static void main(String[] args) {
+        checkStandingAndSteps();
         checkBoundsAndClamping();
         checkAutonomousCycleWithTrees();
         checkAutonomousEmptyGarden();
@@ -12,7 +13,113 @@ final class OrchardDoroCheck {
         checkDragAndRelease();
         checkSmoothTurnAndSpringAndGait();
         checkAdmirePourAndTapRipple();
-        System.out.println("PASS: OrchardDoro bounds, 4-phase gait, spring/pendulum physics, smooth turn, admire/water/ripple and particles");
+        for (int fps : new int[]{20, 60, 120}) {
+            checkFrontFacing(1f / fps, OrchardDoro.Gardener.PHOEBE);
+            checkFrontFacing(1f / fps, OrchardDoro.Gardener.FISH);
+        }
+        System.out.println("PASS: OrchardDoro movement, physics, particles and gardener gait, hops and pours");
+    }
+
+    private static void checkStandingAndSteps() {
+        OrchardDoro p = new OrchardDoro(42L);
+        for (OrchardDoro.Gardener gardener : OrchardDoro.Gardener.values()) {
+            p.gardener = gardener;
+            for (OrchardDoro.Action action : List.of(OrchardDoro.Action.IDLE, OrchardDoro.Action.ADMIRE)) {
+                p.action = action;
+                for (int i = 0; i < 180; i++) {
+                    p.stateTimer = i / 60f;
+                    equal(0f, p.renderTiltDeg());
+                    equal(0f, p.hopOffsetUnits());
+                }
+            }
+        }
+        OrchardDoro phoebe = new OrchardDoro(42L);
+        phoebe.gardener = OrchardDoro.Gardener.PHOEBE;
+        p.gardener = OrchardDoro.Gardener.FISH;
+        p.commandGoTo(820, 340, 1000, 400, List.of(), false);
+        phoebe.commandGoTo(820, 340, 1000, 400, List.of(), false);
+        for (int i = 0; i < 180; i++) {
+            p.update(1f / 60f, List.of(), false);
+            phoebe.update(1f / 60f, List.of(), false);
+            equal(phoebe.walkFrameIndex(), p.walkFrameIndex());
+            equal(phoebe.hopOffsetUnits(), p.hopOffsetUnits());
+            equal(phoebe.renderTiltDeg(), p.renderTiltDeg());
+        }
+    }
+
+    private static void checkFrontFacing(float dt, OrchardDoro.Gardener gardener) {
+        OrchardDoro p = new OrchardDoro(43L);
+        p.gardener = gardener;
+        boolean fish = gardener == OrchardDoro.Gardener.FISH;
+        p.xRatio = 0.8f;
+        p.commandGoTo(150f, 340f, 1000f, 400f, List.of(), false);
+        boolean[] frames = new boolean[4];
+        for (int i = 0; i < 8 / dt && p.action == OrchardDoro.Action.WALKING; i++) {
+            p.update(dt, List.of(), false);
+            assertTrue(Math.abs(p.renderFlipX()) >= 0.82f, "turn should keep hat width");
+            if (p.action == OrchardDoro.Action.WALKING) {
+                equal(1f, p.scaleX());
+                equal(1f, p.scaleY());
+            }
+            frames[p.walkFrameIndex()] = true;
+        }
+        for (boolean seen : frames) assertTrue(seen, "both strides and contacts should play");
+        equal(OrchardDoro.Action.HAPPY, p.action);
+        float[] peaks = new float[2];
+        int landings = 0;
+        float previous = 0f;
+        for (int i = 0; i < 3 / dt && p.action == OrchardDoro.Action.HAPPY; i++) {
+            p.update(dt, List.of(), false);
+            float height = p.hopOffsetUnits();
+            if (height > 0f) {
+                assertTrue(landings < 2, "unexpected third jump");
+                peaks[landings] = Math.max(peaks[landings], height);
+            } else if (previous > 0f) {
+                equal(OrchardDoro.Action.HAPPY, p.action);
+                landings++;
+            }
+            previous = height;
+        }
+        equal(2, landings);
+        assertTrue(peaks[0] > peaks[1] && peaks[1] > 0.08f, "shorter rebound");
+
+        p.startDrag();
+        p.dragTo(400f, 340f, 1000f, 400f);
+        for (int i = 0; i < 0.5f / dt; i++) p.update(dt, List.of(), false);
+        p.endDrag(List.of());
+        int pours = 0;
+        boolean pouring = false;
+        for (int i = 0; i < 5 / dt && p.action == OrchardDoro.Action.WATERING; i++) {
+            p.update(dt, List.of(), false);
+            if (p.dropHeight > 0f) {
+                equal(0f, p.stateTimer);
+                equal(-1, p.wateringTreeIndex());
+            }
+            boolean emitted = false;
+            for (OrchardDoro.WaterDrop drop : p.waterDrops) {
+                if (!drop.active || drop.age > 0f) continue;
+                assertTrue(p.dropHeight == 0f && p.isPourDip(), "pour only after landing and tipping");
+                assertTrue(Math.abs(drop.lx + (fish ? 0.298f : 0.267f)) < 0.01f && Math.abs(drop.ly + (fish ? 0.174f : 0.103f)) < 0.015f,
+                        "drop should leave the tilted spout");
+                emitted = true;
+            }
+            if (!pouring && emitted) pours++;
+            pouring = p.isPourDip();
+        }
+        equal(2, pours);
+        for (OrchardDoro.WaterDrop drop : p.waterDrops) assertTrue(!drop.active, "finish splashes before leaving");
+        p.startDrag();
+        p.endDrag(List.of(), true);
+        equal(0f, p.dropHeight);
+        p.update(dt, List.of(), true);
+        equal(0f, p.stateTimer);
+        for (int height : new int[]{440, 572}) {
+            p.setSceneSize(968, height);
+            p.commandGoTo(484f, height * OrchardDoro.EMPTY_SPOT_Y, 968, height, List.of(), true);
+            float reach = Math.abs(p.xRatio - OrchardDoro.EMPTY_SPOT_X) * 968;
+            assertTrue(Math.abs(reach - p.drawSize(height) * (fish ? 0.55f : 0.5f)) < height * 0.02f,
+                    "water should reach soil in both gallery and garden");
+        }
     }
 
     private static void checkBoundsAndClamping() {

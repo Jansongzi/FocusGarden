@@ -430,6 +430,7 @@ final class FocusState {
     String equippedRedeemEffect = "default";
     static final String GARDENER_DORO = "doro";
     static final String GARDENER_PHOEBE = "phoebe";
+    static final String GARDENER_FISH = "fish";
     String orchardGardener = GARDENER_DORO;
     final List<WishVoucher> wishVouchers = new ArrayList<>();
 
@@ -1836,7 +1837,7 @@ final class FocusState {
     }
 
     void setOrchardGardener(String id) {
-        orchardGardener = GARDENER_PHOEBE.equals(id) ? GARDENER_PHOEBE : GARDENER_DORO;
+        orchardGardener = GARDENER_PHOEBE.equals(id) || GARDENER_FISH.equals(id) ? id : GARDENER_DORO;
     }
 
     int warehouseBadgeCount() {

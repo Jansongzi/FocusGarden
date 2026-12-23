@@ -2032,7 +2032,8 @@ final class AbstinenceUi {
         return list;
     }
 
-    static void showGardenGrowthDialog(MainActivity activity, FocusState state, long now) {
+    private static void showGardenGrowthDialog(MainActivity activity, FocusState state, long now,
+                                               OrchardSceneView orchardView) {
         int totalTrees = state.totalHarvestedTrees();
         String ruleNote = "每达成一个阶段即可收获果实并永久收录至果园图鉴；树林仅展示当前进行中的目标（最多 "
                 + FocusState.MAX_ACTIVE_ABSTINENCES + " 棵），已收获记录永不消失。";
@@ -2048,8 +2049,8 @@ final class AbstinenceUi {
         panoramaWrap.setClipToOutline(true);
         panoramaWrap.setForeground(cardBg(activity, 0x00000000, BORDER, 18));
         elevate(panoramaWrap, 1.5f);
-        OrchardDoroArt.setActiveGardener(state.orchardGardener);
         OrchardSceneView orchardPreview = new OrchardSceneView(activity);
+        orchardPreview.setGardener(state.orchardGardener, false);
         orchardPreview.setOrchard(buildOrchardSnapshot(state, now), state.harvestedTrees);
         panoramaWrap.addView(orchardPreview, new FrameLayout.LayoutParams(-1, -1));
         body.addView(panoramaWrap, -1, dp(activity, 168));
@@ -2058,36 +2059,37 @@ final class AbstinenceUi {
         body.addView(sectionAccentHeading(activity, "果园小园丁", null));
         gap(body, 8);
         LinearLayout gardenerRow = row(activity);
-        String[] gIds = {FocusState.GARDENER_DORO, FocusState.GARDENER_PHOEBE};
-        String[] gNames = {"Doro", "菲比丘比"};
-        int[] gIcons = {R.drawable.doro_idle, R.drawable.phoebe_idle};
+        String[] gIds = {FocusState.GARDENER_DORO, FocusState.GARDENER_PHOEBE, FocusState.GARDENER_FISH};
+        String[] gNames = {"Doro", "菲比啾比", "小肥鱼"};
+        int[] gIcons = {R.drawable.doro_idle, R.drawable.phoebe_idle, R.drawable.fish_idle};
         Runnable[] refreshGardeners = new Runnable[1];
-        LinearLayout[] gCards = new LinearLayout[2];
-        TextView[] gBadges = new TextView[2];
-        for (int i = 0; i < 2; i++) {
+        LinearLayout[] gCards = new LinearLayout[gIds.length];
+        TextView[] gBadges = new TextView[gIds.length];
+        for (int i = 0; i < gIds.length; i++) {
             final int idx = i;
-            LinearLayout card = row(activity);
-            card.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout card = column(activity);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
             card.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
             ImageView avatar = new ImageView(activity);
             avatar.setImageResource(gIcons[i]);
+            if (gIds[i].equals(FocusState.GARDENER_FISH)) avatar.setColorFilter(OrchardDoroArt.FISH_PALETTE);
             avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
             card.addView(avatar, dp(activity, 48), dp(activity, 48));
-            space(card, 10);
-            LinearLayout info = column(activity);
-            info.addView(text(activity, gNames[i], 14, INK, true));
-            gap(info, 3);
+            gap(card, 3);
+            TextView name = text(activity, gNames[i], 14, INK, true);
+            name.setGravity(Gravity.CENTER);
+            card.addView(name, -1, -2);
+            gap(card, 3);
             TextView pill = text(activity, "", 10.5f, MUTED, true);
             pill.setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2));
-            info.addView(pill, -2, -2);
-            weight(card, info);
+            card.addView(pill, -2, -2);
             card.setFocusable(true);
             card.setOnClickListener(v -> {
                 tapHaptic(v);
                 if (!gIds[idx].equals(state.orchardGardener)) {
                     state.setOrchardGardener(gIds[idx]);
-                    OrchardDoroArt.setActiveGardener(state.orchardGardener);
-                    orchardPreview.invalidate();
+                    orchardView.setGardener(state.orchardGardener, false);
+                    orchardPreview.setGardener(state.orchardGardener, true);
                     refreshGardeners[0].run();
                     FocusStore.get(activity).save();
                 }
@@ -2095,10 +2097,10 @@ final class AbstinenceUi {
             gCards[i] = card;
             gBadges[i] = pill;
             gardenerRow.addView(card, new LinearLayout.LayoutParams(0, -2, 1f));
-            if (i == 0) space(gardenerRow, 10);
+            if (i + 1 < gIds.length) space(gardenerRow, 8);
         }
         refreshGardeners[0] = () -> {
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < gIds.length; i++) {
                 boolean active = gIds[i].equals(state.orchardGardener);
                 gCards[i].setBackground(cardBg(activity, active ? BLUE_SOFT : CARD,
                         active ? BLUE : BORDER, 16));
@@ -2533,7 +2535,7 @@ final class AbstinenceUi {
             elevate(orchardWrap, 1.5f);
             orchardView = new OrchardSceneView(activity);
             orchardView.setContentDescription("手账小树园全景，小园丁正在巡逻照料果树，可点击或拖动小园丁互动，点击天空查看果园图鉴");
-            orchardView.setOnTap(() -> showGardenGrowthDialog(activity, state, System.currentTimeMillis()));
+            orchardView.setOnTap(() -> showGardenGrowthDialog(activity, state, System.currentTimeMillis(), orchardView));
             orchardWrap.addView(orchardView, new FrameLayout.LayoutParams(-1, -1));
             addView(orchardWrap, -1, dp(activity, 218));
 
@@ -2571,7 +2573,7 @@ final class AbstinenceUi {
                 tapHaptic(v);
                 emblemView.playPop();
                 orchardView.playBreezeBurst();
-                showGardenGrowthDialog(activity, state, System.currentTimeMillis());
+                showGardenGrowthDialog(activity, state, System.currentTimeMillis(), orchardView);
             });
             topRow.addView(emblemView, dp(activity, 62), dp(activity, 62));
             panel.addView(topRow, -1, -2);
@@ -2618,7 +2620,7 @@ final class AbstinenceUi {
                 tapHaptic(orchardBtn);
                 emblemView.playPop();
                 orchardView.playBreezeBurst();
-                showGardenGrowthDialog(activity, state, System.currentTimeMillis());
+                showGardenGrowthDialog(activity, state, System.currentTimeMillis(), orchardView);
             });
 
             RedeemUi.Pressable3DButton diaryBtn = new RedeemUi.Pressable3DButton(
@@ -2654,7 +2656,7 @@ final class AbstinenceUi {
 
         void update(long now) {
             setTextIfChanged(successCountTv, String.valueOf(state.totalAbstinenceSuccessCount()));
-            OrchardDoroArt.setActiveGardener(state.orchardGardener);
+            orchardView.setGardener(state.orchardGardener, false);
             orchardView.setOrchard(buildOrchardSnapshot(state, now), state.harvestedTrees);
         }
     }

@@ -53,6 +53,8 @@ final class OrchardDoro {
     static final float MAX_Y = 0.93f;
     static final float EMPTY_SPOT_X = 0.50f;
     static final float EMPTY_SPOT_Y = 0.845f;
+    static final float BODY_PIVOT_Y = -0.24f;
+    private static final float FRONT_STRIDE = 0.36f;
 
     static final float TAP_RIPPLE_MAX_AGE = 0.55f;
     static final int WATER_POOL_SIZE = 12;
@@ -73,6 +75,13 @@ final class OrchardDoro {
     final WaterDrop[] waterDrops = new WaterDrop[WATER_POOL_SIZE];
     final EmoteParticle[] emotes = new EmoteParticle[EMOTE_POOL_SIZE];
     final DustPuff[] dustPuffs = new DustPuff[DUST_POOL_SIZE];
+
+    enum Gardener { DORO, PHOEBE, FISH }
+    Gardener gardener = Gardener.DORO;
+
+    boolean frontFacing() {
+        return gardener != Gardener.DORO;
+    }
 
     float xRatio = 0.24f;
     float yRatio = 0.87f;
@@ -123,6 +132,7 @@ final class OrchardDoro {
 
     // Watering rhythm
     private float waterEmitTimer;
+    private float wateringDistance = 0.10f;
     private boolean lastPourDip;
     private float restEmoteTimer;
     private float admireEmoteTimer;
@@ -150,7 +160,7 @@ final class OrchardDoro {
     }
 
     int wateringTreeIndex() {
-        return action == Action.WATERING ? targetTreeIndex : -1;
+        return action == Action.WATERING && !(frontFacing() && dropHeight > 0f) ? targetTreeIndex : -1;
     }
 
     boolean isBlinking() {
@@ -158,7 +168,25 @@ final class OrchardDoro {
     }
 
     boolean isPourDip() {
-        return action == Action.WATERING && Math.sin(stateTimer * 3.4f) > 0.05f;
+        return action == Action.WATERING && (frontFacing() ? pourAmount() > 0.55f : Math.sin(stateTimer * 3.4f) > 0.05f);
+    }
+
+    private float pourAmount() {
+        // Two pours with a short pause to let the last drops land before moving on.
+        float settle = gardener == Gardener.FISH ? 0.48f : 0.25f;
+        float t = Math.min(1f, stateTimer / (stateDuration - settle));
+        return 0.5f - 0.5f * (float) Math.cos(4 * Math.PI * t);
+    }
+
+    private float happyPhase() {
+        if (!frontFacing()) return stateTimer * HAPPY_HOP_RATE;
+        // Anticipation, a high leap, a shorter rebound and a grounded finish.
+        float t = stateTimer / stateDuration;
+        return clamp((t - 0.07f) / 0.40f, 0f, 1f) + clamp((t - 0.54f) / 0.30f, 0f, 1f);
+    }
+
+    boolean anticipatingJump() {
+        return frontFacing() && action == Action.HAPPY && happyPhase() == 0f;
     }
 
     /**
@@ -166,9 +194,10 @@ final class OrchardDoro {
      * 0 = walk_1 (stride A), 1 = idle (contact A), 2 = walk_2 (stride B), 3 = idle (contact B).
      */
     int walkFrameIndex() {
-        if (gaitPhase < 0.30f) return 0;
+        float stride = frontFacing() ? FRONT_STRIDE : 0.30f;
+        if (gaitPhase < stride) return 0;
         if (gaitPhase < 0.50f) return 1;
-        if (gaitPhase < 0.80f) return 2;
+        if (gaitPhase < 0.50f + stride) return 2;
         return 3;
     }
 
@@ -185,6 +214,11 @@ final class OrchardDoro {
         return viewH * 0.40f * depthScale();
     }
 
+    void setSceneSize(float width, float height) {
+        // The spout and stream reach about half a sprite. Sprites scale with height, paths with width.
+        if (width > 0f) wateringDistance = clamp((gardener == Gardener.FISH ? 0.22f : 0.20f) * height / width, 0.04f, 0.18f);
+    }
+
     /**
      * Smooth horizontal flip factor for Canvas.scale(x, 1).
      * Sprites are authored facing LEFT (+1), so facing right maps to -1.
@@ -192,6 +226,8 @@ final class OrchardDoro {
      */
     float renderFlipX() {
         float raw = -facingScale;
+        // Front-facing characters need less foreshortening.
+        if (frontFacing()) return Math.copySign(0.82f + 0.18f * raw * raw, raw);
         if (Math.abs(raw) < 0.08f) {
             return raw < 0f ? -0.08f : 0.08f;
         }
@@ -200,6 +236,7 @@ final class OrchardDoro {
 
     float turnBounce() {
         float absF = Math.abs(facingScale);
+        if (frontFacing()) return (1f - absF * absF) * 0.025f;
         if (absF >= 0.92f) return 0f;
         return (1f - absF / 0.92f) * 0.055f;
     }
@@ -207,6 +244,10 @@ final class OrchardDoro {
     float hopOffsetUnits() {
         float base = switch (action) {
             case WALKING -> {
+                if (frontFacing()) {
+                    float p = Math.min(1f, (gaitPhase % 0.5f) / FRONT_STRIDE);
+                    yield 4f * p * (1f - p) * 0.035f * (currentSpeed / WALK_SPEED);
+                }
                 if (gaitPhase < 0.35f) {
                     float p = gaitPhase / 0.35f;
                     yield 4f * p * (1f - p) * 0.050f;
@@ -218,32 +259,42 @@ final class OrchardDoro {
                 yield 0f;
             }
             case HAPPY -> {
-                float hopPhase = (stateTimer * HAPPY_HOP_RATE) % 1f;
-                yield 4f * hopPhase * (1f - hopPhase) * 0.16f;
+                float phase = happyPhase();
+                float p = phase % 1f;
+                float height = frontFacing() ? (phase < 1f ? 0.18f : 0.095f) : 0.16f;
+                yield 4f * p * (1f - p) * height;
             }
             case CARRIED -> liftAmount * 0.16f;
-            case ADMIRE -> Math.abs((float) Math.sin(stateTimer * 2.2f)) * 0.018f;
             default -> 0f;
         };
         return base + Math.max(0f, dropHeight) + turnBounce();
     }
 
     float renderTiltDeg() {
+        if (frontFacing()) {
+            if (dropHeight > 0f) return dragSwingAngle * (dropHeight / 0.16f);
+            switch (action) {
+                case WALKING: return (float) Math.sin(gaitPhase * Math.PI * 2) * 2.2f * (currentSpeed / WALK_SPEED);
+                case WATERING: return -8f * pourAmount();
+                case HAPPY: return (float) Math.sin(happyPhase() * Math.PI) * 6f;
+            }
+        }
         return switch (action) {
             case WALKING -> (float) Math.sin(gaitPhase * Math.PI * 2.0) * 3.4f;
             case WATERING -> -2.8f - (isPourDip() ? 4.2f : 0f) + (float) Math.sin(stateTimer * 3.4f) * 2.2f;
             case CARRIED -> clamp(dragSwingAngle, -18f, 18f) + (float) Math.sin(animTime * 9.5f) * 2.6f;
             case HAPPY -> (float) Math.sin(stateTimer * HAPPY_HOP_RATE * Math.PI * 2.0) * 4.2f;
-            case ADMIRE -> 3.0f + (float) Math.sin(stateTimer * 2.1f) * 3.2f;
             default -> 0f;
         };
     }
 
     float scaleX() {
+        if (frontFacing() && action == Action.WALKING) return 1f;
         return clamp(1f + squashPos * 0.38f, 0.84f, 1.18f);
     }
 
     float scaleY() {
+        if (frontFacing() && action == Action.WALKING) return 1f;
         return clamp(1f - squashPos * 0.35f, 0.84f, 1.18f);
     }
 
@@ -260,7 +311,7 @@ final class OrchardDoro {
         if (safeDt <= 0f) return;
 
         animTime += safeDt;
-        stateTimer += safeDt;
+        if (!frontFacing() || dropHeight <= 0f) stateTimer += safeDt;
 
         // Smooth 3D-card horizontal turning
         float targetFacing = facingRight ? 1f : -1f;
@@ -294,7 +345,8 @@ final class OrchardDoro {
             if (dropHeight <= 0f) {
                 dropHeight = 0f;
                 dropVel = 0f;
-                impulseSquash(4.2f);
+                impulseSquash(frontFacing() ? 2.8f : 4.2f);
+                if (frontFacing() && action == Action.HAPPY) burstEmotes(3);
                 spawnDustPuff(xRatio - 0.032f, yRatio + 0.006f);
                 spawnDustPuff(xRatio + 0.032f, yRatio + 0.006f);
             }
@@ -358,10 +410,10 @@ final class OrchardDoro {
             }
             case HAPPY -> {
                 currentSpeed = 0f;
-                int hopCount = (int) (stateTimer * HAPPY_HOP_RATE);
+                int hopCount = (int) happyPhase();
                 if (hopCount > lastHappyHopCount) {
                     lastHappyHopCount = hopCount;
-                    impulseSquash(3.6f);
+                    impulseSquash(frontFacing() ? (hopCount == 1 ? 2.7f : 1.6f) : 3.6f);
                     spawnDustPuff(xRatio - 0.025f, yRatio + 0.005f);
                     spawnDustPuff(xRatio + 0.025f, yRatio + 0.005f);
                 }
@@ -464,11 +516,12 @@ final class OrchardDoro {
     private void planStandBesideSpot(int treeIdx, float spotX, float spotY,
                                      boolean water, boolean happy, boolean admire) {
         float side = xRatio <= spotX ? -1f : 1f;
-        float standX = clamp(spotX + side * 0.14f, MIN_X, MAX_X);
-        if (Math.abs(standX - spotX) < 0.08f) {
-            standX = clamp(spotX - side * 0.14f, MIN_X, MAX_X);
+        float distance = frontFacing() && water ? wateringDistance : 0.14f;
+        float standX = clamp(spotX + side * distance, MIN_X, MAX_X);
+        if (Math.abs(standX - spotX) < Math.min(0.08f, distance * 0.8f)) {
+            standX = clamp(spotX - side * distance, MIN_X, MAX_X);
         }
-        float standY = clamp(spotY + 0.015f, MIN_Y, MAX_Y);
+        float standY = clamp(spotY + (frontFacing() && water ? 0.005f : 0.015f), MIN_Y, MAX_Y);
         targetXRatio = standX;
         targetYRatio = standY;
         targetTreeIndex = treeIdx;
@@ -489,6 +542,8 @@ final class OrchardDoro {
     }
 
     private void enterWalking() {
+        stopPour();
+        if (frontFacing() && action != Action.WALKING) gaitPhase = 0f;
         action = Action.WALKING;
         stateTimer = 0f;
         stateDuration = 12f;
@@ -500,7 +555,7 @@ final class OrchardDoro {
         float dx = targetXRatio - xRatio;
         float dy = targetYRatio - yRatio;
         float dist = (float) Math.hypot(dx, dy);
-        if (dist < 0.012f) {
+        if (dist < (frontFacing() ? 0.003f : 0.012f)) {
             xRatio = clamp(targetXRatio, MIN_X, MAX_X);
             yRatio = clamp(targetYRatio, MIN_Y, MAX_Y);
             currentSpeed = 0f;
@@ -541,12 +596,13 @@ final class OrchardDoro {
         }
 
         // Advance 4-phase gait proportionally to speed
-        gaitPhase = (gaitPhase + (currentSpeed / WALK_SPEED) * 2.15f * dt) % 1f;
-        int contact = (gaitPhase >= 0.30f && gaitPhase < 0.50f) ? 1
-                : (gaitPhase >= 0.80f ? 2 : 0);
+        float cadence = frontFacing() ? 1.65f : 2.15f;
+        gaitPhase = (gaitPhase + (currentSpeed / WALK_SPEED) * cadence * dt) % 1f;
+        int frame = walkFrameIndex();
+        int contact = frame == 1 || frame == 3 ? frame : 0;
         if (contact != 0 && contact != lastGaitContact) {
             lastGaitContact = contact;
-            impulseSquash(1.1f);
+            if (!frontFacing()) impulseSquash(1.1f);
             spawnDustPuff(xRatio + (facingRight ? -0.028f : 0.028f), yRatio + 0.004f);
         } else if (contact == 0) {
             lastGaitContact = 0;
@@ -585,6 +641,7 @@ final class OrchardDoro {
     }
 
     private void startHappy(float duration) {
+        stopPour();
         action = Action.HAPPY;
         stateTimer = 0f;
         stateDuration = duration;
@@ -592,8 +649,17 @@ final class OrchardDoro {
         arriveWater = false;
         arriveHappy = false;
         arriveAdmire = false;
-        impulseSquash(-3.0f);
-        burstEmotes(3);
+        if (!frontFacing() || dropHeight <= 0f) {
+            impulseSquash(frontFacing() ? 2.2f : -3.0f);
+            burstEmotes(3);
+        }
+    }
+
+    private void stopPour() {
+        // Drops use local coordinates, so don't carry them away on an interruption.
+        if (frontFacing() && action == Action.WATERING) {
+            for (WaterDrop drop : waterDrops) drop.active = false;
+        }
     }
 
     private void updateWatering(float dt, List<TreeSpot> trees) {
@@ -612,8 +678,8 @@ final class OrchardDoro {
         }
         lastPourDip = dip;
 
-        waterEmitTimer += dt;
-        float interval = dip ? 0.11f : 0.22f;
+        waterEmitTimer = frontFacing() && !dip ? 0f : waterEmitTimer + dt;
+        float interval = frontFacing() ? 0.09f : (dip ? 0.11f : 0.22f);
         if (waterEmitTimer >= interval) {
             waterEmitTimer = 0f;
             spawnWaterDrop(dip);
@@ -641,10 +707,22 @@ final class OrchardDoro {
             if (d.active) continue;
             d.active = true;
             d.splashed = false;
-            float tiltOffsetX = dipping ? -0.022f : 0f;
-            float tiltOffsetY = dipping ? 0.024f : 0f;
-            d.lx = -0.259f + tiltOffsetX + (nextFloat() - 0.5f) * 0.024f;
-            d.ly = -0.247f + tiltOffsetY + (nextFloat() - 0.5f) * 0.024f;
+            if (frontFacing()) {
+                // Tipped spout relative to the feet in each character’s source frame.
+                // Drops share the sprite's scale and mirror, but not its rotation.
+                boolean fish = gardener == Gardener.FISH;
+                float x = fish ? -129f / 424f : -90f / 320f;
+                float y = (fish ? -88f / 424f : -43f / 320f) - BODY_PIVOT_Y;
+                double angle = Math.toRadians(renderTiltDeg());
+                float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                d.lx = x * cos - y * sin;
+                d.ly = BODY_PIVOT_Y + x * sin + y * cos;
+            } else {
+                float tiltOffsetX = dipping ? -0.022f : 0f;
+                float tiltOffsetY = dipping ? 0.024f : 0f;
+                d.lx = -0.259f + tiltOffsetX + (nextFloat() - 0.5f) * 0.024f;
+                d.ly = -0.247f + tiltOffsetY + (nextFloat() - 0.5f) * 0.024f;
+            }
             d.vx = (dipping ? -0.40f : -0.30f) - nextFloat() * 0.22f;
             d.vy = -0.14f + nextFloat() * 0.15f;
             d.age = 0f;
@@ -778,6 +856,7 @@ final class OrchardDoro {
     }
 
     void startDrag() {
+        stopPour();
         action = Action.CARRIED;
         targetTreeIndex = -1;
         arriveWater = false;
@@ -802,8 +881,12 @@ final class OrchardDoro {
     }
 
     void endDrag(List<TreeSpot> trees) {
+        endDrag(trees, false);
+    }
+
+    void endDrag(List<TreeSpot> trees, boolean reducedMotion) {
         // Release from current lift height so gravity carries Doro down with a landing bounce
-        dropHeight = Math.max(0.06f, liftAmount * 0.16f);
+        dropHeight = reducedMotion ? 0f : Math.max(0.06f, liftAmount * 0.16f);
         dropVel = 0f;
         List<TreeSpot> safeTrees = trees == null ? List.of() : trees;
         if (safeTrees.isEmpty()) {

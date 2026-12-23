@@ -110,7 +110,7 @@ final class OrchardSceneView extends View {
     private final List<PlantedTree> lastActiveSnapshot = new ArrayList<>();
     private final AtmosphericMote[] motes = new AtmosphericMote[MOTE_COUNT];
     private final BreezeLeaf[] breezeLeaves = new BreezeLeaf[BREEZE_COUNT];
-    private final OrchardDoro doro = new OrchardDoro();
+    private OrchardDoro doro = new OrchardDoro();
 
     private int lastTotalHarvested = -1;
     private Runnable onTap;
@@ -129,11 +129,16 @@ final class OrchardSceneView extends View {
         frameScheduled = false;
         if (!isAttachedToWindow() || getVisibility() != VISIBLE) return;
         long now = System.currentTimeMillis();
-        float dt = lastTickMs == 0L ? 0.016f : Math.min(0.05f, Math.max(0.001f, (now - lastTickMs) / 1000f));
+        float elapsed = lastTickMs == 0L ? 0.016f : Math.max(0.001f, (now - lastTickMs) / 1000f);
+        float dt = Math.min(0.05f, elapsed);
         lastTickMs = now;
         sceneTimeSec += dt;
         advanceBreezeLeaves(dt);
-        doro.update(dt, doroTreeSpots, RedeemUi.reducedMotion(getContext()));
+        // Preserve step timing on slower displays without taking large physics steps.
+        float motionDt = doro.frontFacing() ? Math.min(0.15f, elapsed) : dt;
+        int steps = (int) Math.ceil(motionDt / 0.05f);
+        boolean reduced = RedeemUi.reducedMotion(getContext());
+        for (int i = 0; i < steps; i++) doro.update(motionDt / steps, doroTreeSpots, reduced);
         invalidate();
         syncAnimationLoop();
     };
@@ -163,6 +168,31 @@ final class OrchardSceneView extends View {
 
     void setOnTap(Runnable listener) {
         this.onTap = listener;
+    }
+
+    void setGardener(String id, boolean greet) {
+        OrchardDoro.Gardener gardener = switch (id) {
+            case FocusState.GARDENER_PHOEBE -> OrchardDoro.Gardener.PHOEBE;
+            case FocusState.GARDENER_FISH -> OrchardDoro.Gardener.FISH;
+            default -> OrchardDoro.Gardener.DORO;
+        };
+        if (gardener == doro.gardener) return;
+        // Keep the spot, but don't inherit the previous gardener's pose or particles.
+        OrchardDoro next = new OrchardDoro();
+        next.gardener = gardener;
+        next.setSceneSize(getWidth(), getHeight());
+        next.xRatio = doro.xRatio;
+        next.yRatio = doro.yRatio;
+        next.facingRight = doro.facingRight;
+        next.facingScale = next.facingRight ? 1f : -1f;
+        doro = next;
+        if (next.frontFacing() && greet && !RedeemUi.reducedMotion(getContext())) doro.triggerHappy();
+        invalidate();
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        doro.setSceneSize(w, h);
     }
 
     void setOrchard(List<PlantedTree> activeTrees, Map<String, Integer> harvestedCounts) {
@@ -468,7 +498,7 @@ final class OrchardSceneView extends View {
         }
         if (action == MotionEvent.ACTION_CANCEL) {
             if (draggingDoro) {
-                doro.endDrag(doroTreeSpots);
+                doro.endDrag(doroTreeSpots, RedeemUi.reducedMotion(getContext()));
                 draggingDoro = false;
                 invalidate();
             }
@@ -478,7 +508,7 @@ final class OrchardSceneView extends View {
         }
         if (action == MotionEvent.ACTION_UP) {
             if (draggingDoro) {
-                doro.endDrag(doroTreeSpots);
+                doro.endDrag(doroTreeSpots, RedeemUi.reducedMotion(getContext()));
                 draggingDoro = false;
                 touchOnDoro = false;
                 downInside = false;
