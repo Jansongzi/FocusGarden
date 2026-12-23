@@ -500,7 +500,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             boolean reopenSettings = rulesFromSettings;
             rulesFromSettings = false;
             switchTab(rulesParentTab);
-            if (reopenSettings) main.postDelayed(this::openSettings, 220);
+            if (reopenSettings) main.postDelayed(() -> openSettings(true), 50);
         } else {
             switchTab(0);
         }
@@ -1419,7 +1419,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private void syncThemeAtmosphere() {
         if (themeAtmosphereView == null || state == null) return;
-        boolean hideAtmos = tab == ABSTINENCE_PAGE;
+        boolean hideAtmos = false;
         themeAtmosphereView.setVisibility(hideAtmos ? View.GONE : View.VISIBLE);
         if (themeAtmosphereView.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
             int desiredH = topInset + dp(this, 240);
@@ -1437,10 +1437,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         syncThemeAtmosphere();
         clearHomeRefs();
         pages.removeAllViews();
-        boolean edgeToEdge = tab == 0 || tab == ABSTINENCE_PAGE;
+        boolean edgeToEdge = tab == 0;
         int side = edgeToEdge ? 0 : dp(this, 16);
         int top = edgeToEdge ? 0 : topInset + dp(this, 14);
-        int bottom = tab == ABSTINENCE_PAGE ? 0 : dp(this, 24);
+        int bottom = dp(this, 24);
         pages.setPadding(side, top, side, bottom);
         if (tab == 0) {
             if (homeScrim != null && homeScrim.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
@@ -2792,8 +2792,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     "确认开启自律倒计时？", disciplineCountdownRisk(minutes),
                     "再想想", "开始倒计时", startSession);
         });
-        timerConfirmation = bottomSheet(this, "选择计时分类",
-                action + " · " + disciplineStopHint(mode) + "。计时期间可用正向学习和全局白名单应用。", sheetBody, false);
+        timerConfirmation = bottomSheet(this, "选择计时分类", action, sheetBody, false,
+                "计时说明", disciplineStopHint(mode) + "。计时期间可用正向学习和全局白名单应用。");
         timerConfirmation.setOnDismissListener(dialog -> {
             if (timerConfirmation == dialog) timerConfirmation = null;
         });
@@ -3475,10 +3475,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 }
             }
             if (redeemVoucherCaptionTv != null) {
-                String cap = layFlat ? "躺平模式 · 受限额度放开，今日暂停兑换"
-                        : s.readySourceCount() > 0 ? s.readySourceCount() + " 项正向行为已产生奖励"
-                        : "完成正向行为后可在此一键领取";
-                setTextIfChanged(redeemVoucherCaptionTv, cap);
+                if (layFlat) {
+                    setTextIfChanged(redeemVoucherCaptionTv, "躺平模式 · 受限额度放开，今日暂停兑换");
+                    redeemVoucherCaptionTv.setVisibility(View.VISIBLE);
+                } else if (s.readySourceCount() > 0) {
+                    setTextIfChanged(redeemVoucherCaptionTv, s.readySourceCount() + " 项正向行为已产生奖励");
+                    redeemVoucherCaptionTv.setVisibility(View.VISIBLE);
+                } else {
+                    redeemVoucherCaptionTv.setVisibility(View.GONE);
+                }
             }
             syncRedeemCardButton("apps", s.learningMs(), layFlat && state.pendingLearningMs >= FocusState.MINUTE);
             FocusState.Day todayStats = state.day(today.toString());
@@ -3855,95 +3860,114 @@ public final class MainActivity extends Activity implements SensorEventListener 
             openedAbstinenceDetailId = null;
         }
 
-        abstinenceGardenHero = new AbstinenceUi.GardenHeroCard(this, state, () -> {
+        LinearLayout absHeader = row(this);
+        absHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView absTitle = text(this, "戒断", 26, INK, true);
+        if (Build.VERSION.SDK_INT >= 28) absTitle.setAccessibilityHeading(true);
+        weight(absHeader, absTitle);
+
+        LinearLayout newPill = row(this);
+        newPill.setGravity(Gravity.CENTER_VERTICAL);
+        newPill.setBackground(touch(this, BLUE_SOFT, 12));
+        newPill.setPadding(dp(this, 11), dp(this, 7), dp(this, 11), dp(this, 7));
+        newPill.addView(iconView(this, R.drawable.ic_plus, 14, BLUE));
+        space(newPill, 4);
+        TextView newPillTv = text(this, "新建", 12, BLUE, true);
+        newPillTv.setSingleLine(true);
+        newPill.addView(newPillTv);
+        newPill.setMinimumHeight(dp(this, 34));
+        newPill.setOnClickListener(v -> {
+            tapHaptic(v);
             if (!state.canAddAbstinence()) {
                 toast("最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标");
                 return;
             }
             FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed);
         });
+        absHeader.addView(newPill);
+        space(absHeader, 8);
+        absHeader.addView(pageSettingsButton(), dp(this, 38), dp(this, 38));
+        pages.addView(absHeader);
+        gap(pages, 10);
+
+        abstinenceGardenHero = new AbstinenceUi.GardenHeroCard(this, state, () -> {
+            if (!state.canAddAbstinence()) {
+                toast("最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标");
+                return;
+            }
+            FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed);
+        }, this::changed);
         pages.addView(abstinenceGardenHero, -1, -2);
-
-        LinearLayout sheetDrawer = column(this);
-        sheetDrawer.setBackground(AbstinenceUi.sheetDrawerBg(this));
-        sheetDrawer.setPadding(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 24));
-        LinearLayout.LayoutParams drawerLp = new LinearLayout.LayoutParams(-1, -2);
-        drawerLp.topMargin = -dp(this, 26);
-        pages.addView(sheetDrawer, drawerLp);
-
-        View handle = new View(this);
-        handle.setBackground(shape(this, LINE, 99));
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(this, 36), dp(this, 4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        sheetDrawer.addView(handle, handleLp);
-        gap(sheetDrawer, 12);
-
-        sheetDrawer.addView(abstinenceGardenHero.buildMetricsStrip(this), -1, -2);
-        gap(sheetDrawer, 16);
+        gap(pages, 14);
 
         if (state.abstinences.isEmpty()) {
-            LinearLayout emptyZone = column(this);
-            emptyZone.setGravity(Gravity.CENTER_HORIZONTAL);
-            emptyZone.setPadding(dp(this, 12), dp(this, 20), dp(this, 12), dp(this, 22));
-            emptyZone.addView(new AbstinenceUi.EmptySeedIllustrationView(this), dp(this, 124), dp(this, 96));
-            gap(emptyZone, 8);
+            LinearLayout emptyCard = surfaceCard();
+            emptyCard.setGravity(Gravity.CENTER_HORIZONTAL);
+            emptyCard.setPadding(dp(this, 18), dp(this, 22), dp(this, 18), dp(this, 20));
+            emptyCard.addView(new AbstinenceUi.EmptySeedIllustrationView(this), dp(this, 128), dp(this, 98));
+            gap(emptyCard, 8);
             TextView emptyTitle = text(this, "改变，从一颗种子开始", 16, INK, true);
             emptyTitle.setGravity(Gravity.CENTER);
-            emptyZone.addView(emptyTitle);
-            gap(emptyZone, 4);
-            TextView emptySub = text(this, "选择一个想要改变的习惯\n让每一次坚持，都成为成长的养分", 12.5f, MUTED, false);
+            emptyCard.addView(emptyTitle);
+            gap(emptyCard, 4);
+            TextView emptySub = text(this, "选择一个想要改变的习惯", 12.5f, MUTED, false);
             emptySub.setGravity(Gravity.CENTER);
             emptySub.setLineSpacing(dp(this, 2), 1.35f);
-            emptyZone.addView(emptySub);
-            sheetDrawer.addView(emptyZone, -1, -2);
+            emptyCard.addView(emptySub);
+            gap(emptyCard, 16);
 
-            RedeemUi.Pressable3DButton startChallengeBtn =
-                    new RedeemUi.Pressable3DButton(this, 44, 14, 15, 16, R.drawable.ic_plus);
-            startChallengeBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "开启新的戒断挑战");
-            startChallengeBtn.setActionListener(() -> {
-                tapHaptic(startChallengeBtn);
+            TextView startChallengeBtn = primaryButton(this, "开启新的戒断挑战");
+            startChallengeBtn.setMinHeight(dp(this, 44));
+            startChallengeBtn.setOnClickListener(v -> {
+                tapHaptic(v);
                 AbstinenceUi.showAddChallengeSheet(this, state, this::startAbstinencePreset,
                         () -> FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed));
             });
             abstinenceGuideTarget = startChallengeBtn;
-            sheetDrawer.addView(startChallengeBtn, -1, -2);
+            emptyCard.addView(startChallengeBtn, -1, -2);
+            pages.addView(emptyCard, -1, -2);
         } else {
             LinearLayout secHead = row(this);
             secHead.setGravity(Gravity.CENTER_VERTICAL);
-            weight(secHead, AbstinenceUi.sectionAccentHeading(this, "我的戒断", null));
+            TextView secTitle = text(this, "我的戒断", 16, INK, true);
+            if (Build.VERSION.SDK_INT >= 28) secTitle.setAccessibilityHeading(true);
+            weight(secHead, secTitle);
             TextView countPill = text(this, "进行中 " + state.abstinences.size() + " / " + FocusState.MAX_ACTIVE_ABSTINENCES,
                     12, BLUE, true);
             countPill.setFontFeatureSettings("tnum");
             countPill.setSingleLine(true);
-            countPill.setBackground(AbstinenceUi.softTagPill(this, BLUE_SOFT, blueStroke(), 10));
+            countPill.setBackground(shape(this, BLUE_SOFT, 10));
             countPill.setPadding(dp(this, 10), dp(this, 4), dp(this, 10), dp(this, 4));
             secHead.addView(countPill);
-            sheetDrawer.addView(secHead);
-            gap(sheetDrawer, 10);
+            pages.addView(secHead);
+            gap(pages, 10);
 
             for (FocusState.Abstinence item : state.abstinences.values()) {
                 AbstinenceUi.ActiveAbstinenceCard card = new AbstinenceUi.ActiveAbstinenceCard(
                         this, state, item, picked -> openAbstinenceDetail(picked.id), this::changed);
                 if (abstinenceGuideTarget == null) abstinenceGuideTarget = card;
                 liveAbstinenceCards.add(card);
-                sheetDrawer.addView(card);
-                gap(sheetDrawer, 12);
+                pages.addView(card);
+                gap(pages, 10);
             }
-            gap(sheetDrawer, 2);
+            gap(pages, 4);
 
-            RedeemUi.Pressable3DButton addMoreBtn = new RedeemUi.Pressable3DButton(this, 44, 14, 15, 16, R.drawable.ic_plus);
+            TextView addMoreBtn;
             if (state.canAddAbstinence()) {
-                addMoreBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "添加更多挑战");
-                addMoreBtn.setActionListener(() -> {
-                    tapHaptic(addMoreBtn);
+                addMoreBtn = secondaryButton(this, "添加更多挑战");
+                addMoreBtn.setMinHeight(dp(this, 44));
+                addMoreBtn.setOnClickListener(v -> {
+                    tapHaptic(v);
                     AbstinenceUi.showAddChallengeSheet(this, state, this::startAbstinencePreset,
                             () -> FocusSheets.showAbstinenceEditor(this, state, null, null, this::changed));
                 });
             } else {
-                addMoreBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED,
-                        "已达同时进行上限（" + state.abstinences.size() + "/" + FocusState.MAX_ACTIVE_ABSTINENCES + "）");
+                addMoreBtn = pillButton(this,
+                        "已达同时进行上限（" + state.abstinences.size() + "/" + FocusState.MAX_ACTIVE_ABSTINENCES + "）",
+                        BLUE_DISABLED_BG, BLUE_DISABLED_TEXT, 14, 44);
+                addMoreBtn.setEnabled(false);
             }
-            sheetDrawer.addView(addMoreBtn, -1, -2);
+            pages.addView(addMoreBtn, -1, -2);
         }
     }
 
@@ -4030,9 +4054,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 if (!first) FocusSheets.addGroupDivider(switchGroup);
                 first = false;
                 switchGroup.addView(FocusSheets.groupedNavRow(this,
-                        AbstinenceUi.iconForIndex(project.iconIndex),
-                        AbstinenceUi.badgeBg(project.iconIndex),
-                        AbstinenceUi.badgeTint(project.iconIndex),
+                        0, 0, 0,
                         project.name, null, null, 0, 0, null, () -> {
                             if (panel[0] != null) panel[0].dismiss();
                             openAbstinenceDetail(project.id);
@@ -4083,7 +4105,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private void insights() {
         LinearLayout head = row(this);
         LinearLayout titleBox = row(this);
-        TextView h = text(this, "使用洞察", 26, INK, true);
+        TextView h = text(this, "洞察", 26, INK, true);
         if (Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
         titleBox.addView(h);
         weight(head, titleBox);
@@ -4123,8 +4145,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private void insightsStats(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
         long now = System.currentTimeMillis();
-        LinearLayout summary = surfaceCard();
-        DisciplineInsights.populate(this, summary, state, today, now, disciplinePeriod, customDisciplineRange, period -> {
+        DisciplineInsights.populate(this, target, state, today, now, disciplinePeriod, customDisciplineRange, period -> {
             if (disciplinePeriod == period) return;
             disciplinePeriod = period;
             redraw();
@@ -4133,18 +4154,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
             disciplinePeriod = DisciplineInsights.Period.CUSTOM;
             redraw();
         }));
-        target.addView(summary);
         gap(target, 12);
 
         LinearLayout week = surfaceCard();
         LinearLayout weekLabel = row(this);
-        weight(weekLabel, text(this, "最近 7 天", 17, INK, true));
-        TextView dateChip = text(this, selected.format(DATE), 12, BLUE, true);
+        weekLabel.setGravity(Gravity.CENTER_VERTICAL);
+        weight(weekLabel, text(this, "最近 7 天", 16, INK, true));
+        TextView dateChip = text(this, selected.format(DATE), 11.5f, BLUE, true);
+        dateChip.setFontFeatureSettings("tnum");
         dateChip.setBackground(shape(this, BLUE_SOFT, 8));
         dateChip.setPadding(dp(this, 8), dp(this, 4), dp(this, 8), dp(this, 4));
         weekLabel.addView(dateChip);
         week.addView(weekLabel);
-        gap(week, 14);
+        gap(week, 12);
 
         long max = FocusState.MINUTE;
         for (int i = 0; i < 7; i++) {
@@ -4162,9 +4184,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             boolean picked = offset == dayOffset;
             col.setBackground(touch(this, picked ? BLUE_SOFT : CARD, 11));
             col.setPadding(0, dp(this, 6), 0, dp(this, 4));
-            col.addView(new InsightChart(this, day, max), -1, dp(this, 92));
+            col.addView(new InsightChart(this, day, max), -1, dp(this, 84));
             gap(col, 5);
             TextView dayName = text(this, date.format(shortDate), 11, picked ? BLUE : MUTED, picked);
+            dayName.setFontFeatureSettings("tnum");
             dayName.setGravity(Gravity.CENTER);
             dayName.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             col.addView(dayName, -1, -2);
@@ -4179,42 +4202,36 @@ public final class MainActivity extends Activity implements SensorEventListener 
             weight(chart, col);
         }
         week.addView(chart);
-        gap(week, 12);
+        gap(week, 10);
 
         LinearLayout key = row(this);
-        chartKey(key, "自律时长", BLUE);
+        chartKey(key, "自律", BLUE);
         chartKey(key, "学习", GREEN);
         chartKey(key, "限制应用", AMBER);
         week.addView(key);
+        gap(week, 12);
+
+        // Integrated compact 3-column strip for selected day
+        LinearLayout dayStrip = row(this);
+        dayStrip.setGravity(Gravity.CENTER_VERTICAL);
+        dayStrip.setBackground(shape(this, SURFACE_SUBTLE, 14));
+        dayStrip.setPadding(dp(this, 6), dp(this, 10), dp(this, 6), dp(this, 10));
+        addInsightStatCol(dayStrip, "自律", duration(selectedDay.focusMs + selectedDay.offlineMs), BLUE, true);
+        addInsightStatCol(dayStrip, "收入", duration(selectedDay.earnedMs), GREEN, true);
+        addInsightStatCol(dayStrip, "支出", duration(selectedDay.spentMs), AMBER, false);
+        week.addView(dayStrip, -1, -2);
+
         target.addView(week);
-        gap(target, 12);
+        gap(target, 14);
 
-        LinearLayout grid1 = row(this);
-        grid1.addView(metricTile("兑换收入", duration(selectedDay.earnedMs), BLUE_SOFT, BLUE),
-                new LinearLayout.LayoutParams(0, -2, 1f));
-        space(grid1, 10);
-        grid1.addView(metricTile("兑换支出", duration(selectedDay.spentMs), AMBER_SOFT, AMBER),
-                new LinearLayout.LayoutParams(0, -2, 1f));
-        target.addView(grid1);
-        gap(target, 10);
-
-        LinearLayout grid2 = row(this);
-        grid2.addView(metricTile("自律模式时长", duration(selectedDay.focusMs + selectedDay.offlineMs), GREEN_SOFT, GREEN),
-                new LinearLayout.LayoutParams(0, -2, 1f));
-        space(grid2, 10);
-        grid2.addView(metricTile("戒断达标与步数", state.totalAbstinenceCompleted() + " 次 · " + selectedDay.steps + " 步",
-                PURPLE_SOFT, PURPLE), new LinearLayout.LayoutParams(0, -2, 1f));
-        target.addView(grid2);
-        gap(target, 18);
-
-        target.addView(text(this, "应用时长", 18, INK, true));
+        target.addView(text(this, "应用时长", 16, INK, true));
         gap(target, 10);
 
         var entries = new ArrayList<>(selectedDay.usage.entrySet());
         entries.sort(java.util.Map.Entry.comparingByValue(Comparator.reverseOrder()));
         LinearLayout detail = surfaceCard();
         if (entries.isEmpty()) {
-            detail.addView(text(this, "暂无应用使用记录", 13, MUTED, false));
+            detail.addView(text(this, "当天暂无应用使用记录", 13, MUTED, false));
         } else {
             long topUsage = Math.max(1L, entries.get(0).getValue());
             for (int i = 0; i < entries.size(); i++) {
@@ -4223,10 +4240,12 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 boolean isLearn = rule != null && rule.category() == FocusState.Category.LEARNING;
 
                 LinearLayout r = row(this);
+                r.setGravity(Gravity.CENTER_VERTICAL);
                 r.addView(appIcon(this, entry.getKey(), 34, 9));
                 space(r, 10);
                 LinearLayout info = column(this);
                 LinearLayout topLine = row(this);
+                topLine.setGravity(Gravity.CENTER_VERTICAL);
                 weight(topLine, text(this, rule == null ? resolveAppLabel(entry.getKey()) : rule.label(), 14, INK, true));
                 if (rule != null) {
                     TextView cat = text(this, isLearn ? "学习" : "限制", 10, isLearn ? GREEN : BLUE, true);
@@ -4235,13 +4254,15 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     topLine.addView(cat);
                     space(topLine, 6);
                 }
-                topLine.addView(text(this, duration(entry.getValue()), 13, INK, true));
+                TextView durTv = text(this, duration(entry.getValue()), 13, INK, true);
+                durTv.setFontFeatureSettings("tnum");
+                topLine.addView(durTv);
                 info.addView(topLine);
                 gap(info, 5);
                 CapsuleBar bar = new CapsuleBar(this);
                 bar.setColors(LINE, isLearn ? GREEN : BLUE);
                 bar.setProgress((float) entry.getValue() / topUsage);
-                info.addView(bar, -1, dp(this, 5));
+                info.addView(bar, -1, dp(this, 4));
                 weight(r, info);
                 detail.addView(r);
                 if (i + 1 < entries.size()) gap(detail, 12);
@@ -4250,14 +4271,47 @@ public final class MainActivity extends Activity implements SensorEventListener 
         target.addView(detail);
     }
 
+    private void addInsightStatCol(LinearLayout container, String label, String value, int accent, boolean dividerAfter) {
+        LinearLayout col = column(this);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView valTv = text(this, value, 14.5f, accent, true);
+        valTv.setFontFeatureSettings("tnum");
+        valTv.setGravity(Gravity.CENTER);
+        col.addView(valTv);
+        gap(col, 2);
+        TextView capTv = text(this, label, 11, MUTED, false);
+        capTv.setGravity(Gravity.CENTER);
+        col.addView(capTv);
+        weight(container, col);
+        if (dividerAfter) {
+            View rule = new View(this);
+            rule.setBackgroundColor(BORDER);
+            container.addView(rule, dp(this, 1), dp(this, 24));
+        }
+    }
+
     private void insightsTimeline(LinearLayout target, LocalDate today, LocalDate selected, FocusState.Day selectedDay) {
         LinearLayout dateNav = row(this);
         dateNav.setBackground(cardBg(this, CARD, BORDER, 16));
         dateNav.setPadding(dp(this, 10), dp(this, 8), dp(this, 10), dp(this, 8));
 
-        TextView prevBtn = pillButton(this, "← 前一天", SURFACE_SUBTLE, INK, 10, 34);
-        prevBtn.setSingleLine(true);
-        prevBtn.setEnabled(dayOffset < 6);
+        boolean canPrev = dayOffset < 6;
+        LinearLayout prevBtn = row(this);
+        prevBtn.setGravity(Gravity.CENTER);
+        prevBtn.setMinimumHeight(dp(this, 34));
+        prevBtn.setPadding(dp(this, 10), dp(this, 6), dp(this, 12), dp(this, 6));
+        prevBtn.setBackground(touch(this, SURFACE_SUBTLE, 10));
+        prevBtn.setAlpha(canPrev ? 1f : 0.55f);
+        prevBtn.setEnabled(canPrev);
+        prevBtn.setFocusable(canPrev);
+        ImageView prevIcon = iconView(this, R.drawable.ic_chevron_right, 14, canPrev ? INK : MUTED);
+        prevIcon.setRotation(180f);
+        prevBtn.addView(prevIcon);
+        space(prevBtn, 3);
+        TextView prevLabel = text(this, "前一天", 13, canPrev ? INK : MUTED, true);
+        prevLabel.setSingleLine(true);
+        prevBtn.addView(prevLabel);
+        prevBtn.setContentDescription("前一天");
         prevBtn.setOnClickListener(v -> {
             if (dayOffset < 6) {
                 tapHaptic(v);
@@ -4265,13 +4319,28 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 redraw();
             }
         });
+
         TextView centerDate = text(this, selected.equals(today) ? "今天 · " + selected.format(DATE) : selected.format(DATE),
                 14, INK, true);
+        centerDate.setFontFeatureSettings("tnum");
         centerDate.setSingleLine(true);
         centerDate.setGravity(Gravity.CENTER);
-        TextView nextBtn = pillButton(this, "后一天 →", SURFACE_SUBTLE, dayOffset > 0 ? INK : MUTED, 10, 34);
-        nextBtn.setSingleLine(true);
-        nextBtn.setEnabled(dayOffset > 0);
+
+        boolean canNext = dayOffset > 0;
+        LinearLayout nextBtn = row(this);
+        nextBtn.setGravity(Gravity.CENTER);
+        nextBtn.setMinimumHeight(dp(this, 34));
+        nextBtn.setPadding(dp(this, 12), dp(this, 6), dp(this, 10), dp(this, 6));
+        nextBtn.setBackground(touch(this, SURFACE_SUBTLE, 10));
+        nextBtn.setAlpha(canNext ? 1f : 0.55f);
+        nextBtn.setEnabled(canNext);
+        nextBtn.setFocusable(canNext);
+        TextView nextLabel = text(this, "后一天", 13, canNext ? INK : MUTED, true);
+        nextLabel.setSingleLine(true);
+        nextBtn.addView(nextLabel);
+        space(nextBtn, 3);
+        nextBtn.addView(iconView(this, R.drawable.ic_chevron_right, 14, canNext ? INK : MUTED));
+        nextBtn.setContentDescription("后一天");
         nextBtn.setOnClickListener(v -> {
             if (dayOffset > 0) {
                 tapHaptic(v);
@@ -4289,10 +4358,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LinearLayout stream = surfaceCard();
         if (selectedDay.events.isEmpty()) {
             stream.setGravity(Gravity.CENTER_HORIZONTAL);
-            stream.setPadding(dp(this, 20), dp(this, 26), dp(this, 20), dp(this, 26));
-            stream.addView(iconBadge(this, R.drawable.ic_timeline, BLUE_SOFT, BLUE, 44, 22, 14));
-            gap(stream, 10);
-            stream.addView(text(this, "这一天还没有时间线记录", 15, INK, true));
+            stream.setPadding(dp(this, 20), dp(this, 20), dp(this, 20), dp(this, 20));
+            stream.addView(text(this, "当天暂无记录", 13.5f, MUTED, false));
         } else {
             for (int i = selectedDay.events.size() - 1; i >= 0; i--) {
                 FocusState.Event ev = selectedDay.events.get(i);
@@ -4318,13 +4385,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 };
 
                 LinearLayout row = row(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
                 View dot = new View(this);
                 dot.setBackground(shape(this, accent, 5));
-                row.addView(dot, dp(this, 9), dp(this, 9));
+                row.addView(dot, dp(this, 8), dp(this, 8));
                 space(row, 10);
 
                 String hm = Instant.ofEpochMilli(ev.timeMs()).atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_HM);
-                row.addView(text(this, hm, 12, MUTED, true));
+                TextView timeTv = text(this, hm, 12, MUTED, true);
+                timeTv.setFontFeatureSettings("tnum");
+                row.addView(timeTv);
                 space(row, 10);
 
                 LinearLayout copy = column(this);
@@ -4336,12 +4406,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     boolean pos = ev.deltaMs() > 0;
                     TextView delta = text(this, (pos ? "+" : "-") + duration(Math.abs(ev.deltaMs())),
                             11, pos ? accent : INK_SUB, true);
+                    delta.setFontFeatureSettings("tnum");
                     delta.setBackground(shape(this, soft, 8));
                     delta.setPadding(dp(this, 8), dp(this, 4), dp(this, 8), dp(this, 4));
                     row.addView(delta);
                 }
                 stream.addView(row);
-                if (i > 0) gap(stream, 12);
+                if (i > 0) {
+                    gap(stream, 9);
+                    View line = new View(this);
+                    line.setBackgroundColor(LINE);
+                    stream.addView(line, -1, dp(this, 1));
+                    gap(stream, 9);
+                }
             }
         }
         target.addView(stream);
@@ -4393,20 +4470,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
             onClick.run();
         });
         return card;
-    }
-
-    private LinearLayout metricTile(String label, String value, int bg, int tint) {
-        LinearLayout tile = column(this);
-        tile.setBackground(cardBg(this, CARD, BORDER, 18));
-        tile.setPadding(dp(this, 15), dp(this, 13), dp(this, 15), dp(this, 13));
-        elevate(tile, 1.5f);
-        TextView chip = text(this, label, 12, tint, true);
-        chip.setBackground(shape(this, bg, 8));
-        chip.setPadding(dp(this, 8), dp(this, 3), dp(this, 8), dp(this, 3));
-        tile.addView(chip, -2, -2);
-        gap(tile, 8);
-        tile.addView(text(this, value, 18, INK, true));
-        return tile;
     }
 
     private LinearLayout segments(String[] labels, int selected, java.util.function.IntConsumer listener) {
@@ -4490,10 +4553,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private void openSettings() {
-        Runnable reopenSettings = () -> main.post(() -> {
-            if (!isFinishing() && !isDestroyed()) openSettings();
-        });
-        FocusSheets.showSettings(this, state, KeepAliveManager.cachedStatus(this),
+        openSettings(false);
+    }
+
+    private void openSettings(boolean fastEnter) {
+        Runnable reopenSettings = () -> {
+            if (!isFinishing() && !isDestroyed()) openSettings(true);
+        };
+        FocusSheets.showSettings(this, state, KeepAliveManager.cachedStatus(this), fastEnter,
                 () -> openRules(true),
                 () -> RuleLockUi.showLockModeSheet(this, state, this::changed, reopenSettings),
                 () -> liveKeepAliveSheet = FocusSheets.showKeepAliveSheet(
@@ -4880,10 +4947,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             case FocusState.GUIDE_ABSTINENCE -> {
                 if (abstinenceGuideTarget != null) {
                     boolean empty = state.abstinences.isEmpty();
-                    String title = empty ? "开始你的戒断挑战" : "戒断进度与冲动救急";
+                    String title = empty ? "开始你的戒断挑战" : "戒断进度与果园";
                     String msg = empty
-                            ? "点这里选个模板或自定义开启戒断挑战，坚持达标领时间奖励，忍不住时还能点「冲动救急」帮你稳住～"
-                            : "这里记录你的坚持进度与奖励，忍不住时就点「冲动救急」做呼吸或短时锁机哦～";
+                            ? "点这里选个模板或自定义开启戒断挑战，坚持达标收获果实奖励～"
+                            : "这里记录你的坚持进度与树园成长，点卡片可以查看详情或写下戒断日记哦～";
                     steps.add(new OnboardingUi.GuideStep(
                             abstinenceGuideTarget,
                             R.drawable.guide_mascot_calm,

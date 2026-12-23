@@ -1125,11 +1125,22 @@ final class GardenUi {
     }
 
     static Dialog rightSheet(Activity activity, String title, View body) {
-        return edgeSheet(activity, title, null, body, true, null, null, null, true);
+        return rightSheet(activity, title, body, 240L);
+    }
+
+    static Dialog rightSheet(Activity activity, String title, View body, long enterDurationMs) {
+        return edgeSheet(activity, title, null, body, true, null, null, null, true, enterDurationMs);
     }
 
     private static Dialog edgeSheet(Activity activity, String title, String subtitle, View body, boolean scrollBody,
                                     String infoTitle, String infoMsg, View leadingAction, boolean fromRight) {
+        return edgeSheet(activity, title, subtitle, body, scrollBody, infoTitle, infoMsg, leadingAction,
+                fromRight, fromRight ? 240L : 340L);
+    }
+
+    private static Dialog edgeSheet(Activity activity, String title, String subtitle, View body, boolean scrollBody,
+                                    String infoTitle, String infoMsg, View leadingAction, boolean fromRight,
+                                    long enterDurationMs) {
         LinearLayout sheet = fromRight ? new RightSheetDragLayout(activity) : column(activity);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(fromRight ? PAPER : CARD);
@@ -1201,6 +1212,7 @@ final class GardenUi {
 
         AnimatedSheetDialog dialog = new AnimatedSheetDialog(
                 activity, sheet, fromRight, fromRight ? 1f : 0.8f, darkTheme ? 0.62f : 0.42f);
+        dialog.setEnterDurationMs(enterDurationMs);
         if (closeBtn != null) {
             closeBtn.setOnClickListener(v -> {
                 tapHaptic(v);
@@ -1321,6 +1333,10 @@ final class GardenUi {
         private final FrameLayout rootOverlay;
         private final View scrim;
         private ValueAnimator activeAnim;
+        private long enterDurationMs;
+        private long exitDurationMs = 250L;
+        private Runnable onDismissStart;
+        private boolean dismissStartFired;
         private boolean cancelableFlag = true;
         private boolean canceledOnTouchOutsideFlag = true;
         private boolean dismissing;
@@ -1333,6 +1349,7 @@ final class GardenUi {
             this.sheetView = sheetView;
             this.fromRight = fromRight;
             this.heightRatio = heightRatio;
+            this.enterDurationMs = fromRight ? 240L : 340L;
 
             requestWindowFeature(Window.FEATURE_NO_TITLE);
             super.setCancelable(true);
@@ -1467,6 +1484,26 @@ final class GardenUi {
             }
         }
 
+        void setEnterDurationMs(long ms) {
+            this.enterDurationMs = Math.max(80L, ms);
+        }
+
+        void setExitDurationMs(long ms) {
+            this.exitDurationMs = Math.max(80L, ms);
+        }
+
+        void setOnDismissStartListener(Runnable listener) {
+            this.onDismissStart = listener;
+        }
+
+        private void notifyDismissStart() {
+            if (dismissStartFired) return;
+            dismissStartFired = true;
+            Runnable listener = onDismissStart;
+            onDismissStart = null;
+            if (listener != null) listener.run();
+        }
+
         boolean isDismissing() {
             return dismissing || superDismissed;
         }
@@ -1495,6 +1532,7 @@ final class GardenUi {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             dismissing = false;
             superDismissed = false;
+            dismissStartFired = false;
             cancelActiveAnim();
             sheetView.setVisibility(View.INVISIBLE);
             scrim.setAlpha(0f);
@@ -1529,7 +1567,7 @@ final class GardenUi {
             cancelActiveAnim();
             sheetView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(340L);
+            anim.setDuration(enterDurationMs);
             anim.setInterpolator(SILK_ENTER);
             anim.addUpdateListener(a -> {
                 float f = (float) a.getAnimatedValue();
@@ -1633,18 +1671,20 @@ final class GardenUi {
                     || activity.isFinishing() || activity.isDestroyed()
                     || !isShowing() || !sheetView.isAttachedToWindow()
                     || sheetView.getWidth() <= 0 || sheetView.getHeight() <= 0) {
+                notifyDismissStart();
                 cancelActiveAnim();
                 finishSuperDismiss();
                 return;
             }
             dismissing = true;
+            notifyDismissStart();
             cancelActiveAnim();
             hideIme();
             float fromOffset = fromRight ? sheetView.getTranslationX() : sheetView.getTranslationY();
             float fromAlpha = scrim.getAlpha();
             float targetOffset = fromRight ? sheetView.getWidth() : sheetView.getHeight();
             float remainFrac = Math.max(0.2f, Math.min(1f, (targetOffset - fromOffset) / Math.max(1f, targetOffset)));
-            long dur = Math.max(120L, Math.round(250f * remainFrac));
+            long dur = Math.max(90L, Math.round(exitDurationMs * remainFrac));
             sheetView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
             anim.setDuration(dur);

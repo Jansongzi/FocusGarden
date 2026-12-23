@@ -146,7 +146,8 @@ final class BlockAppearanceSettings {
             });
         });
         body.addView(add, -1, -2);
-        bottomSheet(activity, "拦截素材库", "勾选即启用轮换 · 系统自带素材点击可预览，不可编辑", body);
+        bottomSheet(activity, "拦截素材库", null, body, true,
+                "素材库说明", "勾选即启用轮换；系统自带素材点击可预览，不可编辑。");
     }
 
     private static int customNumber(FocusState state, String id) {

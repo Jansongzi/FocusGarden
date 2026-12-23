@@ -760,7 +760,8 @@ final class EarlyWakeUi {
             });
         }));
         render[0].run();
-        editor = bottomSheet(activity, "设置明日挑战", "确认后锁定，明日按此计划执行。", body);
+        editor = bottomSheet(activity, "设置明日挑战", null, body, true,
+                "早起规则", "确认后锁定，明日按此计划执行。");
         save.setOnClickListener(v -> {
             if (!EarlyWakeChallenge.validSettings(target[0], margin[0], task[0], digest[0])) {
                 toast("请先绑定二维码");

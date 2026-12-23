@@ -66,7 +66,7 @@ final class FocusState {
     static final int PALETTE_AURORA = 6;
     static final int PALETTE_STUDY = 7;
     static final int[] ABSTINENCE_STAGE_HOURS = {24, 72, 168, 360, 720, 1440, 2160, 4320, 6480, 8760};
-    static final int MAX_ACTIVE_ABSTINENCES = 3;
+    static final int MAX_ACTIVE_ABSTINENCES = 5;
     static final String[] TREE_SPECIES_IDS = {"lemon", "apple", "peach", "orange", "cherry", "pear"};
     static final int MAX_ABSTINENCE_UI_REWARD_MINUTES = 30;
     static final long ABSTINENCE_BACKDATE_GUARD_MS = 24L * 60 * MINUTE;
@@ -86,8 +86,13 @@ final class FocusState {
             GUIDE_DISCLAIMER, GUIDE_PERMS, GUIDE_HOME, GUIDE_REDEEM,
             GUIDE_ABSTINENCE, GUIDE_INSIGHTS, GUIDE_RULES, GUIDE_SHOP);
 
+    static final String PKG_GEMINI = "com.google.android.apps.bard";
+    static final String PKG_GOOGLE_APP = "com.google.android.googlequicksearchbox";
+    private static final Map<String, List<String>> RUNTIME_HOST_ALIASES =
+            Map.of(PKG_GOOGLE_APP, List.of(PKG_GEMINI));
+
     enum Category { LEARNING, LIMITED }
-    enum Restriction { NONE, FOCUS, BEDTIME, BUDGET, SOBER }
+    enum Restriction { NONE, FOCUS, BEDTIME, BUDGET, SOBER, ABSTINENCE }
     enum Transition { NONE, BREAK, WORK, FINISHED }
     enum CheckInResult { OK, OK_CAPPED, ALREADY_DONE, COOLING_DOWN, NOT_FOUND }
     enum ModeSwitchCheck { OK, SAME_MODE, INDULGENT_LOCKED, DAILY_LIMIT_REACHED, INSUFFICIENT_TIME, RULE_LOCKED }
@@ -396,6 +401,7 @@ final class FocusState {
     DisciplineCategory stopwatchCategory = DisciplineCategory.UNCLASSIFIED;
     DisciplineCategory countdownCategory = DisciplineCategory.UNCLASSIFIED;
     final Map<String, String> customDisciplineCategories = new LinkedHashMap<>();
+    final Map<String, String> customDisciplineCategoryIcons = new LinkedHashMap<>();
     final Set<String> archivedDisciplineCategories = new LinkedHashSet<>();
     int creditRemainder;
     long vaultMs;
@@ -422,6 +428,9 @@ final class FocusState {
     final Map<String, Integer> shopItemPaidMinutes = new LinkedHashMap<>();
     String equippedPiggySkin = "default";
     String equippedRedeemEffect = "default";
+    static final String GARDENER_DORO = "doro";
+    static final String GARDENER_PHOEBE = "phoebe";
+    String orchardGardener = GARDENER_DORO;
     final List<WishVoucher> wishVouchers = new ArrayList<>();
 
     int learningPercent = 33;
@@ -981,7 +990,15 @@ final class FocusState {
     }
 
     boolean isSoberAllowed(String pkg) {
-        return pkg != null && !pkg.isEmpty() && (soberApps.containsKey(pkg) || pkg.equals(soberPackage));
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (soberApps.containsKey(pkg) || pkg.equals(soberPackage)) return true;
+        List<String> aliases = RUNTIME_HOST_ALIASES.get(pkg);
+        if (aliases != null) {
+            for (String alias : aliases) {
+                if (soberApps.containsKey(alias) || alias.equals(soberPackage)) return true;
+            }
+        }
+        return false;
     }
 
     String soberSummaryLabel() {
@@ -1248,11 +1265,68 @@ final class FocusState {
         return !isRuleLocked(RuleLock.Item.GLOBAL_ALLOWLIST, now);
     }
 
+    String resolveRulePackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        if (rules.containsKey(pkg)) return pkg;
+        List<String> aliases = RUNTIME_HOST_ALIASES.get(pkg);
+        if (aliases != null) {
+            for (String alias : aliases) {
+                if (rules.containsKey(alias)) return alias;
+            }
+        }
+        return null;
+    }
+
+    Rule ruleFor(String pkg) {
+        String rulePkg = resolveRulePackage(pkg);
+        return rulePkg == null ? null : rules.get(rulePkg);
+    }
+
+    Map<String, String> trackedRulePackageMap() {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String pkg : rules.keySet()) map.put(pkg, pkg);
+        for (var entry : RUNTIME_HOST_ALIASES.entrySet()) {
+            String hostPkg = entry.getKey();
+            if (map.containsKey(hostPkg)) continue;
+            for (String alias : entry.getValue()) {
+                if (rules.containsKey(alias)) {
+                    map.put(hostPkg, alias);
+                    break;
+                }
+            }
+        }
+        return map;
+    }
+
+    boolean isLimitedPackage(String pkg) {
+        Rule rule = ruleFor(pkg);
+        return rule != null && rule.category == Category.LIMITED;
+    }
+
+    boolean isGlobalAllowlisted(String pkg) {
+        if (pkg == null || pkg.isEmpty() || isLimitedPackage(pkg)) return false;
+        if (globalAllowlist.contains(pkg)) return true;
+        if (!rules.containsKey(pkg)) {
+            List<String> aliases = RUNTIME_HOST_ALIASES.get(pkg);
+            if (aliases != null) {
+                for (String alias : aliases) {
+                    if (!isLimitedPackage(alias) && globalAllowlist.contains(alias)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     boolean setGlobalAllowlist(Collection<String> packages, long now) {
-        if (!canAddToGlobalAllowlist(now) && !globalAllowlist.containsAll(packages)) return false;
-        if (packages == globalAllowlist) return true;
+        Set<String> filtered = new LinkedHashSet<>();
+        if (packages != null) {
+            for (String pkg : packages) {
+                if (pkg != null && !pkg.isBlank() && !isLimitedPackage(pkg)) filtered.add(pkg);
+            }
+        }
+        if (!canAddToGlobalAllowlist(now) && !globalAllowlist.containsAll(filtered)) return false;
         globalAllowlist.clear();
-        globalAllowlist.addAll(packages);
+        globalAllowlist.addAll(filtered);
         return true;
     }
 
@@ -1761,6 +1835,10 @@ final class FocusState {
         return true;
     }
 
+    void setOrchardGardener(String id) {
+        orchardGardener = GARDENER_PHOEBE.equals(id) ? GARDENER_PHOEBE : GARDENER_DORO;
+    }
+
     int warehouseBadgeCount() {
         return Math.max(0, vaultExpandCards)
                 + Math.max(0, indulgentPasses)
@@ -1785,6 +1863,7 @@ final class FocusState {
         if (rule.category == Category.LEARNING
                 && (!canConvertLimitedToLearning(existing, true, now) || !canAddLearningRule(existing, now))) return false;
         rules.put(pkg, rule);
+        if (rule.category == Category.LIMITED) globalAllowlist.removeIf(this::isLimitedPackage);
         if (rule.category == Category.LEARNING) freeLearningSlotUsed = true;
         return true;
     }
@@ -1987,15 +2066,17 @@ final class FocusState {
 
     Restriction restriction(String pkg, long now, ZoneId zone) {
         if (pkg == null || pkg.isEmpty()) return Restriction.NONE;
-        Rule rule = rules.get(pkg);
+        Rule rule = ruleFor(pkg);
         boolean purpose = soberActive(now);
-        if (!purpose && globalAllowlist.contains(pkg)) return Restriction.NONE;
+        if (!purpose && isGlobalAllowlisted(pkg)) return Restriction.NONE;
         if (isSleepLocked(now, zone)) return Restriction.BEDTIME;
         if (purpose) {
             if (!isSoberAllowed(pkg)) return Restriction.SOBER;
+            if (linkedAbstinenceForPackage(pkg) != null) return Restriction.ABSTINENCE;
             boolean paidTarget = soberStarted > 0 && rule != null && rule.category == Category.LIMITED;
             return paidTarget && totalSpendableMs() <= 0L ? Restriction.BUDGET : Restriction.NONE;
         }
+        if (linkedAbstinenceForPackage(pkg) != null) return Restriction.ABSTINENCE;
         if (rateMode == RateMode.LAY_FLAT) return Restriction.NONE;
         if (isDisciplineLocked(now)) {
             return (rule != null && rule.category == Category.LEARNING)
@@ -2006,19 +2087,20 @@ final class FocusState {
     }
 
     long syncUsageTotal(String pkg, long reportedTotalMs, long now, ZoneId zone) {
-        Rule rule = rules.get(pkg);
+        String rulePkg = resolveRulePackage(pkg);
+        Rule rule = rulePkg == null ? null : rules.get(rulePkg);
         if (rule == null || reportedTotalMs <= 0L) return 0L;
         syncResetDay(now, zone);
         LocalDate logicToday = logicDate(now, zone);
         String d = logicToday.toString();
-        long recorded = used(pkg, d);
+        long recorded = used(rulePkg, d);
         long delta = reportedTotalMs - recorded;
         if (delta < 5_000L) return 0L;
         long dayStart = logicDayStartMs(logicToday, zone);
         long start = Math.max(dayStart, now - delta);
         long actual = Math.max(0L, now - start);
         if (actual <= 0L) return 0L;
-        addUsage(pkg, start, now, zone, false);
+        addUsage(rulePkg, start, now, zone, false);
         return actual;
     }
 
@@ -2027,7 +2109,8 @@ final class FocusState {
     }
 
     private void addUsage(String pkg, long start, long end, ZoneId zone, boolean excludeSober) {
-        Rule rule = rules.get(pkg);
+        String rulePkg = resolveRulePackage(pkg);
+        Rule rule = rulePkg == null ? null : rules.get(rulePkg);
         if (rule == null || end <= start) return;
         long cursor = start;
         while (cursor < end) {
@@ -2038,7 +2121,7 @@ final class FocusState {
             long sliceEnd = Math.min(end, nextReset);
             long duration = excludeSober ? usageOutsideSober(cursor, sliceEnd, soberWindows) : sliceEnd - cursor;
             Day stats = day(dayStr);
-            long previous = stats.usage.getOrDefault(pkg, 0L);
+            long previous = stats.usage.getOrDefault(rulePkg, 0L);
             long purposeMs = soberStarted > 0
                     ? Math.max(0L, Math.min(sliceEnd, soberUntil) - Math.max(cursor, soberStarted)) : 0L;
             if (purposeMs > 0 && !isSoberAllowed(pkg)) duration -= Math.min(duration, purposeMs);
@@ -2049,7 +2132,7 @@ final class FocusState {
                 if (stats.learningMs >= 10 * MINUTE) recordDisciplineStatsDay(sliceEnd - 1, zone);
             } else {
                 long purposeCharge = isSoberAllowed(pkg) ? Math.min(duration, purposeMs) : 0L;
-                long charge = globalAllowlist.contains(pkg) || isLayFlat() ? 0L : duration - purposeCharge;
+                long charge = isGlobalAllowlisted(pkg) || isLayFlat() ? 0L : duration - purposeCharge;
                 long normalDebit = Math.min(charge, creditMs);
                 creditMs -= normalDebit;
                 long purposeDebit = Math.min(purposeCharge, totalSpendableMs());
@@ -2060,7 +2143,7 @@ final class FocusState {
                 duration -= charge - normalDebit + purposeCharge - purposeDebit;
                 stats.limitedMs += duration;
             }
-            if (duration > 0) stats.usage.put(pkg, previous + duration);
+            if (duration > 0) stats.usage.put(rulePkg, previous + duration);
             cursor = sliceEnd;
         }
     }
@@ -3042,6 +3125,16 @@ final class FocusState {
         for (Abstinence a : abstinences.values()) {
             if (a.linkedPackages.contains(pkg)) return a;
         }
+        if (!rules.containsKey(pkg)) {
+            List<String> aliases = RUNTIME_HOST_ALIASES.get(pkg);
+            if (aliases != null) {
+                for (String alias : aliases) {
+                    for (Abstinence a : abstinences.values()) {
+                        if (a.linkedPackages.contains(alias)) return a;
+                    }
+                }
+            }
+        }
         return null;
     }
 
@@ -3074,6 +3167,10 @@ final class FocusState {
         int sum = 0;
         for (Abstinence a : abstinences.values()) sum += a.completedCount;
         return sum;
+    }
+
+    int totalAbstinenceSuccessCount() {
+        return Math.max(totalHarvestedTrees(), totalAbstinenceCompleted());
     }
 
     long longestAbstinenceMs(long now) {
@@ -3146,20 +3243,26 @@ final class FocusState {
             if (preset.id().equals(id)) return preset;
         }
         String name = customDisciplineCategories.get(id);
-        return name == null ? DisciplineCategory.UNCLASSIFIED : new DisciplineCategory(id, name, "");
+        return name == null ? DisciplineCategory.UNCLASSIFIED
+                : new DisciplineCategory(id, name, customDisciplineCategoryIcons.getOrDefault(id, ""));
     }
 
     List<DisciplineCategory> disciplineCategories() {
         List<DisciplineCategory> categories = new ArrayList<>(DisciplineCategory.PRESETS);
         for (var entry : customDisciplineCategories.entrySet()) {
             if (!archivedDisciplineCategories.contains(entry.getKey())) {
-                categories.add(new DisciplineCategory(entry.getKey(), entry.getValue(), ""));
+                categories.add(new DisciplineCategory(entry.getKey(), entry.getValue(),
+                        customDisciplineCategoryIcons.getOrDefault(entry.getKey(), "")));
             }
         }
         return categories;
     }
 
     DisciplineCategory saveDisciplineCategory(String id, String rawName) {
+        return saveDisciplineCategory(id, rawName, null);
+    }
+
+    DisciplineCategory saveDisciplineCategory(String id, String rawName, String rawIcon) {
         String name = rawName.trim();
         if (name.isEmpty() || name.equalsIgnoreCase(DisciplineCategory.UNCLASSIFIED.label())) return null;
         if (id != null && !customDisciplineCategories.containsKey(id)) return null;
@@ -3175,6 +3278,11 @@ final class FocusState {
         }
         if (id == null) id = "custom-" + UUID.randomUUID();
         customDisciplineCategories.put(id, name);
+        if (rawIcon != null) {
+            String trimmedIcon = rawIcon.trim();
+            if (trimmedIcon.isEmpty()) customDisciplineCategoryIcons.remove(id);
+            else customDisciplineCategoryIcons.put(id, trimmedIcon);
+        }
         return disciplineCategory(id);
     }
 

@@ -71,16 +71,16 @@ final class AbstinenceUi {
 
     static final ChallengePreset[] PRIMARY_PRESETS = {
             new ChallengePreset("戒熬夜刷手机", "把夜晚留给休息", 24, 10, 2, "lemon"),
-            new ChallengePreset("戒刷短视频", "找回专注力", 24, 10, 1, "orange"),
-            new ChallengePreset("戒奶茶甜饮", "减少额外糖分摄入", 72, 15, 0, "peach"),
-            new ChallengePreset("戒游戏冲动", "掌握娱乐节奏", 24, 15, 3, "apple")
+            new ChallengePreset("戒刷短视频", "找回专注力", 24, 10, 10, "orange"),
+            new ChallengePreset("戒奶茶甜饮", "减少额外糖分摄入", 72, 15, 8, "peach"),
+            new ChallengePreset("戒游戏冲动", "掌握娱乐节奏", 24, 15, 9, "apple")
     };
 
     static final ChallengePreset[] MORE_PRESETS = {
-            new ChallengePreset("戒外卖夜宵", "轻盈入睡，照顾好胃", 24, 10, 7, "pear"),
-            new ChallengePreset("戒过度网购", "把钱留给真正热爱的事", 72, 15, 5, "cherry"),
-            new ChallengePreset("戒久坐不动", "起身活动，保持好状态", 24, 10, 4, "lemon"),
-            new ChallengePreset("戒碳酸甜饮", "多喝温水，身体更清爽", 72, 15, 6, "apple")
+            new ChallengePreset("戒外卖夜宵", "轻盈入睡，照顾好胃", 24, 10, 12, "pear"),
+            new ChallengePreset("戒过度网购", "把钱留给真正热爱的事", 72, 15, 11, "cherry"),
+            new ChallengePreset("戒久坐不动", "起身活动，保持好状态", 24, 10, 18, "lemon"),
+            new ChallengePreset("戒碳酸甜饮", "多喝温水，身体更清爽", 72, 15, 14, "apple")
     };
 
     static final ChallengePreset[] ALL_PRESETS = {
@@ -99,7 +99,19 @@ final class AbstinenceUi {
             R.drawable.ic_target,
             R.drawable.ic_shield,
             R.drawable.ic_snowflake,
-            R.drawable.ic_hourglass
+            R.drawable.ic_hourglass,
+            R.drawable.ic_abstain_boba,
+            R.drawable.ic_abstain_gamepad,
+            R.drawable.ic_abstain_video,
+            R.drawable.ic_abstain_bag,
+            R.drawable.ic_abstain_food,
+            R.drawable.ic_abstain_coffee,
+            R.drawable.ic_abstain_soda,
+            R.drawable.ic_abstain_smoke,
+            R.drawable.ic_abstain_drink,
+            R.drawable.ic_abstain_candy,
+            R.drawable.ic_abstain_chair,
+            R.drawable.ic_abstain_heart
     };
 
     private AbstinenceUi() {}
@@ -115,20 +127,22 @@ final class AbstinenceUi {
 
     static int badgeBg(int idx) {
         return switch (Math.floorMod(idx, ICONS.length)) {
-            case 0, 6 -> CYAN_SOFT;
-            case 2 -> PURPLE_SOFT;
-            case 3, 7 -> AMBER_SOFT;
-            case 5 -> GREEN_SOFT;
+            case 0, 6, 14 -> CYAN_SOFT;
+            case 2, 9, 16 -> PURPLE_SOFT;
+            case 3, 7, 12, 13 -> AMBER_SOFT;
+            case 5, 18 -> GREEN_SOFT;
+            case 8, 11, 15, 17, 19 -> RED_SOFT;
             default -> BLUE_SOFT;
         };
     }
 
     static int badgeTint(int idx) {
         return switch (Math.floorMod(idx, ICONS.length)) {
-            case 0, 6 -> CYAN;
-            case 2 -> PURPLE;
-            case 3, 7 -> AMBER;
-            case 5 -> GREEN;
+            case 0, 6, 14 -> CYAN;
+            case 2, 9, 16 -> PURPLE;
+            case 3, 7, 12, 13 -> AMBER;
+            case 5, 18 -> GREEN;
+            case 8, 11, 15, 17, 19 -> RED;
             default -> BLUE;
         };
     }
@@ -149,18 +163,6 @@ final class AbstinenceUi {
         return heroAccent();
     }
 
-    static int urgeSoftBg() {
-        return isDark() ? 0xff382022 : 0xfffdecec;
-    }
-
-    static int urgeStroke() {
-        return isDark() ? 0xff633438 : 0xfff3c6c6;
-    }
-
-    static int urgeTint() {
-        return isDark() ? 0xfff08a8a : 0xffc94a4a;
-    }
-
     static int diarySoftBg() {
         return isDark() ? 0xff1e3323 : 0xffeaf6ea;
     }
@@ -173,13 +175,38 @@ final class AbstinenceUi {
         return isDark() ? 0xff7dd38c : 0xff2f7d3e;
     }
 
-    static int urgeActionFace() { return 0xff6e9bc4; }
-    static int urgeActionBase() { return 0xff446c91; }
-    static int urgeActionRim()  { return 0xff96bae0; }
+    static int heroPanelBg() {
+        if (colorTheme() == FocusState.PALETTE_SAGE) {
+            return isDark() ? 0xFF223027 : 0xFF6D8C6D;
+        }
+        return isDark()
+                ? nookBlend(CARD, heroEnd(), 0.36f)
+                : nookBlend(heroStart(), heroEnd(), 0.45f);
+    }
 
-    static int diaryActionFace() { return 0xff6ca480; }
-    static int diaryActionBase() { return 0xff437455; }
-    static int diaryActionRim()  { return 0xff96c0a5; }
+    static int heroPrimaryInk() {
+        return isDark() ? 0xFFEEF4EE : 0xFFFFFFFF;
+    }
+
+    static int heroSecondaryInk() {
+        return isDark() ? 0xFFB0C2B3 : 0xFFE4EFE3;
+    }
+
+    static int heroOrchardBtnFill() {
+        return isDark() ? 0xFF2D3F33 : 0xFFE4EDE3;
+    }
+
+    static int heroOrchardBtnInk() {
+        return isDark() ? 0xFFD6E5D7 : (isSageTheme() ? 0xFF355336 : BLUE);
+    }
+
+    static int heroDiaryBtnFill() {
+        return isDark() ? 0xFF304336 : 0xFFF7F9F4;
+    }
+
+    static int heroDiaryBtnInk() {
+        return isDark() ? 0xFFE6F0E7 : (isSageTheme() ? 0xFF3D5C3E : BLUE);
+    }
 
     static String gardenStageHint(int cumulativeDays) {
         int safeDays = Math.max(0, cumulativeDays);
@@ -306,30 +333,30 @@ final class AbstinenceUi {
         FrameLayout root = new FrameLayout(activity);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.setBackgroundColor(0xcc0d121d);
+        root.setBackgroundColor(isDark() ? 0xb8080c14 : 0x7a122033);
 
         LinearLayout card = column(activity);
         card.setClipChildren(false);
         card.setClipToPadding(false);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setBackground(cardBg(activity, 0xff181f2e, 0x55f3c85c, 26));
+        card.setBackground(cardBg(activity, CARD, BORDER, 24));
         card.setPadding(dp(activity, 22), dp(activity, 18), dp(activity, 22), dp(activity, 20));
-        elevate(card, 16);
+        elevate(card, 12);
 
         LinearLayout topBar = row(activity);
         topBar.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView skipBtn = text(activity, "跳过", 12, 0xff9fb0c7, true);
-        skipBtn.setBackground(touch(activity, 0x26ffffff, 10));
+        TextView skipBtn = text(activity, "跳过", 12, MUTED, true);
+        skipBtn.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 10));
         skipBtn.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4));
         topBar.addView(skipBtn);
         card.addView(topBar, -1, -2);
 
-        TextView kicker = text(activity, "✦ 戒断丰收 ✦", 13, 0xfff5cb62, true);
+        TextView kicker = text(activity, "✦ 戒断丰收 ✦", 13, GREEN, true);
         kicker.setGravity(Gravity.CENTER);
         card.addView(kicker);
         gap(card, 4);
 
-        TextView headline = text(activity, "「" + item.name + "」目标达成", 21, 0xffffffff, true);
+        TextView headline = text(activity, "「" + item.name + "」目标达成", 20, INK, true);
         headline.setGravity(Gravity.CENTER);
         headline.setMaxLines(2);
         headline.setEllipsize(TextUtils.TruncateAt.END);
@@ -338,8 +365,8 @@ final class AbstinenceUi {
 
         TextView streakChip = text(activity,
                 "已坚持 " + FocusSheets.formatAbstinenceTarget(item) + " · 第 " + Math.max(1, item.completedCount) + " 次收获",
-                11.5f, 0xffc7f2d0, true);
-        streakChip.setBackground(shape(activity, 0x2466c27c, 99));
+                11.5f, GREEN, true);
+        streakChip.setBackground(cardBg(activity, GREEN_SOFT, greenStroke(), 99));
         streakChip.setPadding(dp(activity, 11), dp(activity, 3), dp(activity, 11), dp(activity, 3));
         card.addView(streakChip, -2, -2);
         gap(card, 6);
@@ -351,9 +378,7 @@ final class AbstinenceUi {
         HarvestCelebrationCanvasView burst = new HarvestCelebrationCanvasView(activity, sp.accentColor());
         stage.addView(burst, new FrameLayout.LayoutParams(-1, -1));
 
-        ImageView fruitOrb = new ImageView(activity);
-        fruitOrb.setImageBitmap(TreeCatalog.bitmap(activity, sp.fruitRes()));
-        fruitOrb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        JournalOrchardArt.FruitIconView fruitOrb = new JournalOrchardArt.FruitIconView(activity, sp);
         stage.addView(fruitOrb, new FrameLayout.LayoutParams(dp(activity, 76), dp(activity, 76), Gravity.CENTER));
 
         HarvestTrophyCardView trophyCard = new HarvestTrophyCardView(activity, sp);
@@ -367,38 +392,31 @@ final class AbstinenceUi {
 
         LinearLayout footer = column(activity);
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView rewardName = text(activity, sp.fruitName() + " × 1", 19, 0xfff7d478, true);
+        TextView rewardName = text(activity, sp.fruitName() + " × 1", 19, INK, true);
         rewardName.setGravity(Gravity.CENTER);
         footer.addView(rewardName);
         gap(footer, 6);
 
-        TextView rewardPill = text(activity, rewardText, 13, 0xff9ef0b0, true);
-        rewardPill.setBackground(shape(activity, 0x2628b86a, 99));
+        TextView rewardPill = text(activity, rewardText, 13, GREEN, true);
+        rewardPill.setBackground(cardBg(activity, GREEN_SOFT, greenStroke(), 99));
         rewardPill.setPadding(dp(activity, 14), dp(activity, 4), dp(activity, 14), dp(activity, 4));
         footer.addView(rewardPill, -2, -2);
         gap(footer, 8);
 
         TextView motto = text(activity,
-                "已永久收录至果园图鉴（累计收获 " + state.totalHarvestedTrees() + " 棵），每一份克制都值得珍藏。",
-                12, 0xff9aa7bc, false);
+                "已收录至果园图鉴 · 累计收获 " + state.totalHarvestedTrees() + " 棵",
+                12, MUTED, false);
         motto.setGravity(Gravity.CENTER);
         motto.setLineSpacing(dp(activity, 1), 1.25f);
         footer.addView(motto);
         gap(footer, 14);
 
-        TextView claimBtn = text(activity, "收下丰收", 15, 0xff3b2404, true);
-        claimBtn.setGravity(Gravity.CENTER);
-        claimBtn.setMinHeight(dp(activity, 46));
-        claimBtn.setBackground(gradientBg(activity, 0xfff6cd68, 0xffd99c28, 13));
-        claimBtn.setPadding(dp(activity, 16), dp(activity, 11), dp(activity, 16), dp(activity, 11));
+        TextView claimBtn = primaryButton(activity, "收下丰收");
         footer.addView(claimBtn, -1, -2);
         gap(footer, 8);
 
-        TextView nextStageBtn = text(activity, "种下下一阶段树苗 ›", 13, 0xffe8c97a, true);
-        nextStageBtn.setGravity(Gravity.CENTER);
-        nextStageBtn.setBackground(touch(activity, 0x16ffffff, 10));
-        nextStageBtn.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 8));
-        footer.addView(nextStageBtn, -2, -2);
+        TextView nextStageBtn = secondaryButton(activity, "种下下一阶段树苗 ›");
+        footer.addView(nextStageBtn, -1, -2);
 
         card.addView(footer, -1, -2);
 
@@ -540,17 +558,14 @@ final class AbstinenceUi {
         LinearLayout body = column(activity);
         Dialog[] sheetRef = {null};
 
-        RedeemUi.Pressable3DButton plantBtn = new RedeemUi.Pressable3DButton(
-                activity, 44, 14, 15, 16, R.drawable.ic_nav_abstain);
-        Runnable syncBtn = () -> plantBtn.applyState(
-                RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED,
-                "种下" + TreeCatalog.of(chosen[0]).name());
+        TextView plantBtn = primaryButton(activity, "");
+        Runnable syncBtn = () -> plantBtn.setText("种下" + TreeCatalog.of(chosen[0]).name());
         syncBtn.run();
 
         body.addView(FocusSheets.buildTreeSpeciesPicker(activity, chosen, nextStage, syncBtn));
         gap(body, 14);
-        plantBtn.setActionListener(() -> {
-            tapHaptic(plantBtn);
+        plantBtn.setOnClickListener(v -> {
+            tapHaptic(v);
             int updated = state.advanceAbstinenceStage(item.id, chosen[0],
                     System.currentTimeMillis(), ZoneId.systemDefault());
             if (sheetRef[0] != null) sheetRef[0].dismiss();
@@ -586,90 +601,49 @@ final class AbstinenceUi {
     }
 
     static int nookPaperColor() {
-        return isDark() ? nookBlend(CARD, 0xFF1E2B24, 0.28f)
-                : nookBlend(CARD, 0xFFFFFDF6, 0.56f);
+        return CARD;
     }
 
     static int nookSubtleColor() {
-        return isDark() ? nookBlend(SURFACE_SUBTLE, 0xFF15211B, 0.36f)
-                : nookBlend(SURFACE_SUBTLE, 0xFFF3EFE2, 0.58f);
+        return SURFACE_SUBTLE;
     }
 
     static int nookRimColor(int baseStroke, int tint) {
-        return tint != 0 ? nookBlend(baseStroke, tint, isDark() ? 0.32f : 0.28f) : baseStroke;
+        return tint != 0 ? nookBlend(baseStroke, tint, isDark() ? 0.30f : 0.24f) : baseStroke;
     }
 
     static int nookLipColor(int baseStroke, int tint) {
-        if (isDark()) {
-            return tint != 0 ? nookBlend(tint, 0xFF0A110E, 0.58f)
-                    : nookBlend(baseStroke, 0xFF0A110E, 0.45f);
-        }
-        return tint != 0 ? nookBlend(baseStroke, tint, 0.42f)
-                : nookBlend(baseStroke, 0xFF7B8E7E, 0.24f);
+        return tint != 0 ? tint : baseStroke;
     }
 
-    private static int nookRippleColor() {
-        return switch (colorTheme()) {
-            case FocusState.PALETTE_SAGE -> 0x1E6DA26E;
-            case FocusState.PALETTE_SAKURA -> 0x1ED67B96;
-            case FocusState.PALETTE_INDULGENT -> 0x1EDE7A22;
-            case FocusState.PALETTE_LAY_FLAT -> 0x1E8368EE;
-            default -> 0x1A1A6BFF;
-        };
-    }
-
-    /** Tactile NookPhone-inspired card/button surface with subtle outer rim and chunky bottom lip. */
+    /** Clean Home/Redeem-aligned flat rounded card surface (1dp border, no chunky bottom lip). */
     static Drawable nookCardDrawable(Context context, int fillColor, int rimColor, int lipColor,
                                      int radiusDp, float lipDp, boolean clickable) {
-        int radPx = dp(context, themeCardRadius(radiusDp));
-        int lipPx = dp(context, lipDp);
-        int strokePx = Math.max(1, dp(context, 1.25f));
-
-        GradientDrawable lip = new GradientDrawable();
-        lip.setColor(lipColor);
-        lip.setCornerRadius(radPx);
-
-        GradientDrawable face = new GradientDrawable();
-        face.setColor(fillColor);
-        face.setCornerRadius(Math.max(4, radPx - dp(context, 0.5f)));
-        if (rimColor != 0) face.setStroke(strokePx, rimColor);
-
-        Drawable surface;
-        if (lipPx > 0) {
-            LayerDrawable layers = new LayerDrawable(new Drawable[]{lip, face});
-            layers.setLayerInset(1, 0, 0, 0, lipPx);
-            layers.setPadding(0, 0, 0, 0);
-            surface = layers;
-        } else {
-            surface = face;
-        }
-        if (!clickable) return surface;
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(0xFFFFFFFF);
-        mask.setCornerRadius(radPx);
-        return new RippleDrawable(ColorStateList.valueOf(nookRippleColor()), surface, mask);
+        int stroke = rimColor != 0 ? rimColor : BORDER;
+        return clickable
+                ? touchCard(context, fillColor, stroke, radiusDp)
+                : cardBg(context, fillColor, stroke, radiusDp);
     }
 
     static Drawable nookCard(Context context, int radiusDp, boolean clickable) {
-        return nookCardDrawable(context, nookPaperColor(), nookRimColor(BORDER, GREEN),
-                nookLipColor(BORDER, 0), radiusDp, 3f, clickable);
+        return clickable
+                ? touchCard(context, CARD, BORDER, radiusDp)
+                : cardBg(context, CARD, BORDER, radiusDp);
     }
 
     static Drawable nookRipeCard(Context context, int radiusDp) {
-        int fill = isDark() ? nookBlend(CARD, 0xFF2B2416, 0.45f)
-                : nookBlend(CARD, AMBER_SOFT, 0.50f);
-        int rim = isDark() ? 0xFFB88728 : nookBlend(AMBER, BORDER, 0.35f);
-        int lip = isDark() ? 0xFF664810 : nookBlend(AMBER, 0xFF9C6914, 0.45f);
-        return nookCardDrawable(context, fill, rim, lip, radiusDp, 3.5f, true);
+        int fill = nookBlend(CARD, AMBER_SOFT, isDark() ? 0.32f : 0.45f);
+        return touchCard(context, fill, AMBER, radiusDp);
     }
 
     static Drawable nookSubtleAlcove(Context context, int radiusDp) {
-        return nookCardDrawable(context, nookSubtleColor(),
-                nookRimColor(BORDER, GREEN), 0, radiusDp, 0f, false);
+        return cardBg(context, SURFACE_SUBTLE, BORDER, radiusDp);
     }
 
     static Drawable softTagPill(Context context, int fillColor, int strokeColor, int radiusDp) {
-        return nookCardDrawable(context, fillColor, strokeColor, 0, radiusDp, 0f, false);
+        return strokeColor == 0
+                ? shape(context, fillColor, radiusDp)
+                : cardBg(context, fillColor, strokeColor, radiusDp);
     }
 
     static LinearLayout nookTactileButton(Context context, String title, int icon,
@@ -709,11 +683,7 @@ final class AbstinenceUi {
     static LinearLayout sectionAccentHeading(Context context, String title, String subtitle) {
         LinearLayout line = row(context);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        View accent = new View(context);
-        accent.setBackground(shape(context, GREEN, 99));
-        line.addView(accent, dp(context, 4), dp(context, 16));
-        space(line, 8);
-        TextView heading = text(context, title, 17.5f, INK, true);
+        TextView heading = text(context, title, 16, INK, true);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         line.addView(heading);
         if (subtitle != null && !subtitle.isEmpty()) {
@@ -725,38 +695,27 @@ final class AbstinenceUi {
         return line;
     }
 
-    /** Plump garden progress capsule with subtle inset rim, forest-to-sunlit gradient fill and dew cap. */
+    /** Clean flat theme-aligned capsule progress bar matching Home and Redeem pages. */
     static final class GardenProgressBar extends View {
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint trackRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint shinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF box = new RectF();
         private final RectF fillBox = new RectF();
-        private final RectF shineBox = new RectF();
 
         private float progress;
         private int startColor;
         private int endColor;
-        private float cachedW = -1f;
-        private int cachedStart;
-        private int cachedEnd;
-        private Shader cachedShader;
 
         GardenProgressBar(Context context) {
             super(context);
-            trackRimPaint.setStyle(Paint.Style.STROKE);
-            trackRimPaint.setStrokeWidth(Math.max(1f, dp(context, 1f)));
             startColor = GREEN;
-            endColor = nookBlend(GREEN, AMBER, 0.35f);
+            endColor = GREEN;
         }
 
         void setPalette(int start, int end) {
             if (startColor != start || endColor != end) {
                 startColor = start;
                 endColor = end;
-                cachedShader = null;
                 invalidate();
             }
         }
@@ -775,52 +734,25 @@ final class AbstinenceUi {
             float h = getHeight();
             if (w <= 0f || h <= 0f) return;
             float r = h * 0.5f;
-            float inset = trackRimPaint.getStrokeWidth() * 0.5f;
 
-            trackPaint.setColor(isDark() ? nookBlend(LINE, 0xFF101914, 0.35f)
-                    : nookBlend(LINE, 0xFFE6E9DC, 0.55f));
-            box.set(inset, inset, w - inset, h - inset);
+            trackPaint.setColor(LINE);
+            box.set(0f, 0f, w, h);
             canvas.drawRoundRect(box, r, r, trackPaint);
 
-            trackRimPaint.setColor(nookRimColor(BORDER, GREEN));
-            canvas.drawRoundRect(box, r, r, trackRimPaint);
-
             if (progress <= 0.002f) return;
-            float fillW = Math.max(h, (w - inset * 2f) * progress);
-            if (cachedShader == null || cachedW != w || cachedStart != startColor || cachedEnd != endColor) {
-                cachedW = w;
-                cachedStart = startColor;
-                cachedEnd = endColor;
-                cachedShader = new LinearGradient(0f, 0f, w, 0f, startColor, endColor, Shader.TileMode.CLAMP);
-                fillPaint.setShader(cachedShader);
-            }
-            fillBox.set(inset, inset, Math.min(w - inset, inset + fillW), h - inset);
+            float fillW = Math.max(h, w * progress);
+            fillPaint.setColor(startColor);
+            fillBox.set(0f, 0f, Math.min(w, fillW), h);
             canvas.drawRoundRect(fillBox, r, r, fillPaint);
-
-            if (h >= 6f) {
-                shinePaint.setColor(isDark() ? 0x2AFFFFFF : 0x55FFFFFF);
-                shineBox.set(fillBox.left + r * 0.4f, fillBox.top + 1.5f,
-                        Math.max(fillBox.left + r * 0.8f, fillBox.right - r * 0.4f),
-                        fillBox.top + Math.max(2.5f, h * 0.32f));
-                canvas.drawRoundRect(shineBox, h * 0.25f, h * 0.25f, shinePaint);
-            }
-
-            if (progress >= 0.05f && progress <= 0.99f) {
-                float dotR = Math.max(1.5f, h * 0.20f);
-                dotPaint.setColor(0xEEFFFDF5);
-                canvas.drawCircle(fillBox.right - r * 0.65f, h * 0.5f, dotR, dotPaint);
-            }
         }
     }
 
     static int frostedPillBg() {
-        return (isDark() ? 0xEB000000 : 0xF5000000) | (nookPaperColor() & 0x00FFFFFF);
+        return (isDark() ? 0xEB000000 : 0xF2000000) | (CARD & 0x00FFFFFF);
     }
 
     static Drawable frostedPillDrawable(Context context, int radiusDp) {
-        int rim = isDark() ? 0x55BEE0CA : 0xEBFFFFFF;
-        int lip = isDark() ? 0xE60B1512 : 0x422A573B;
-        return nookCardDrawable(context, frostedPillBg(), rim, lip, radiusDp, 2f, true);
+        return touchCard(context, frostedPillBg(), BORDER, radiusDp);
     }
 
     static final class Dashboard extends LinearLayout {
@@ -851,15 +783,66 @@ final class AbstinenceUi {
             this.onChanged = onChanged;
             setOrientation(VERTICAL);
 
-            int topPx = activity.topInsetPx();
             String target = "目标 " + FocusSheets.formatAbstinenceTarget(item);
             String stageLabel = String.format(Locale.ROOT, "第 %02d 阶段 · %s", item.completedCount + 1, target);
+
+            LinearLayout header = row(activity);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout backBtn = new FrameLayout(activity);
+            backBtn.setBackground(touch(activity, SURFACE_SUBTLE, 12));
+            ImageView backIcon = iconView(activity, R.drawable.ic_chevron_right, 16, INK);
+            backIcon.setRotation(180f);
+            backBtn.addView(backIcon, new FrameLayout.LayoutParams(dp(activity, 16), dp(activity, 16), Gravity.CENTER));
+            backBtn.setContentDescription("返回戒断树园");
+            backBtn.setFocusable(true);
+            backBtn.setOnClickListener(v -> {
+                tapHaptic(v);
+                if (onBack != null) onBack.run();
+            });
+            header.addView(backBtn, dp(activity, 38), dp(activity, 38));
+            space(header, 10);
+
+            LinearLayout titleCol = column(activity);
+            TextView name = text(activity, item.name, 20, INK, true);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);
+            titleCol.addView(name, -1, -2);
+            TextView stageSub = text(activity, stageLabel, 12, MUTED, false);
+            stageSub.setSingleLine(true);
+            stageSub.setEllipsize(TextUtils.TruncateAt.END);
+            titleCol.addView(stageSub, -1, -2);
+            weight(header, titleCol);
+            space(header, 8);
+
+            TextView editBtn = pillButton(activity, "编辑", BLUE_SOFT, BLUE, 12, 38);
+            editBtn.setBackground(touch(activity, BLUE_SOFT, 12));
+            editBtn.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
+            editBtn.setTextSize(13);
+            editBtn.setSingleLine(true);
+            editBtn.setOnClickListener(v -> {
+                tapHaptic(v);
+                FocusSheets.showAbstinenceEditor(activity, state, item.id, item, onChanged);
+            });
+            header.addView(editBtn, -2, dp(activity, 38));
+            space(header, 8);
+            header.addView(activity.pageSettingsButton(), dp(activity, 38), dp(activity, 38));
+            addView(header, -1, -2);
+            gap(this, 12);
+
+            LinearLayout heroGoalCard = column(activity);
+            heroGoalCard.setBackground(cardBg(activity, CARD, BORDER, 20));
+            heroGoalCard.setClipToOutline(true);
+            heroGoalCard.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(activity, themeCardRadius(20)));
+                }
+            });
+            elevate(heroGoalCard, 1.5f);
 
             FrameLayout stageBox = new FrameLayout(activity);
             treeView = new AbstinenceTreeView(activity, false, false);
             treeView.setScenicStyle(AbstinenceTreeView.ScenicStyle.ISLAND_STAGE);
-            treeView.setStageVerticalInsets(topPx, dp(activity, 26));
-            activity.setAbstinenceParallaxTarget(treeView);
             treeView.setHarvestHandler(v -> triggerHarvest(activity, state, item, v, onChanged));
             treeView.setTapFallback(() -> {
                 treeView.playLeafFlutter();
@@ -875,88 +858,22 @@ final class AbstinenceUi {
             });
             stageBox.addView(treeView, new FrameLayout.LayoutParams(-1, -1));
 
-            LinearLayout header = row(activity);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            FrameLayout backBtn = new FrameLayout(activity);
-            backBtn.setBackground(frostedPillDrawable(activity, 12));
-            elevate(backBtn, 4);
-            ImageView backIcon = iconView(activity, R.drawable.ic_chevron_right, 16, INK);
-            backIcon.setRotation(180f);
-            backBtn.addView(backIcon, new FrameLayout.LayoutParams(dp(activity, 16), dp(activity, 16), Gravity.CENTER));
-            backBtn.setContentDescription("返回戒断树园");
-            backBtn.setFocusable(true);
-            backBtn.setOnClickListener(v -> {
-                tapHaptic(v);
-                if (onBack != null) onBack.run();
-            });
-            header.addView(backBtn, dp(activity, 38), dp(activity, 38));
-            space(header, 8);
-
-            LinearLayout titlePill = column(activity);
-            titlePill.setBackground(frostedPillDrawable(activity, 14));
-            titlePill.setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6));
-            elevate(titlePill, 4);
-            TextView name = text(activity, item.name, 14.5f, INK, true);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);
-            titlePill.addView(name, -1, -2);
-            TextView stageSub = text(activity, stageLabel, 10.5f, MUTED, false);
-            stageSub.setSingleLine(true);
-            stageSub.setEllipsize(TextUtils.TruncateAt.END);
-            titlePill.addView(stageSub, -1, -2);
-            weight(header, titlePill);
-            space(header, 8);
-
-            TextView editBtn = pillButton(activity, "编辑", frostedPillBg(), BLUE, 12, 38);
-            editBtn.setBackground(frostedPillDrawable(activity, 12));
-            editBtn.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
-            editBtn.setTextSize(13);
-            editBtn.setSingleLine(true);
-            elevate(editBtn, 4);
-            editBtn.setOnClickListener(v -> {
-                tapHaptic(v);
-                FocusSheets.showAbstinenceEditor(activity, state, item.id, item, onChanged);
-            });
-            header.addView(editBtn, -2, dp(activity, 38));
-            space(header, 8);
-            header.addView(activity.frostedSettingsButton(), dp(activity, 38), dp(activity, 38));
-
-            FrameLayout.LayoutParams headerLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-            headerLp.topMargin = topPx + dp(activity, 10);
-            headerLp.leftMargin = dp(activity, 16);
-            headerLp.rightMargin = dp(activity, 16);
-            stageBox.addView(header, headerLp);
-
             stagePctChip = text(activity, "0%", 11.5f, INK, true);
             stagePctChip.setFontFeatureSettings("tnum");
-            stagePctChip.setBackground(frostedPillDrawable(activity, 99));
+            stagePctChip.setBackground(touch(activity, frostedPillBg(), 99));
             stagePctChip.setPadding(dp(activity, 11), dp(activity, 5), dp(activity, 11), dp(activity, 5));
-            elevate(stagePctChip, 3);
-            FrameLayout.LayoutParams pctLp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-            pctLp.bottomMargin = dp(activity, 38);
-            pctLp.rightMargin = dp(activity, 16);
+            FrameLayout.LayoutParams pctLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            pctLp.topMargin = dp(activity, 12);
+            pctLp.rightMargin = dp(activity, 12);
             stageBox.addView(stagePctChip, pctLp);
+            heroGoalCard.addView(stageBox, -1, dp(activity, 210));
+            divider(heroGoalCard);
 
-            addView(stageBox, -1, topPx + dp(activity, 340));
+            LinearLayout goal = column(activity);
+            goal.setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16));
 
-            LinearLayout drawer = column(activity);
-            drawer.setBackground(sheetDrawerBg(activity));
-            drawer.setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 24));
-            LayoutParams drawerLp = new LayoutParams(-1, -2);
-            drawerLp.topMargin = -dp(activity, 26);
-
-            View handle = new View(activity);
-            handle.setBackground(shape(activity, LINE, 99));
-            LayoutParams handleLp = new LayoutParams(dp(activity, 36), dp(activity, 4));
-            handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-            drawer.addView(handle, handleLp);
-            gap(drawer, 12);
-
-            LinearLayout goal = dashboardCard(activity);
-
-            speciesStageTv = text(activity, "", 12, GREEN, true);
-            speciesStageTv.setBackground(softTagPill(activity, GREEN_SOFT, greenStroke(), 99));
+            speciesStageTv = text(activity, "", 12, BLUE, true);
+            speciesStageTv.setBackground(shape(activity, BLUE_SOFT, 99));
             speciesStageTv.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 4));
             speciesStageTv.setSingleLine(true);
             LayoutParams spParams = new LayoutParams(-2, -2);
@@ -993,9 +910,10 @@ final class AbstinenceUi {
             gap(goal, 4);
 
             TextView reason = iconLabel(activity, item.reason.isEmpty() ? "记住为何开始，专注当下。" : item.reason,
-                    R.drawable.ic_target, INK_SUB, 14);
+                    R.drawable.ic_target, INK_SUB, 13);
+            reason.setTypeface(Typeface.DEFAULT);
             reason.setGravity(Gravity.CENTER);
-            reason.setBackground(nookSubtleAlcove(activity, 12));
+            reason.setBackground(shape(activity, SURFACE_SUBTLE, 10));
             reason.setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6));
             reason.setOnClickListener(v -> {
                 tapHaptic(v);
@@ -1018,7 +936,7 @@ final class AbstinenceUi {
             LinearLayout stats = row(activity);
             stats.setGravity(Gravity.TOP);
             stats.setPadding(dp(activity, 6), dp(activity, 11), dp(activity, 6), dp(activity, 11));
-            stats.setBackground(nookSubtleAlcove(activity, 16));
+            stats.setBackground(shape(activity, SURFACE_SUBTLE, 14));
             progress = addStat(stats, "阶段完成度", INK, true);
             longest = addStat(stats, "历史最长", INK, true);
             addStat(stats, "本阶奖励", BLUE, false).setText(item.rewardLabel());
@@ -1031,29 +949,23 @@ final class AbstinenceUi {
             }
             gap(goal, 12);
 
-            LinearLayout actions = row(activity);
-            weight(actions, tactileActionButton(activity, "冲动救急", R.drawable.ic_shield,
-                    urgeActionFace(), urgeActionBase(), urgeActionRim(), ON_ACCENT,
-                    () -> showUrgeRescueDialog(activity, state, item, onChanged)));
-            space(actions, 9);
-            weight(actions, tactileActionButton(activity, "日记与趋势", R.drawable.ic_timeline,
-                    diaryActionFace(), diaryActionBase(), diaryActionRim(), ON_ACCENT,
-                    () -> showDiaryAndTrends(activity, state, item, true, onChanged)));
-            goal.addView(actions);
-            guideGoalCard = goal;
-            drawer.addView(goal);
-            gap(drawer, 10);
+            goal.addView(solidActionButton(activity, "日记与趋势", R.drawable.ic_timeline,
+                    diarySoftBg(), diaryTint(), diaryTint(),
+                    () -> showDiaryAndTrends(activity, state, item, true, onChanged)), -1, -2);
+            heroGoalCard.addView(goal, -1, -2);
+            guideGoalCard = heroGoalCard;
+            addView(heroGoalCard, -1, -2);
+            gap(this, 12);
 
-            drawer.addView(dashboardLink(activity, "查看目标与成就", "阶段目标、里程碑与奖励", R.drawable.ic_target,
+            addView(dashboardLink(activity, "查看目标与成就", null, R.drawable.ic_target,
                     () -> showAchievements(activity, state, item, onChanged)));
-            gap(drawer, 17);
-            drawer.addView(sectionHeading(activity, "日记", "坚持与情绪记录"));
-            gap(drawer, 10);
-            drawer.addView(new DiaryCalendar(activity, state, item, date, onSelectedDate, onChanged));
-            gap(drawer, 10);
-            drawer.addView(dashboardLink(activity, "查看全部日记", "回顾记录与情绪变化", R.drawable.ic_timeline,
+            gap(this, 16);
+            addView(sectionHeading(activity, "日记", null));
+            gap(this, 10);
+            addView(new DiaryCalendar(activity, state, item, date, onSelectedDate, onChanged));
+            gap(this, 10);
+            addView(dashboardLink(activity, "查看全部日记", null, R.drawable.ic_timeline,
                     () -> showDiaryAndTrends(activity, state, item, false, onChanged)));
-            addView(drawer, drawerLp);
             update(System.currentTimeMillis());
         }
 
@@ -1070,11 +982,11 @@ final class AbstinenceUi {
             harvestActionSlot.removeAllViews();
 
             if (fState == AbstinenceTreeView.FruitState.RIPE) {
-                LinearLayout bannerBtn = nookTactileButton(activity,
+                LinearLayout bannerBtn = solidActionButton(activity,
                         "果实成熟啦！点击采摘 " + item.rewardLabel(),
-                        R.drawable.ic_gift, AMBER_SOFT, AMBER,
-                        nookRimColor(AMBER, BORDER), nookBlend(AMBER, 0xFF8C5200, 0.35f),
-                        16, 44, () -> triggerHarvest(activity, state, item, treeView, onChanged));
+                        R.drawable.ic_gift, AMBER_SOFT, AMBER, AMBER,
+                        () -> triggerHarvest(activity, state, item, treeView, onChanged));
+                bannerBtn.setMinimumHeight(dp(activity, 44));
                 harvestActionSlot.addView(bannerBtn, -1, -2);
                 gap(harvestActionSlot, 6);
                 harvestActionSlot.setVisibility(VISIBLE);
@@ -1083,17 +995,16 @@ final class AbstinenceUi {
                         "护盾保护中 · 剩余 " + guardText + " 后可采摘",
                         12.5f, AMBER, true);
                 banner.setGravity(Gravity.CENTER);
-                banner.setBackground(softTagPill(activity, AMBER_SOFT, nookRimColor(BORDER, AMBER), 14));
+                banner.setBackground(shape(activity, AMBER_SOFT, 12));
                 banner.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9));
                 harvestActionSlot.addView(banner, -1, -2);
                 gap(harvestActionSlot, 6);
                 harvestActionSlot.setVisibility(VISIBLE);
             } else if (fState == AbstinenceTreeView.FruitState.HARVESTED) {
-                RedeemUi.Pressable3DButton plantNextBtn = new RedeemUi.Pressable3DButton(
-                        activity, 44, 14, 14, 15, R.drawable.ic_nav_abstain);
-                plantNextBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "种下下一阶段树苗");
-                plantNextBtn.setActionListener(() -> {
-                    tapHaptic(plantNextBtn);
+                TextView plantNextBtn = primaryButton(activity, "种下下一阶段树苗");
+                plantNextBtn.setMinHeight(dp(activity, 44));
+                plantNextBtn.setOnClickListener(v -> {
+                    tapHaptic(v);
                     showPlantNextStageSheet(activity, state, item, onChanged);
                 });
                 harvestActionSlot.addView(plantNextBtn, -1, -2);
@@ -1214,34 +1125,96 @@ final class AbstinenceUi {
         return nookTactileButton(context, title, icon, fill, ink, rim, lip, 14, 44, action);
     }
 
-    private static RedeemUi.Pressable3DButton tactileActionButton(
+    private static LinearLayout solidActionButton(
             Context context, String title, int icon,
-            int face, int base, int rim, int ink, Runnable action) {
-        RedeemUi.Pressable3DButton btn = new RedeemUi.Pressable3DButton(
-                context, 40, 14, 13, 10, icon);
-        btn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, title);
-        btn.setEnabledColors(face, base, ink, rim);
+            int fill, int iconTint, int textColor, Runnable action) {
+        LinearLayout btn = row(context);
+        btn.setGravity(Gravity.CENTER);
+        btn.setMinimumHeight(dp(context, 40));
+        btn.setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9));
+        btn.setBackground(touch(context, fill, 12));
+        if (icon != 0) {
+            btn.addView(iconView(context, icon, 15, iconTint));
+            space(btn, 6);
+        }
+        TextView label = text(context, title, 13, textColor, true);
+        label.setSingleLine(true);
+        label.setGravity(Gravity.CENTER);
+        btn.addView(label);
+        btn.setFocusable(true);
         btn.setContentDescription(title);
-        btn.setActionListener(() -> {
-            tapHaptic(btn);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        btn.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+            }
+        });
+        btn.setOnClickListener(v -> {
+            tapHaptic(v);
             if (action != null) action.run();
         });
         return btn;
+    }
+
+    static void pickAbstinenceAndRun(MainActivity activity, FocusState state,
+                                     String sheetTitle, Runnable onEmpty,
+                                     Consumer<FocusState.Abstinence> onPicked) {
+        if (state == null || state.abstinences.isEmpty()) {
+            if (onEmpty != null) onEmpty.run();
+            return;
+        }
+        if (state.abstinences.size() == 1) {
+            onPicked.accept(state.abstinences.values().iterator().next());
+            return;
+        }
+        LinearLayout body = column(activity);
+        Dialog[] sheetRef = {null};
+        long now = System.currentTimeMillis();
+        for (FocusState.Abstinence a : state.abstinences.values()) {
+            LinearLayout rowItem = row(activity);
+            rowItem.setGravity(Gravity.CENTER_VERTICAL);
+            rowItem.setBackground(touch(activity, SURFACE_SUBTLE, 14));
+            rowItem.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+            LinearLayout info = column(activity);
+            TextView nameTv = text(activity, a.name, 14.5f, INK, true);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(nameTv);
+            gap(info, 2);
+            info.addView(text(activity, "已坚持 " + formatSummaryDuration(state.abstinenceElapsedMs(a, now)),
+                    11.5f, MUTED, false));
+            weight(rowItem, info);
+            space(rowItem, 8);
+            rowItem.addView(iconView(activity, R.drawable.ic_chevron_right, 14, MUTED));
+            rowItem.setOnClickListener(v -> {
+                tapHaptic(v);
+                if (sheetRef[0] != null) sheetRef[0].dismiss();
+                onPicked.accept(a);
+            });
+            body.addView(rowItem, -1, -2);
+            gap(body, 8);
+        }
+        sheetRef[0] = bottomSheet(activity, sheetTitle, null, body);
     }
 
     private static LinearLayout dashboardLink(Context context, String title, String caption,
                                               int icon, Runnable action) {
         LinearLayout link = row(context);
         link.setGravity(Gravity.CENTER_VERTICAL);
-        link.setBackground(nookCard(context, 18, true));
-        link.setPadding(dp(context, 14), dp(context, 13), dp(context, 14), dp(context, 16));
-        elevate(link, 1.5f);
-        link.addView(iconBadge(context, icon, BLUE_SOFT, BLUE, 34, 17, 10));
+        link.setBackground(touchCard(context, CARD, BORDER, 16));
+        link.setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14));
+        elevate(link, 1f);
+        link.addView(iconBadge(context, icon, SURFACE_SUBTLE, BLUE, 34, 17, 10));
         space(link, 11);
         LinearLayout label = column(context);
-        label.addView(text(context, title, 15, BLUE, true));
-        gap(label, 3);
-        label.addView(text(context, caption, 12, MUTED, false));
+        label.addView(text(context, title, 15, INK, true));
+        if (caption != null && !caption.isEmpty()) {
+            gap(label, 3);
+            label.addView(text(context, caption, 12, MUTED, false));
+        }
         weight(link, label);
         space(link, 8);
         link.addView(iconView(context, R.drawable.ic_chevron_right, 14, MUTED));
@@ -1333,7 +1306,7 @@ final class AbstinenceUi {
         dates.addAll(item.diaryTriggers.keySet());
         dates.addAll(item.relapseDates);
         if (dates.isEmpty()) {
-            content.addView(text(activity, "还没有日记。可以在日历中选一天，记下当时的想法。", 14, MUTED, false));
+            content.addView(text(activity, "暂无日记", 14, MUTED, false));
         }
         for (String key : dates) {
             LocalDate date;
@@ -1415,8 +1388,7 @@ final class AbstinenceUi {
         trigCard.addView(sectionAccentHeading(activity, "常见复发诱因", null));
         gap(trigCard, 10);
         if (triggerCounts.isEmpty()) {
-            trigCard.addView(text(activity, "暂无复发诱因统计。如果发生破戒，顺手标注诱因可以帮自己提早避坑。",
-                    13, MUTED, false));
+            trigCard.addView(text(activity, "暂无破戒记录", 13, MUTED, false));
         } else {
             List<Map.Entry<String, Integer>> sorted = new ArrayList<>(triggerCounts.entrySet());
             sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
@@ -1680,52 +1652,55 @@ final class AbstinenceUi {
             String trigger = item.diaryTriggers.getOrDefault(key, "");
             boolean hasRecord = !note.isEmpty() || !trigger.isEmpty() || item.relapseDates.contains(key);
             String status = !note.isEmpty() ? "已有日记" : hasRecord ? "已有记录" : "暂无日记";
-            LinearLayout summary = row(activity);
-            weight(summary, text(activity, formatDay(selected) + " · " + status, 12, MUTED, false));
-            space(summary, 8);
-            LinearLayout write = dashboardAction(activity, hasRecord ? "编辑日记" : "写日记", R.drawable.ic_edit,
-                    BLUE_SOFT, BLUE, blueStroke(), () -> showDateDiaryDialog(activity, state, item, selected, onChanged));
-            summary.addView(write, -2, -2);
-            addView(summary);
+
+            TextView statusTv = text(activity, formatDay(selected) + " · " + status, 13, INK, true);
+            addView(statusTv, -1, -2);
+
             if (!note.isEmpty() || !trigger.isEmpty()) {
                 gap(this, 6);
-                TextView preview = text(activity, note.isEmpty() ? "诱因 · " + trigger : note, 13, INK_SUB, false);
+                TextView preview = text(activity, note.isEmpty() ? "诱因 · " + trigger : note, 12.5f, INK_SUB, false);
+                preview.setBackground(shape(activity, SURFACE_SUBTLE, 10));
+                preview.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
                 preview.setMaxLines(2);
                 preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 addView(preview, -1, -2);
             }
+
+            gap(this, 10);
             if (item.relapseDates.contains(key) || selected.isBefore(today)) {
-                TextView review = pillButton(activity, "管理当天破戒记录", SURFACE_SUBTLE, INK_SUB, 10, 36);
-                review.setOnClickListener(v -> {
-                    tapHaptic(v);
-                    showRelapseDiaryDialog(activity, state, item, selected, onChanged);
-                });
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-                params.gravity = Gravity.END;
-                params.topMargin = dp(activity, 8);
-                addView(review, params);
+                LinearLayout actionRow = row(activity);
+                weight(actionRow, solidActionButton(activity, hasRecord ? "编辑日记" : "写日记",
+                        R.drawable.ic_edit, BLUE_SOFT, BLUE, BLUE,
+                        () -> showDateDiaryDialog(activity, state, item, selected, onChanged)));
+                space(actionRow, 10);
+                weight(actionRow, solidActionButton(activity, "管理破戒记录",
+                        R.drawable.ic_tune, SURFACE_SUBTLE, INK_SUB, INK,
+                        () -> showRelapseDiaryDialog(activity, state, item, selected, onChanged)));
+                addView(actionRow, -1, -2);
+            } else {
+                addView(solidActionButton(activity, hasRecord ? "编辑日记" : "写日记",
+                        R.drawable.ic_edit, BLUE_SOFT, BLUE, BLUE,
+                        () -> showDateDiaryDialog(activity, state, item, selected, onChanged)), -1, -2);
             }
-            gap(this, 11);
-            LinearLayout reset = dashboardAction(activity, "记录破戒并重置计时", R.drawable.ic_clock,
-                    isDark() ? 0xffad3242 : 0xffd43643, 0xffffffff, redStroke(),
+
+            gap(this, 10);
+            LinearLayout reset = solidActionButton(activity, "记录破戒并重置计时", R.drawable.ic_clock,
+                    isDark() ? 0xff9e303e : 0xffd4424e, ON_ACCENT, ON_ACCENT,
                     () -> showRecordRelapseDialog(activity, state, item, () -> {
                         onSelectedDate.accept(LocalDate.now());
                         onChanged.run();
                     }));
+            reset.setMinimumHeight(dp(activity, 42));
             addView(reset, -1, -2);
-            gap(this, 8);
-            TextView foot = text(activity, "记录本次经历，确认后重新开始计时", 11, MUTED, false);
-            foot.setGravity(Gravity.CENTER);
-            addView(foot, -1, -2);
         }
 
         private TextView monthButton(String arrow, String description, YearMonth month, boolean enabled, int dir) {
-            TextView button = pillButton(activity, arrow, nookSubtleColor(), enabled ? INK_SUB : MUTED, 11, 34);
-            button.setBackground(nookCardDrawable(activity, nookSubtleColor(), nookRimColor(BORDER, GREEN),
-                    enabled ? nookLipColor(BORDER, 0) : 0, 11, enabled ? 2f : 0f, enabled));
+            TextView button = pillButton(activity, arrow, SURFACE_SUBTLE, enabled ? INK_SUB : MUTED, 10, 34);
+            button.setBackground(touch(activity, SURFACE_SUBTLE, 10));
+            button.setAlpha(enabled ? 1f : 0.55f);
             button.setContentDescription(description);
             button.setTextSize(20);
-            button.setPadding(0, 0, 0, enabled ? dp(activity, 2) : 0);
+            button.setPadding(0, 0, 0, dp(activity, 1));
             button.setEnabled(enabled);
             button.setOnClickListener(v -> {
                 if (!enabled) return;
@@ -1825,125 +1800,6 @@ final class AbstinenceUi {
         v.setFontFeatureSettings("tnum");
         tile.addView(v);
         return tile;
-    }
-
-    static void showUrgeRescueDialog(MainActivity activity, FocusState state, FocusState.Abstinence item,
-                                     Runnable onChanged) {
-        long now = System.currentTimeMillis();
-        long elapsed = state.abstinenceElapsedMs(item, now);
-
-        LinearLayout body = column(activity);
-        if (!item.reason.isEmpty()) {
-            LinearLayout quoteBox = column(activity);
-            quoteBox.setBackground(nookCardDrawable(activity, BLUE_SOFT, blueStroke(),
-                    nookLipColor(BORDER, BLUE), 16, 2f, false));
-            quoteBox.setPadding(dp(activity, 13), dp(activity, 10), dp(activity, 13), dp(activity, 12));
-            quoteBox.addView(text(activity, "写给自己的初心", 11, BLUE, true));
-            gap(quoteBox, 3);
-            quoteBox.addView(text(activity, "“" + item.reason + "”", 14, INK, true));
-            body.addView(quoteBox);
-            gap(body, 10);
-        }
-
-        LinearLayout breathBox = column(activity);
-        breathBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        breathBox.setBackground(nookCardDrawable(activity, CYAN_SOFT, cyanStroke(),
-                nookLipColor(BORDER, CYAN), 18, 2.5f, false));
-        breathBox.setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 16));
-        TextView phaseTv = text(activity, "缓慢吸气 · 4 秒", 17, CYAN, true);
-        breathBox.addView(phaseTv);
-        gap(breathBox, 4);
-        TextView timerTv = text(activity, "60 秒", 24, INK, true);
-        timerTv.setFontFeatureSettings("tnum");
-        breathBox.addView(timerTv);
-        gap(breathBox, 9);
-        GardenProgressBar progressBar = new GardenProgressBar(activity);
-        progressBar.setPalette(CYAN, GREEN);
-        progressBar.setProgress(0f);
-        breathBox.addView(progressBar, -1, dp(activity, 9));
-        gap(breathBox, 7);
-        TextView streakHint = text(activity, "当前已坚持 " + formatSummaryDuration(elapsed)
-                + " · 冲动高峰通常不超过 3 分钟", 11, INK_SUB, false);
-        breathBox.addView(streakHint);
-        body.addView(breathBox);
-        gap(body, 12);
-
-        body.addView(text(activity, "锁机持续 5 分钟，开始后无法在松时内提前停止。请先确认所需应用可以打开。",
-                13, INK_SUB, false), -1, -2);
-        gap(body, 10);
-        LinearLayout lockBtn = dashboardAction(activity, "开启 5 分钟自律锁机（远离诱惑）",
-                R.drawable.ic_shield, BLUE, 0xffffffff, blueStroke(), null);
-        body.addView(lockBtn, -1, -2);
-        gap(body, 8);
-        LinearLayout calmBtn = nookTactileButton(activity, "我已冷静下来", R.drawable.ic_check,
-                nookPaperColor(), GREEN, greenStroke(), nookLipColor(BORDER, GREEN),
-                14, 44, null);
-        body.addView(calmBtn, -1, -2);
-
-        Dialog dlg = cardDialog(activity, R.drawable.ic_shield, urgeSoftBg(), urgeTint(),
-                "冲动救急 · " + item.name, null, body, null, null, false, false, null);
-
-        final int[] secLeft = {60};
-        final int[] tickSec = {0};
-        final boolean[] recorded = {false};
-        Handler handler = new Handler(Looper.getMainLooper());
-        Runnable step = new Runnable() {
-            @Override
-            public void run() {
-                if (!dlg.isShowing()) return;
-                if (secLeft[0] <= 0) {
-                    phaseTv.setText("呼吸完成 · 这一波冲动过去了");
-                    timerTv.setText("0 秒");
-                    progressBar.setProgress(1f);
-                    return;
-                }
-                int cycle = tickSec[0] % 14;
-                if (cycle < 4) {
-                    phaseTv.setText("缓慢吸气 · " + (4 - cycle) + " 秒");
-                } else if (cycle < 8) {
-                    phaseTv.setText("轻轻屏息 · " + (8 - cycle) + " 秒");
-                } else {
-                    phaseTv.setText("放松呼气 · " + (14 - cycle) + " 秒");
-                }
-                timerTv.setText(secLeft[0] + " 秒");
-                progressBar.setProgress((60 - secLeft[0]) / 60f);
-                secLeft[0]--;
-                tickSec[0]++;
-                handler.postDelayed(this, 1000L);
-            }
-        };
-        handler.post(step);
-        dlg.setOnDismissListener(d -> handler.removeCallbacksAndMessages(null));
-
-        Runnable recordUrge = () -> {
-            if (recorded[0]) return;
-            recorded[0] = true;
-            state.recordAbstinenceUrgeResisted(item.id, System.currentTimeMillis(), ZoneId.systemDefault());
-        };
-
-        calmBtn.setOnClickListener(v -> {
-            haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-            recordUrge.run();
-            onChanged.run();
-            dlg.dismiss();
-            Toast.makeText(activity, "干得好，已为你记下 1 次冲动抵御！", Toast.LENGTH_SHORT).show();
-        });
-        lockBtn.setOnClickListener(v -> {
-            long curNow = System.currentTimeMillis();
-            recordUrge.run();
-            if (state.active() || state.offlineActive() || state.soberActive(curNow)) {
-                tapHaptic(v);
-                onChanged.run();
-                dlg.dismiss();
-                activity.openStartedTimer();
-                return;
-            }
-            haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-            state.start(5, 0, 1, curNow);
-            onChanged.run();
-            dlg.dismiss();
-            activity.openStartedTimer();
-        });
     }
 
     private static void showReasonDialog(MainActivity activity, FocusState.Abstinence item, Runnable onSaved) {
@@ -2107,7 +1963,7 @@ final class AbstinenceUi {
                 d -> selectedDate[0] = d, sync);
         body.addView(calRef[0]);
         gap(body, 10);
-        body.addView(dashboardLink(activity, "查看全部日记与趋势", "多轮趋势图、诱因归因与完整日记",
+        body.addView(dashboardLink(activity, "查看全部日记与趋势", null,
                 R.drawable.ic_timeline, () -> showDiaryAndTrends(activity, state, item, false, sync)));
         bottomSheet(activity, "戒断日记", item.name, body);
     }
@@ -2122,19 +1978,41 @@ final class AbstinenceUi {
         LinearLayout body = column(activity);
         Dialog[] sheetRef = {null};
         body.addView(buildPresetGrid(activity, state, ALL_PRESETS, preset -> {
-            if (sheetRef[0] != null) sheetRef[0].dismiss();
-            onStartPreset.accept(preset);
+            boolean alreadyActive = false;
+            for (FocusState.Abstinence existing : state.abstinences.values()) {
+                if (preset.name().equals(existing.name)) {
+                    alreadyActive = true;
+                    break;
+                }
+            }
+            if (alreadyActive) {
+                if (sheetRef[0] != null) sheetRef[0].dismiss();
+                onStartPreset.accept(preset);
+                return;
+            }
+            String message = "目标时长：" + (preset.targetHours() / 24) + " 天 · 达成奖励：+" + preset.rewardMinutes() + " 分钟"
+                    + "\n\n开启后将立即开始计时；若关联拦截应用，戒断期间将被完全拦截禁止打开。";
+            if (state.isRuleLocked(RuleLock.Item.ABSTINENCE, System.currentTimeMillis())) {
+                message += "\n\n当前「戒断挑战配置」处于锁定模式，开启后锁定期内不可删除。";
+            }
+            confirmDialog(activity, R.drawable.ic_nav_abstain, BLUE_SOFT, BLUE,
+                    "确认开启戒断「" + preset.name() + "」？",
+                    message,
+                    "再想想", "确认开启", false, () -> {
+                        if (sheetRef[0] != null) sheetRef[0].dismiss();
+                        onStartPreset.accept(preset);
+                    });
         }));
         gap(body, 14);
-        RedeemUi.Pressable3DButton customBtn = new RedeemUi.Pressable3DButton(activity, 44, 14, 15, 16, R.drawable.ic_plus);
-        customBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "自定义戒断挑战");
-        customBtn.setActionListener(() -> {
-            tapHaptic(customBtn);
+        TextView customBtn = primaryButton(activity, "自定义戒断挑战");
+        customBtn.setMinHeight(dp(activity, 44));
+        customBtn.setOnClickListener(v -> {
+            tapHaptic(v);
             if (sheetRef[0] != null) sheetRef[0].dismiss();
             onCustom.run();
         });
         body.addView(customBtn, -1, -2);
-        sheetRef[0] = bottomSheet(activity, "开启一个新挑战", "选一个常见目标快速开始，或自定义你的专属挑战", body);
+        sheetRef[0] = bottomSheet(activity, "开启一个新挑战", null, body);
     }
 
     private static List<OrchardSceneView.PlantedTree> buildOrchardSnapshot(FocusState state, long now) {
@@ -2155,38 +2033,82 @@ final class AbstinenceUi {
     }
 
     static void showGardenGrowthDialog(MainActivity activity, FocusState state, long now) {
-        int days = state.totalAbstinenceDays(now);
-        int currentStage = FocusState.abstinenceGardenStageForDays(days);
         int totalTrees = state.totalHarvestedTrees();
+        String ruleNote = "每达成一个阶段即可收获果实并永久收录至果园图鉴；树林仅展示当前进行中的目标（最多 "
+                + FocusState.MAX_ACTIVE_ABSTINENCES + " 棵），已收获记录永不消失。";
         LinearLayout body = column(activity);
-
-        LinearLayout noteBox = row(activity);
-        noteBox.setGravity(Gravity.CENTER_VERTICAL);
-        noteBox.setBackground(nookCardDrawable(activity, GREEN_SOFT, greenStroke(),
-                nookLipColor(BORDER, GREEN), 16, 2f, false));
-        noteBox.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 12));
-        noteBox.addView(iconView(activity, R.drawable.ic_nav_abstain, 16, GREEN));
-        space(noteBox, 8);
-        TextView noteTv = text(activity, "每达成一个阶段即可收获果实并永久收录至果园图鉴；树林仅展示当前进行中的目标（最多 3 棵），已收获记录永不消失。",
-                12, INK_SUB, false);
-        noteTv.setLineSpacing(dp(activity, 1), 1.25f);
-        weight(noteBox, noteTv);
-        body.addView(noteBox);
-        gap(body, 12);
 
         FrameLayout panoramaWrap = new FrameLayout(activity);
         panoramaWrap.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(activity, 20));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(activity, themeCardRadius(18)));
             }
         });
         panoramaWrap.setClipToOutline(true);
-        elevate(panoramaWrap, 2.5f);
+        panoramaWrap.setForeground(cardBg(activity, 0x00000000, BORDER, 18));
+        elevate(panoramaWrap, 1.5f);
+        OrchardDoroArt.setActiveGardener(state.orchardGardener);
         OrchardSceneView orchardPreview = new OrchardSceneView(activity);
         orchardPreview.setOrchard(buildOrchardSnapshot(state, now), state.harvestedTrees);
         panoramaWrap.addView(orchardPreview, new FrameLayout.LayoutParams(-1, -1));
         body.addView(panoramaWrap, -1, dp(activity, 168));
+        gap(body, 14);
+
+        body.addView(sectionAccentHeading(activity, "果园小园丁", null));
+        gap(body, 8);
+        LinearLayout gardenerRow = row(activity);
+        String[] gIds = {FocusState.GARDENER_DORO, FocusState.GARDENER_PHOEBE};
+        String[] gNames = {"Doro", "菲比丘比"};
+        int[] gIcons = {R.drawable.doro_idle, R.drawable.phoebe_idle};
+        Runnable[] refreshGardeners = new Runnable[1];
+        LinearLayout[] gCards = new LinearLayout[2];
+        TextView[] gBadges = new TextView[2];
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            LinearLayout card = row(activity);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
+            ImageView avatar = new ImageView(activity);
+            avatar.setImageResource(gIcons[i]);
+            avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            card.addView(avatar, dp(activity, 48), dp(activity, 48));
+            space(card, 10);
+            LinearLayout info = column(activity);
+            info.addView(text(activity, gNames[i], 14, INK, true));
+            gap(info, 3);
+            TextView pill = text(activity, "", 10.5f, MUTED, true);
+            pill.setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2));
+            info.addView(pill, -2, -2);
+            weight(card, info);
+            card.setFocusable(true);
+            card.setOnClickListener(v -> {
+                tapHaptic(v);
+                if (!gIds[idx].equals(state.orchardGardener)) {
+                    state.setOrchardGardener(gIds[idx]);
+                    OrchardDoroArt.setActiveGardener(state.orchardGardener);
+                    orchardPreview.invalidate();
+                    refreshGardeners[0].run();
+                    FocusStore.get(activity).save();
+                }
+            });
+            gCards[i] = card;
+            gBadges[i] = pill;
+            gardenerRow.addView(card, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (i == 0) space(gardenerRow, 10);
+        }
+        refreshGardeners[0] = () -> {
+            for (int i = 0; i < 2; i++) {
+                boolean active = gIds[i].equals(state.orchardGardener);
+                gCards[i].setBackground(cardBg(activity, active ? BLUE_SOFT : CARD,
+                        active ? BLUE : BORDER, 16));
+                gBadges[i].setText(active ? "使用中" : "点击切换");
+                gBadges[i].setTextColor(active ? ON_ACCENT : MUTED);
+                gBadges[i].setBackground(shape(activity, active ? BLUE : SURFACE_SUBTLE, 8));
+            }
+        };
+        refreshGardeners[0].run();
+        body.addView(gardenerRow, -1, -2);
         gap(body, 14);
 
         body.addView(sectionAccentHeading(activity, "果树图鉴与收获", null));
@@ -2205,11 +2127,8 @@ final class AbstinenceUi {
                 int count = state.harvestedTrees.getOrDefault(sp.id(), 0);
                 LinearLayout card = column(activity);
                 card.setGravity(Gravity.CENTER_HORIZONTAL);
-                card.setBackground(count > 0
-                        ? nookCardDrawable(activity, nookPaperColor(), greenStroke(),
-                        nookLipColor(BORDER, GREEN), 18, 3f, false)
-                        : nookCard(activity, 18, false));
-                card.setPadding(dp(activity, 10), dp(activity, 12), dp(activity, 10), dp(activity, 14));
+                card.setBackground(cardBg(activity, CARD, BORDER, 16));
+                card.setPadding(dp(activity, 10), dp(activity, 12), dp(activity, 10), dp(activity, 12));
 
                 AbstinenceTreeView preview = new AbstinenceTreeView(activity, false, true);
                 preview.setScenicStyle(AbstinenceTreeView.ScenicStyle.SPECIMEN_BADGE);
@@ -2224,24 +2143,19 @@ final class AbstinenceUi {
                 gap(card, 4);
 
                 TextView badge = text(activity, count > 0 ? "已收获 " + count + " 棵" : "待首次采摘",
-                        11, count > 0 ? GREEN : MUTED, true);
-                badge.setBackground(softTagPill(activity,
-                        count > 0 ? GREEN_SOFT : nookSubtleColor(),
-                        count > 0 ? greenStroke() : BORDER, 9));
+                        11, count > 0 ? BLUE : MUTED, true);
+                badge.setBackground(shape(activity, count > 0 ? BLUE_SOFT : SURFACE_SUBTLE, 8));
                 badge.setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2));
                 card.addView(badge, -2, -2);
                 gap(card, 8);
 
                 LinearLayout thumbRow = row(activity);
                 thumbRow.setGravity(Gravity.CENTER);
-                thumbRow.setBackground(nookSubtleAlcove(activity, 10));
+                thumbRow.setBackground(shape(activity, SURFACE_SUBTLE, 10));
                 thumbRow.setPadding(dp(activity, 6), dp(activity, 4), dp(activity, 6), dp(activity, 4));
                 int thumbPx = dp(activity, 24);
                 for (int st = 0; st < sp.stageRes().length; st++) {
-                    ImageView iv = new ImageView(activity);
-                    iv.setImageBitmap(TreeCatalog.bitmap(activity, sp.stageRes()[st]));
-                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    thumbRow.addView(iv, thumbPx, thumbPx);
+                    thumbRow.addView(new JournalOrchardArt.StageThumbView(activity, sp, st), thumbPx, thumbPx);
                     if (st + 1 < sp.stageRes().length) space(thumbRow, 3);
                 }
                 card.addView(thumbRow, -2, -2);
@@ -2253,52 +2167,9 @@ final class AbstinenceUi {
             if (rowStart + 2 < catalog.length) gap(speciesGrid, 10);
         }
         body.addView(speciesGrid, -1, -2);
-        gap(body, 16);
 
-        body.addView(sectionAccentHeading(activity, "树园累计成长 5 阶", null));
-        gap(body, 10);
-        String[] reqLabels = {"初始开启", "累计坚持满 1 天", "累计坚持满 3 天", "累计坚持满 7 天", "累计坚持满 30 天"};
-        for (int i = 0; i < GARDEN_STAGE_NAMES.length; i++) {
-            boolean unlocked = i <= currentStage;
-            boolean current = i == currentStage;
-            LinearLayout stageRow = row(activity);
-            stageRow.setGravity(Gravity.CENTER_VERTICAL);
-            stageRow.setBackground(current
-                    ? nookCardDrawable(activity, BLUE_SOFT, blueStroke(), nookLipColor(BORDER, BLUE), 18, 3f, false)
-                    : unlocked
-                    ? nookCard(activity, 18, false)
-                    : nookSubtleAlcove(activity, 18));
-            stageRow.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 12));
-
-            AbstinenceTreeView stTree = new AbstinenceTreeView(activity, false, true);
-            stTree.setScenicStyle(AbstinenceTreeView.ScenicStyle.SPECIMEN_BADGE);
-            stTree.setShowcase("apple", Math.min(3, i), i >= 4);
-            if (!unlocked) stTree.setAlpha(0.45f);
-            stageRow.addView(stTree, dp(activity, 54), dp(activity, 56));
-            space(stageRow, 12);
-
-            LinearLayout info = column(activity);
-            info.addView(text(activity, "第 " + (i + 1) + " 阶 · " + GARDEN_STAGE_NAMES[i],
-                    15, unlocked ? INK : MUTED, true));
-            gap(info, 2);
-            info.addView(text(activity, reqLabels[i], 12, current ? BLUE : MUTED, false));
-            weight(stageRow, info);
-            space(stageRow, 8);
-
-            String tagText = current ? "当前" : (unlocked ? "已解锁" : "待成长");
-            int tagBg = current ? BLUE : (unlocked ? GREEN_SOFT : nookSubtleColor());
-            int tagInk = current ? ON_ACCENT : (unlocked ? GREEN : MUTED);
-            TextView tag = pillButton(activity, tagText, tagBg, tagInk, 10, 26);
-            tag.setTextSize(11);
-            tag.setPadding(dp(activity, 10), dp(activity, 2), dp(activity, 10), dp(activity, 2));
-            stageRow.addView(tag, -2, -2);
-
-            body.addView(stageRow);
-            if (i + 1 < GARDEN_STAGE_NAMES.length) gap(body, 8);
-        }
-
-        bottomSheet(activity, "我的戒断果园",
-                "已收获 " + totalTrees + " 棵果树 · 累计坚持 " + days + " 天", body);
+        bottomSheet(activity, "我的戒断果园", "已收获 " + totalTrees + " 棵果树", body,
+                true, "果园说明", ruleNote);
     }
 
     static final class EqualHeightRow extends LinearLayout {
@@ -2359,34 +2230,28 @@ final class AbstinenceUi {
                 }
 
                 LinearLayout card = column(activity);
-                card.setMinimumHeight(dp(activity, 118));
+                card.setMinimumHeight(dp(activity, 90));
                 card.setBackground(nookCard(activity, 20, true));
-                card.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 16));
+                card.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
                 elevate(card, 2f);
 
                 LinearLayout topRow = row(activity);
-                topRow.addView(iconBadge(activity, iconForIndex(preset.iconIndex()),
-                        badgeBg(preset.iconIndex()), badgeTint(preset.iconIndex()), 40, 19, 13));
-                View gapSpace = new View(activity);
-                topRow.addView(gapSpace, new LinearLayout.LayoutParams(0, 1, 1f));
-
-                TextView badge = text(activity, alreadyActive ? "进行中" : ("+" + preset.rewardMinutes() + " 分"),
-                        11, alreadyActive ? BLUE : GREEN, true);
-                badge.setFontFeatureSettings("tnum");
-                badge.setSingleLine(true);
-                badge.setBackground(softTagPill(activity,
-                        alreadyActive ? BLUE_SOFT : GREEN_SOFT,
-                        alreadyActive ? blueStroke() : greenStroke(), 9));
-                badge.setPadding(dp(activity, 8), dp(activity, 3), dp(activity, 8), dp(activity, 3));
-                topRow.addView(badge, -2, -2);
-                card.addView(topRow);
-                gap(card, 10);
-
+                topRow.setGravity(Gravity.CENTER_VERTICAL);
                 TextView titleTv = text(activity, preset.name(), 15, INK, true);
                 titleTv.setSingleLine(true);
                 titleTv.setEllipsize(TextUtils.TruncateAt.END);
-                card.addView(titleTv);
-                gap(card, 3);
+                weight(topRow, titleTv);
+                space(topRow, 6);
+
+                TextView badge = text(activity, alreadyActive ? "进行中" : ("+" + preset.rewardMinutes() + " 分"),
+                        11, alreadyActive ? BLUE : INK_SUB, true);
+                badge.setFontFeatureSettings("tnum");
+                badge.setSingleLine(true);
+                badge.setBackground(shape(activity, alreadyActive ? BLUE_SOFT : SURFACE_SUBTLE, 8));
+                badge.setPadding(dp(activity, 8), dp(activity, 3), dp(activity, 8), dp(activity, 3));
+                topRow.addView(badge, -2, -2);
+                card.addView(topRow);
+                gap(card, 6);
 
                 TextView subTv = text(activity, preset.subtitle(), 12, MUTED, false);
                 subTv.setMaxLines(2);
@@ -2409,133 +2274,387 @@ final class AbstinenceUi {
         return grid;
     }
 
-    static final class GardenHeroCard extends FrameLayout {
+    /** Bespoke Japanese-journal woven harvest fruit basket emblem for the Abstinence hero card. */
+    static final class HarvestEmblemView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final Path star = new Path();
+        private final RectF rect = new RectF();
+        private float cachedW = -1f;
+        private Shader basketShader;
+
+        HarvestEmblemView(Context context) {
+            super(context);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void playPop() {
+            if (RedeemUi.reducedMotion(getContext())) return;
+            animate().cancel();
+            setScaleX(1f);
+            setScaleY(1f);
+            animate().scaleX(1.14f).scaleY(1.14f).setDuration(140)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> animate().scaleX(1f).scaleY(1f).setDuration(220)
+                            .setInterpolator(new OvershootInterpolator(1.8f)).start())
+                    .start();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float m = Math.min(w, h);
+            if (m <= 0f) return;
+
+            float cx = w * 0.50f;
+            float cy = h * 0.50f;
+            int ink = 0xff3d2e22;
+            float sw = Math.max(1.3f, m * 0.025f);
+
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+
+            // 1. Soft translucent halo matching Redeem's floating emblem craft
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x26ffffff);
+            canvas.drawCircle(cx, cy, m * 0.45f, paint);
+            paint.setColor(0x16fffdf4);
+            canvas.drawCircle(cx, cy, m * 0.36f, paint);
+
+            // 2. Soft ground shadow beneath basket base
+            rect.set(cx - m * 0.24f, cy + m * 0.25f, cx + m * 0.24f, cy + m * 0.32f);
+            paint.setColor(0x28000000);
+            canvas.drawOval(rect, paint);
+
+            // 3. Curved honey-rattan basket handle arch (behind fruits)
+            rect.set(cx - m * 0.23f, cy - m * 0.30f, cx + m * 0.23f, cy + m * 0.14f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw * 3.1f);
+            paint.setColor(ink);
+            canvas.drawArc(rect, 190f, 160f, false, paint);
+            paint.setStrokeWidth(sw * 1.9f);
+            paint.setColor(0xffd9ad73);
+            canvas.drawArc(rect, 190f, 160f, false, paint);
+
+            // 4. Fresh green orchard leaves peeking behind fruits
+            drawLeaf(canvas, cx - m * 0.20f, cy - m * 0.08f, m * 0.16f, -138f, 0xff6fb865, ink, sw * 0.85f);
+            drawLeaf(canvas, cx + m * 0.20f, cy - m * 0.09f, m * 0.15f, -38f, 0xff8fd182, ink, sw * 0.85f);
+
+            // 5. Center-back sunny lemon / golden pear
+            float ly = cy - m * 0.12f;
+            float lr = m * 0.115f;
+            path.reset();
+            path.moveTo(cx, ly - lr * 1.02f);
+            path.cubicTo(cx + lr * 0.92f, ly - lr * 0.72f, cx + lr * 1.02f, ly + lr * 0.72f, cx, ly + lr * 0.96f);
+            path.cubicTo(cx - lr * 1.02f, ly + lr * 0.72f, cx - lr * 0.92f, ly - lr * 0.72f, cx, ly - lr * 1.02f);
+            path.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xfff7dc6a);
+            canvas.drawPath(path, paint);
+            paint.setColor(0xffe8c24a);
+            canvas.drawCircle(cx + lr * 0.25f, ly + lr * 0.25f, lr * 0.50f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw * 0.90f);
+            paint.setColor(ink);
+            canvas.drawPath(path, paint);
+            paint.setColor(0xddfffdf5);
+            paint.setStrokeWidth(sw * 0.75f);
+            rect.set(cx - lr * 0.52f, ly - lr * 0.56f, cx - lr * 0.08f, ly - lr * 0.12f);
+            canvas.drawArc(rect, 195f, 70f, false, paint);
+
+            // 6. Left-front coral-red apple
+            float ax = cx - m * 0.125f;
+            float ay = cy - m * 0.025f;
+            float ar = m * 0.122f;
+            path.reset();
+            path.moveTo(ax, ay - ar * 0.58f);
+            path.cubicTo(ax + ar * 0.54f, ay - ar * 1.00f, ax + ar * 1.04f, ay - ar * 0.30f, ax + ar * 0.84f, ay + ar * 0.42f);
+            path.cubicTo(ax + ar * 0.66f, ay + ar * 0.96f, ax + ar * 0.18f, ay + ar * 0.98f, ax, ay + ar * 0.82f);
+            path.cubicTo(ax - ar * 0.18f, ay + ar * 0.98f, ax - ar * 0.66f, ay + ar * 0.96f, ax - ar * 0.84f, ay + ar * 0.42f);
+            path.cubicTo(ax - ar * 1.04f, ay - ar * 0.30f, ax - ar * 0.54f, ay - ar * 1.00f, ax, ay - ar * 0.58f);
+            path.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xffef746f);
+            canvas.drawPath(path, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw * 0.95f);
+            paint.setColor(ink);
+            canvas.drawPath(path, paint);
+            canvas.drawLine(ax, ay - ar * 0.60f, ax + ar * 0.08f, ay - ar * 1.02f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xeefff5f4);
+            canvas.drawCircle(ax - ar * 0.36f, ay - ar * 0.18f, Math.max(1.2f, ar * 0.16f), paint);
+
+            // 7. Right-front blush honey peach
+            float px = cx + m * 0.125f;
+            float py = cy - m * 0.020f;
+            float pr = m * 0.118f;
+            path.reset();
+            path.moveTo(px, py + pr * 0.90f);
+            path.cubicTo(px - pr * 1.04f, py + pr * 0.56f, px - pr * 1.04f, py - pr * 0.66f, px - pr * 0.12f, py - pr * 0.72f);
+            path.quadTo(px, py - pr * 0.92f, px + pr * 0.12f, py - pr * 0.72f);
+            path.cubicTo(px + pr * 1.04f, py - pr * 0.66f, px + pr * 1.04f, py + pr * 0.56f, px, py + pr * 0.90f);
+            path.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xfff7a4b8);
+            canvas.drawPath(path, paint);
+            paint.setColor(0x99fff2e8);
+            rect.set(px - pr * 0.44f, py - pr * 0.56f, px + pr * 0.26f, py + pr * 0.18f);
+            canvas.drawOval(rect, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw * 0.92f);
+            paint.setColor(ink);
+            canvas.drawPath(path, paint);
+            paint.setStrokeWidth(sw * 0.68f);
+            path.reset();
+            path.moveTo(px, py - pr * 0.64f);
+            path.quadTo(px + pr * 0.20f, py - pr * 0.12f, px, py + pr * 0.34f);
+            canvas.drawPath(path, paint);
+
+            // 8. Woven rattan harvest basket body
+            float bTop = cy + m * 0.025f;
+            float bBot = cy + m * 0.285f;
+            float topHw = m * 0.265f;
+            float botHw = m * 0.195f;
+            path.reset();
+            path.moveTo(cx - topHw, bTop);
+            path.lineTo(cx + topHw, bTop);
+            path.lineTo(cx + botHw + m * 0.02f, bBot - m * 0.045f);
+            path.quadTo(cx + botHw, bBot, cx + botHw - m * 0.05f, bBot);
+            path.lineTo(cx - botHw + m * 0.05f, bBot);
+            path.quadTo(cx - botHw, bBot, cx - botHw - m * 0.02f, bBot - m * 0.045f);
+            path.close();
+
+            if (Math.abs(w - cachedW) > 0.5f) {
+                cachedW = w;
+                basketShader = new LinearGradient(cx, bTop, cx, bBot,
+                        0xfff2d2a2, 0xffd9ac72, Shader.TileMode.CLAMP);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(basketShader);
+            canvas.drawPath(path, paint);
+            paint.setShader(null);
+
+            // Delicate horizontal & diagonal woven lines clipped inside basket
+            canvas.save();
+            canvas.clipPath(path);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw * 0.62f);
+            paint.setColor(0xaa9c6f3b);
+            float midY = (bTop + bBot) * 0.52f;
+            canvas.drawLine(cx - topHw, midY, cx + topHw, midY, paint);
+            canvas.drawLine(cx - topHw, midY + m * 0.068f, cx + topHw, midY + m * 0.068f, paint);
+            for (int i = -3; i <= 3; i++) {
+                float sx = cx + i * m * 0.075f;
+                canvas.drawLine(sx - m * 0.03f, bTop + m * 0.02f, sx + m * 0.035f, bBot, paint);
+                canvas.drawLine(sx + m * 0.03f, bTop + m * 0.02f, sx - m * 0.035f, bBot, paint);
+            }
+            canvas.restore();
+
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw);
+            paint.setColor(ink);
+            canvas.drawPath(path, paint);
+
+            // Rolled woven rim lip across top of basket
+            rect.set(cx - topHw - m * 0.022f, bTop - m * 0.034f, cx + topHw + m * 0.022f, bTop + m * 0.034f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xfff7ddb4);
+            canvas.drawRoundRect(rect, m * 0.030f, m * 0.030f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw);
+            paint.setColor(ink);
+            canvas.drawRoundRect(rect, m * 0.030f, m * 0.030f, paint);
+
+            // 9. Signature 4-point sparkles
+            drawSparkle(canvas, cx + m * 0.36f, cy - m * 0.28f, dp(getContext(), 5.0f), 0xfffff0a6);
+            drawSparkle(canvas, cx - m * 0.36f, cy + m * 0.26f, dp(getContext(), 4.0f), 0xccffffff);
+        }
+
+        private void drawLeaf(Canvas canvas, float bx, float by, float len, float angleDeg,
+                              int fill, int ink, float sw) {
+            canvas.save();
+            canvas.translate(bx, by);
+            canvas.rotate(angleDeg);
+            path.reset();
+            path.moveTo(0f, 0f);
+            path.quadTo(len * 0.50f, -len * 0.44f, len, 0f);
+            path.quadTo(len * 0.50f, len * 0.44f, 0f, 0f);
+            path.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill);
+            canvas.drawPath(path, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw);
+            paint.setColor(ink);
+            canvas.drawPath(path, paint);
+            canvas.drawLine(len * 0.12f, 0f, len * 0.72f, 0f, paint);
+            canvas.restore();
+        }
+
+        private void drawSparkle(Canvas canvas, float sx, float sy, float r, int color) {
+            star.reset();
+            star.moveTo(sx, sy - r);
+            star.quadTo(sx, sy, sx + r, sy);
+            star.quadTo(sx, sy, sx, sy + r);
+            star.quadTo(sx, sy, sx - r, sy);
+            star.quadTo(sx, sy, sx, sy - r);
+            star.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+            canvas.drawPath(star, paint);
+        }
+    }
+
+    static final class GardenHeroCard extends LinearLayout {
         private final FocusState state;
         private final OrchardSceneView orchardView;
-        private final TextView daysBadgeTv;
-        private final TextView orchardBadgeTv;
-        private TextView activeCountTv;
-        private TextView harvestedCountTv;
-        private TextView urgeCountTv;
-        private TextView earnedTv;
+        private final TextView successCountTv;
+        private final HarvestEmblemView emblemView;
 
-        GardenHeroCard(MainActivity activity, FocusState state, Runnable onCreateNew) {
+        GardenHeroCard(MainActivity activity, FocusState state, Runnable onCreateNew, Runnable onChanged) {
             super(activity);
             this.state = state;
-            int topPx = activity.topInsetPx();
+            setOrientation(VERTICAL);
+            setClipChildren(false);
+            setClipToPadding(false);
 
+            // Part A: standalone enlarged orchard illustration (matching Home's standalone hero graphic)
+            FrameLayout orchardWrap = new FrameLayout(activity);
+            orchardWrap.setBackground(cardBg(activity, isDark() ? 0xFF141E22 : 0xFFF6F8F2,
+                    isDark() ? BORDER : 0, 22));
+            orchardWrap.setClipToOutline(true);
+            orchardWrap.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(activity, themeCardRadius(22)));
+                }
+            });
+            elevate(orchardWrap, 1.5f);
             orchardView = new OrchardSceneView(activity);
-            orchardView.setContentDescription("温馨小树园全景，点击查看我的果园图鉴");
+            orchardView.setContentDescription("手账小树园全景，小园丁正在巡逻照料果树，可点击或拖动小园丁互动，点击天空查看果园图鉴");
             orchardView.setOnTap(() -> showGardenGrowthDialog(activity, state, System.currentTimeMillis()));
-            activity.setAbstinenceParallaxTarget(orchardView);
-            addView(orchardView, new FrameLayout.LayoutParams(-1, topPx + dp(activity, 294)));
+            orchardWrap.addView(orchardView, new FrameLayout.LayoutParams(-1, -1));
+            addView(orchardWrap, -1, dp(activity, 218));
 
-            LinearLayout topChips = row(activity);
-            topChips.setGravity(Gravity.CENTER_VERTICAL);
+            gap(this, 12);
 
-            LinearLayout leftPill = row(activity);
-            leftPill.setGravity(Gravity.CENTER_VERTICAL);
-            leftPill.setBackground(frostedPillDrawable(activity, 99));
-            leftPill.setPadding(dp(activity, 11), dp(activity, 6), dp(activity, 12), dp(activity, 6));
-            elevate(leftPill, 4);
-            View dot = new View(activity);
-            dot.setBackground(shape(activity, GREEN, 4));
-            leftPill.addView(dot, dp(activity, 7), dp(activity, 7));
-            space(leftPill, 6);
-            daysBadgeTv = text(activity, "戒断树园 · 累计 0 天", 12, INK, true);
-            daysBadgeTv.setFontFeatureSettings("tnum");
-            leftPill.addView(daysBadgeTv);
-            leftPill.setOnClickListener(v -> {
+            // Part B: standalone hero panel unified with Home's vaultCard (gradient, sizing, spacing & 3D button pair)
+            LinearLayout panel = column(activity);
+            panel.setBackground(gradientBg(activity, heroStart(), heroEnd(), 22));
+            panel.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 16));
+            elevate(panel, 5);
+
+            LinearLayout topRow = row(activity);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            LinearLayout statCol = column(activity);
+            LinearLayout countLine = row(activity);
+            countLine.setGravity(Gravity.BOTTOM);
+            successCountTv = text(activity, "0", 34, ON_ACCENT, true);
+            successCountTv.setFontFeatureSettings("tnum");
+            successCountTv.setIncludeFontPadding(false);
+            countLine.addView(successCountTv);
+            space(countLine, 6);
+            TextView unitTv = text(activity, "次果实", 13, heroSub(), true);
+            unitTv.setPadding(0, 0, 0, dp(activity, 4));
+            countLine.addView(unitTv);
+            statCol.addView(countLine, -1, -2);
+            gap(statCol, 2);
+            statCol.addView(text(activity, "已累计成功收获，继续坚持", 12, heroSub(), false));
+            weight(topRow, statCol);
+            space(topRow, 10);
+
+            emblemView = new HarvestEmblemView(activity);
+            emblemView.setContentDescription("查看果园图鉴");
+            emblemView.setOnClickListener(v -> {
                 tapHaptic(v);
+                emblemView.playPop();
                 orchardView.playBreezeBurst();
                 showGardenGrowthDialog(activity, state, System.currentTimeMillis());
             });
-            topChips.addView(leftPill, -2, -2);
+            topRow.addView(emblemView, dp(activity, 62), dp(activity, 62));
+            panel.addView(topRow, -1, -2);
+            gap(panel, 14);
 
-            View spacer = new View(activity);
-            topChips.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-            TextView newBtn = pillButton(activity, "＋ 新建", frostedPillBg(), BLUE, 12, 38);
-            newBtn.setBackground(frostedPillDrawable(activity, 12));
-            newBtn.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
-            newBtn.setTextSize(12.5f);
-            newBtn.setSingleLine(true);
-            elevate(newBtn, 4);
-            newBtn.setOnClickListener(v -> {
-                tapHaptic(v);
-                if (onCreateNew != null) onCreateNew.run();
-            });
-            topChips.addView(newBtn, -2, dp(activity, 38));
-            space(topChips, 8);
-
-            topChips.addView(activity.frostedSettingsButton(), dp(activity, 38), dp(activity, 38));
-
-            FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-            chipLp.leftMargin = dp(activity, 16);
-            chipLp.rightMargin = dp(activity, 16);
-            chipLp.topMargin = topPx + dp(activity, 10);
-            addView(topChips, chipLp);
-
-            orchardBadgeTv = text(activity, "我的果园 ›", 11.5f, INK, true);
-            orchardBadgeTv.setFontFeatureSettings("tnum");
-            orchardBadgeTv.setBackground(frostedPillDrawable(activity, 99));
-            orchardBadgeTv.setPadding(dp(activity, 11), dp(activity, 5), dp(activity, 11), dp(activity, 5));
-            elevate(orchardBadgeTv, 3);
-            orchardBadgeTv.setOnClickListener(v -> {
-                tapHaptic(v);
+            // Button pair matching Home's 存入 10 分 / 提取 10 分 colors & dimensions
+            int theme = colorTheme();
+            int rightInk = switch (theme) {
+                case FocusState.PALETTE_SAGE -> 0xff4e754d;
+                case FocusState.PALETTE_SAKURA -> 0xffa64d69;
+                case FocusState.PALETTE_INDULGENT -> 0xffad530b;
+                case FocusState.PALETTE_LAY_FLAT -> 0xff5b3fd6;
+                case FocusState.PALETTE_JOURNAL -> 0xff9b5d2e;
+                case FocusState.PALETTE_AURORA -> 0xff0e8a8c;
+                case FocusState.PALETTE_STUDY -> 0xffb47824;
+                default -> BLUE;
+            };
+            RedeemUi.Pressable3DButton orchardBtn = new RedeemUi.Pressable3DButton(
+                    activity, 38, 13, 13, 8, R.drawable.ic_nav_abstain);
+            orchardBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "果园图鉴");
+            orchardBtn.setEnabledColors(
+                    switch (theme) {
+                        case FocusState.PALETTE_SAGE -> 0xff94b48d;
+                        case FocusState.PALETTE_SAKURA -> 0xffcb6f8a;
+                        case FocusState.PALETTE_INDULGENT -> 0xffd16d16;
+                        case FocusState.PALETTE_LAY_FLAT -> 0xff7659ea;
+                        case FocusState.PALETTE_JOURNAL -> 0xffc17d47;
+                        case FocusState.PALETTE_AURORA -> 0xff1ea1a4;
+                        case FocusState.PALETTE_STUDY -> 0xffc9892e;
+                        default -> 0xff397ce8;
+                    },
+                    switch (theme) {
+                        case FocusState.PALETTE_SAGE -> 0xff3c5f3b;
+                        case FocusState.PALETTE_SAKURA -> 0xff873953;
+                        case FocusState.PALETTE_INDULGENT -> 0xff8f4104;
+                        case FocusState.PALETTE_LAY_FLAT -> 0xff4832ae;
+                        case FocusState.PALETTE_JOURNAL -> 0xff9b5d2e;
+                        case FocusState.PALETTE_AURORA -> 0xff0d7477;
+                        case FocusState.PALETTE_STUDY -> 0xff9b6318;
+                        default -> 0xff0948a8;
+                    },
+                    isSageTheme() ? 0xff203621 : ON_ACCENT);
+            orchardBtn.setActionListener(() -> {
+                tapHaptic(orchardBtn);
+                emblemView.playPop();
                 orchardView.playBreezeBurst();
                 showGardenGrowthDialog(activity, state, System.currentTimeMillis());
             });
-            FrameLayout.LayoutParams orchardLp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-            orchardLp.rightMargin = dp(activity, 16);
-            orchardLp.bottomMargin = dp(activity, 38);
-            addView(orchardBadgeTv, orchardLp);
-        }
 
-        LinearLayout buildMetricsStrip(MainActivity activity) {
-            LinearLayout tray = row(activity);
-            tray.setBackground(nookCard(activity, 20, false));
-            tray.setPadding(dp(activity, 6), dp(activity, 11), dp(activity, 6), dp(activity, 14));
-            elevate(tray, 2f);
-            activeCountTv = addHeroMetric(tray, "进行中", BLUE, true);
-            harvestedCountTv = addHeroMetric(tray, "已收获", GREEN, true);
-            urgeCountTv = addHeroMetric(tray, "抵御冲动", urgeTint(), true);
-            earnedTv = addHeroMetric(tray, "累计奖励", INK, false);
+            RedeemUi.Pressable3DButton diaryBtn = new RedeemUi.Pressable3DButton(
+                    activity, 38, 13, 13, 8, R.drawable.ic_edit);
+            diaryBtn.applyState(RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED, "写日记");
+            diaryBtn.setEnabledColors(ON_ACCENT,
+                    switch (theme) {
+                        case FocusState.PALETTE_SAGE -> 0xffc2d6b6;
+                        case FocusState.PALETTE_SAKURA -> 0xffe8b7c6;
+                        case FocusState.PALETTE_INDULGENT -> 0xfff0c8a0;
+                        case FocusState.PALETTE_LAY_FLAT -> 0xffb6a7f2;
+                        case FocusState.PALETTE_JOURNAL -> 0xffe3ceb5;
+                        case FocusState.PALETTE_AURORA -> 0xffb4e0e2;
+                        case FocusState.PALETTE_STUDY -> 0xffe6d2b0;
+                        default -> 0xff9cb9eb;
+                    },
+                    rightInk);
+            diaryBtn.setActionListener(() -> {
+                tapHaptic(diaryBtn);
+                pickAbstinenceAndRun(activity, state, "选择要写日记的目标", onCreateNew,
+                        picked -> showDiarySheet(activity, state, picked, onChanged));
+            });
+
+            LinearLayout actionRow = row(activity);
+            weight(actionRow, orchardBtn);
+            space(actionRow, 10);
+            weight(actionRow, diaryBtn);
+            panel.addView(actionRow, -1, -2);
+
+            addView(panel, -1, -2);
             update(System.currentTimeMillis());
-            return tray;
-        }
-
-        private TextView addHeroMetric(LinearLayout tray, String caption, int accentColor, boolean separator) {
-            Context context = tray.getContext();
-            LinearLayout col = column(context);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView valTv = number(context, "0", 16, accentColor);
-            valTv.setGravity(Gravity.CENTER);
-            col.addView(valTv);
-            gap(col, 2);
-            TextView capTv = text(context, caption, 11, MUTED, false);
-            capTv.setGravity(Gravity.CENTER);
-            col.addView(capTv);
-            weight(tray, col);
-            if (separator) {
-                View rule = new View(context);
-                rule.setBackgroundColor(nookRimColor(BORDER, GREEN));
-                tray.addView(rule, dp(context, 1), dp(context, 26));
-            }
-            return valTv;
         }
 
         void update(long now) {
-            int days = state.totalAbstinenceDays(now);
-            int harvested = state.totalHarvestedTrees();
-            setTextIfChanged(daysBadgeTv, "戒断树园 · 累计 " + days + " 天");
-            setTextIfChanged(orchardBadgeTv,
-                    harvested > 0 ? "已收获 " + harvested + " 棵 ›" : "我的果园 ›");
-            if (activeCountTv != null) setTextIfChanged(activeCountTv, state.abstinences.size() + " 项");
-            if (harvestedCountTv != null) setTextIfChanged(harvestedCountTv, harvested + " 棵");
-            if (urgeCountTv != null) setTextIfChanged(urgeCountTv, state.totalUrgeResistedCount + " 次");
-            if (earnedTv != null) setTextIfChanged(earnedTv, state.totalAbstinenceEarnedMinutes() + " 分");
-
+            setTextIfChanged(successCountTv, String.valueOf(state.totalAbstinenceSuccessCount()));
+            OrchardDoroArt.setActiveGardener(state.orchardGardener);
             orchardView.setOrchard(buildOrchardSnapshot(state, now), state.harvestedTrees);
         }
     }
@@ -2545,21 +2664,15 @@ final class AbstinenceUi {
         private final FocusState state;
         private final FocusState.Abstinence item;
         private final Runnable onChanged;
-        private final TextView claimChip;
-        private final FrameLayout chevronBadge;
+        private final AbstinenceTreeView treeView;
+        private final TextView metaTv;
+        private final GardenProgressBar progressBar;
         private final TextView primaryNumTv;
         private final TextView primaryUnitTv;
-        private final TextView secondaryNumTv;
-        private final TextView secondaryUnitTv;
-        private final LinearLayout speciesChip;
-        private final TextView speciesLabelTv;
-        private final AbstinenceTreeView treeView;
-        private final TextView milestoneTv;
-        private final TextView subHintTv;
-        private final GardenProgressBar progressBar;
+        private final TextView subTimeTv;
+        private final TextView claimChip;
         private AbstinenceTreeView.FruitState currentFruitState = AbstinenceTreeView.FruitState.GROWING;
         private Boolean lastRipeSurface;
-        private Boolean lastSpeciesRipe;
 
         ActiveAbstinenceCard(MainActivity activity, FocusState state, FocusState.Abstinence item,
                              Consumer<FocusState.Abstinence> onOpenDetail, Runnable onChanged) {
@@ -2568,53 +2681,69 @@ final class AbstinenceUi {
             this.state = state;
             this.item = item;
             this.onChanged = onChanged;
-            setOrientation(VERTICAL);
-            setBackground(nookCard(activity, 24, true));
-            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 19));
-            elevate(this, 2.5f);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setBackground(nookCard(activity, 18, true));
+            setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+            elevate(this, 1.5f);
             setFocusable(true);
             setOnClickListener(v -> {
                 tapHaptic(v);
                 onOpenDetail.accept(item);
             });
 
-            LinearLayout topRow = row(activity);
-            topRow.setGravity(Gravity.CENTER_VERTICAL);
-            topRow.addView(iconBadge(activity, iconForIndex(item.iconIndex),
-                    badgeBg(item.iconIndex), badgeTint(item.iconIndex), 44, 21, 14));
-            space(topRow, 12);
-
-            LinearLayout infoCol = column(activity);
-            TextView nameTv = text(activity, item.name, 16.5f, INK, true);
-            nameTv.setSingleLine(true);
-            nameTv.setEllipsize(TextUtils.TruncateAt.END);
-            infoCol.addView(nameTv);
-            gap(infoCol, 4);
-
-            LinearLayout metaRow = row(activity);
-            metaRow.setGravity(Gravity.CENTER_VERTICAL);
-            View dot = new View(activity);
-            dot.setBackground(shape(activity, GREEN, 3));
-            metaRow.addView(dot, dp(activity, 6), dp(activity, 6));
-            space(metaRow, 5);
-            metaRow.addView(text(activity, "坚持中", 12, INK_SUB, false));
-            space(metaRow, 6);
-            TextView rewardTag = text(activity, "奖励 " + item.rewardLabel(), 11, GREEN, true);
-            rewardTag.setSingleLine(true);
-            rewardTag.setBackground(softTagPill(activity, GREEN_SOFT, greenStroke(), 8));
-            rewardTag.setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2));
-            metaRow.addView(rewardTag, -2, -2);
-            infoCol.addView(metaRow, -1, -2);
-            weight(topRow, infoCol);
-            space(topRow, 8);
-
+            // Left: compact tree specimen badge (tap-to-harvest when ripe)
             treeView = new AbstinenceTreeView(activity, false, true);
             treeView.setScenicStyle(AbstinenceTreeView.ScenicStyle.SPECIMEN_BADGE);
             treeView.setHarvestHandler(v -> triggerHarvest(activity, state, item, v, onChanged));
+            addView(treeView, dp(activity, 58), dp(activity, 60));
+            space(this, 12);
 
-            claimChip = pillButton(activity, "点果采摘", GREEN, ON_ACCENT, 11, 30);
-            claimChip.setTextSize(11.5f);
-            claimChip.setPadding(dp(activity, 11), dp(activity, 3), dp(activity, 11), dp(activity, 5));
+            // Middle: title + concise subtitle + sleek 4dp progress bar
+            LinearLayout midCol = column(activity);
+            TextView nameTv = text(activity, item.name, 15.5f, INK, true);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            midCol.addView(nameTv, -1, -2);
+            gap(midCol, 3);
+
+            metaTv = text(activity, "", 11.5f, MUTED, false);
+            metaTv.setSingleLine(true);
+            metaTv.setEllipsize(TextUtils.TruncateAt.END);
+            midCol.addView(metaTv, -1, -2);
+            gap(midCol, 8);
+
+            progressBar = new GardenProgressBar(activity);
+            midCol.addView(progressBar, -1, dp(activity, 4));
+            weight(this, midCol);
+            space(this, 12);
+
+            // Right: big tabular streak number + unit / compact solid action chip
+            LinearLayout rightCol = column(activity);
+            rightCol.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+            LinearLayout numRow = row(activity);
+            numRow.setGravity(Gravity.BOTTOM | Gravity.END);
+            primaryNumTv = number(activity, "0", 26, INK);
+            primaryNumTv.setIncludeFontPadding(false);
+            numRow.addView(primaryNumTv);
+            space(numRow, 2);
+            primaryUnitTv = text(activity, "秒", 12, INK_SUB, true);
+            primaryUnitTv.setPadding(0, 0, 0, dp(activity, 3));
+            numRow.addView(primaryUnitTv);
+            rightCol.addView(numRow, -2, -2);
+            gap(rightCol, 3);
+
+            subTimeTv = text(activity, "", 11, MUTED, false);
+            subTimeTv.setFontFeatureSettings("tnum");
+            subTimeTv.setSingleLine(true);
+            rightCol.addView(subTimeTv, -2, -2);
+
+            claimChip = text(activity, "种下一棵", 10.5f, BLUE, true);
+            claimChip.setSingleLine(true);
+            claimChip.setBackground(touch(activity, BLUE_SOFT, 8));
+            claimChip.setPadding(dp(activity, 9), dp(activity, 3), dp(activity, 9), dp(activity, 3));
+            claimChip.setVisibility(GONE);
             claimChip.setOnClickListener(v -> {
                 if (currentFruitState == AbstinenceTreeView.FruitState.HARVESTED) {
                     tapHaptic(v);
@@ -2623,89 +2752,8 @@ final class AbstinenceUi {
                     triggerHarvest(activity, state, item, treeView, onChanged);
                 }
             });
-            topRow.addView(claimChip, -2, -2);
-
-            chevronBadge = new FrameLayout(activity);
-            chevronBadge.setBackground(nookSubtleAlcove(activity, 99));
-            ImageView chevronView = iconView(activity, R.drawable.ic_chevron_right, 13, MUTED);
-            chevronBadge.addView(chevronView, new FrameLayout.LayoutParams(dp(activity, 13), dp(activity, 13), Gravity.CENTER));
-            topRow.addView(chevronBadge, dp(activity, 28), dp(activity, 28));
-            addView(topRow);
-            gap(this, 12);
-
-            // Cozy ACNH Nook alcove pairing tabular streak clock & miniature tree hillock specimen
-            LinearLayout midRow = row(activity);
-            midRow.setGravity(Gravity.CENTER_VERTICAL);
-            midRow.setBackground(nookSubtleAlcove(activity, 18));
-            midRow.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 10), dp(activity, 10));
-
-            LinearLayout midLeft = column(activity);
-            speciesChip = row(activity);
-            speciesChip.setGravity(Gravity.CENTER_VERTICAL);
-            speciesChip.setBackground(softTagPill(activity, GREEN_SOFT, greenStroke(), 99));
-            speciesChip.setPadding(dp(activity, 8), dp(activity, 3), dp(activity, 9), dp(activity, 3));
-            ImageView fruitBadge = new ImageView(activity);
-            fruitBadge.setImageBitmap(TreeCatalog.bitmap(activity,
-                    TreeCatalog.of(item.resolvedTreeSpecies()).fruitRes()));
-            fruitBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            speciesChip.addView(fruitBadge, dp(activity, 14), dp(activity, 14));
-            space(speciesChip, 5);
-            speciesLabelTv = text(activity, "", 11.5f, GREEN, true);
-            speciesLabelTv.setSingleLine(true);
-            speciesLabelTv.setEllipsize(TextUtils.TruncateAt.END);
-            speciesChip.addView(speciesLabelTv, -2, -2);
-            midLeft.addView(speciesChip, -2, -2);
-            gap(midLeft, 8);
-
-            LinearLayout durationRow = row(activity);
-            durationRow.setGravity(Gravity.BOTTOM);
-            primaryNumTv = number(activity, "0", 34, INK);
-            primaryNumTv.setIncludeFontPadding(false);
-            durationRow.addView(primaryNumTv);
-            primaryUnitTv = text(activity, "秒", 13, INK_SUB, true);
-            primaryUnitTv.setPadding(dp(activity, 4), 0, 0, dp(activity, 5));
-            durationRow.addView(primaryUnitTv);
-
-            secondaryNumTv = number(activity, "", 34, INK);
-            secondaryNumTv.setIncludeFontPadding(false);
-            secondaryNumTv.setPadding(dp(activity, 10), 0, 0, 0);
-            durationRow.addView(secondaryNumTv);
-            secondaryUnitTv = text(activity, "", 13, INK_SUB, true);
-            secondaryUnitTv.setPadding(dp(activity, 4), 0, 0, dp(activity, 5));
-            durationRow.addView(secondaryUnitTv);
-            midLeft.addView(durationRow);
-
-            weight(midRow, midLeft);
-            space(midRow, 8);
-            midRow.addView(treeView, dp(activity, 92), dp(activity, 94));
-            addView(midRow);
-            gap(this, 11);
-
-            LinearLayout milestoneRow = row(activity);
-            milestoneTv = text(activity, "", 12, BLUE, true);
-            milestoneTv.setSingleLine(true);
-            weight(milestoneRow, milestoneTv);
-            space(milestoneRow, 8);
-            subHintTv = text(activity, "", 11, MUTED, false);
-            subHintTv.setFontFeatureSettings("tnum");
-            subHintTv.setSingleLine(true);
-            milestoneRow.addView(subHintTv);
-            addView(milestoneRow);
-            gap(this, 7);
-
-            progressBar = new GardenProgressBar(activity);
-            addView(progressBar, -1, dp(activity, 10));
-            gap(this, 14);
-
-            LinearLayout actions = row(activity);
-            weight(actions, tactileActionButton(activity, "冲动救急", R.drawable.ic_shield,
-                    urgeActionFace(), urgeActionBase(), urgeActionRim(), ON_ACCENT,
-                    () -> showUrgeRescueDialog(activity, state, item, onChanged)));
-            space(actions, 10);
-            weight(actions, tactileActionButton(activity, "戒断日记", R.drawable.ic_edit,
-                    diaryActionFace(), diaryActionBase(), diaryActionRim(), ON_ACCENT,
-                    () -> showDiarySheet(activity, state, item, onChanged)));
-            addView(actions);
+            rightCol.addView(claimChip, -2, -2);
+            addView(rightCol, -2, -2);
 
             update(System.currentTimeMillis());
         }
@@ -2718,94 +2766,67 @@ final class AbstinenceUi {
                 long h = (totalSec % 86_400L) / 3_600L;
                 setTextIfChanged(primaryNumTv, String.valueOf(d));
                 setTextIfChanged(primaryUnitTv, "天");
-                setTextIfChanged(secondaryNumTv, String.valueOf(h));
-                setTextIfChanged(secondaryUnitTv, "小时");
-                secondaryNumTv.setVisibility(VISIBLE);
-                secondaryUnitTv.setVisibility(VISIBLE);
+                setTextIfChanged(subTimeTv, h + " 小时");
             } else if (totalSec >= 3_600L) {
                 long h = totalSec / 3_600L;
                 long m = (totalSec % 3_600L) / 60L;
                 setTextIfChanged(primaryNumTv, String.valueOf(h));
                 setTextIfChanged(primaryUnitTv, "小时");
-                setTextIfChanged(secondaryNumTv, String.valueOf(m));
-                setTextIfChanged(secondaryUnitTv, "分钟");
-                secondaryNumTv.setVisibility(VISIBLE);
-                secondaryUnitTv.setVisibility(VISIBLE);
+                setTextIfChanged(subTimeTv, m + " 分钟");
             } else if (totalSec >= 60L) {
                 long m = totalSec / 60L;
                 long s = totalSec % 60L;
                 setTextIfChanged(primaryNumTv, String.valueOf(m));
-                setTextIfChanged(primaryUnitTv, "分钟");
-                setTextIfChanged(secondaryNumTv, String.valueOf(s));
-                setTextIfChanged(secondaryUnitTv, "秒");
-                secondaryNumTv.setVisibility(VISIBLE);
-                secondaryUnitTv.setVisibility(VISIBLE);
+                setTextIfChanged(primaryUnitTv, "分");
+                setTextIfChanged(subTimeTv, s + " 秒");
             } else {
                 setTextIfChanged(primaryNumTv, String.valueOf(totalSec));
                 setTextIfChanged(primaryUnitTv, "秒");
-                secondaryNumTv.setVisibility(GONE);
-                secondaryUnitTv.setVisibility(GONE);
+                setTextIfChanged(subTimeTv, "刚开始");
             }
 
             float stageProgress = state.abstinenceStageProgress(item, now);
             AbstinenceTreeView.FruitState fState = fruitStateFor(state, item, now);
             currentFruitState = fState;
             treeView.setTree(item.resolvedTreeSpecies(), stageProgress, fState);
-            setTextIfChanged(speciesLabelTv,
-                    TreeCatalog.stageCaption(TreeCatalog.of(item.resolvedTreeSpecies()), stageProgress, fState));
+            progressBar.setProgress(stageProgress);
 
             boolean ripeVisual = fState == AbstinenceTreeView.FruitState.RIPE && !state.isLayFlat();
             if (lastRipeSurface == null || lastRipeSurface != ripeVisual) {
                 lastRipeSurface = ripeVisual;
-                setBackground(ripeVisual ? nookRipeCard(activity, 24) : nookCard(activity, 24, true));
-                setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 19));
-                progressBar.setPalette(ripeVisual ? AMBER : GREEN,
-                        ripeVisual ? nookBlend(AMBER, 0xFFE67E22, 0.35f) : nookBlend(GREEN, AMBER, 0.35f));
-            }
-            boolean warmSpecies = fState == AbstinenceTreeView.FruitState.GUARDED || ripeVisual;
-            if (lastSpeciesRipe == null || lastSpeciesRipe != warmSpecies) {
-                lastSpeciesRipe = warmSpecies;
-                speciesChip.setBackground(softTagPill(activity,
-                        warmSpecies ? AMBER_SOFT : GREEN_SOFT,
-                        warmSpecies ? nookRimColor(BORDER, AMBER) : greenStroke(), 99));
-                speciesLabelTv.setTextColor(warmSpecies ? AMBER : GREEN);
+                setBackground(ripeVisual ? nookRipeCard(activity, 18) : nookCard(activity, 18, true));
+                setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+                progressBar.setPalette(ripeVisual ? AMBER : BLUE, ripeVisual ? AMBER : BLUE);
             }
 
-            int nextM = nextMilestoneDays(elapsed);
-            setTextIfChanged(milestoneTv, nextM > 0 ? "下个里程碑 · " + nextM + "天" : "已解锁全部里程碑");
-            progressBar.setProgress(stageProgress);
-
+            String spName = TreeCatalog.of(item.resolvedTreeSpecies()).name();
             long guardRem = state.abstinenceGuardRemainingMs(item, now);
-            if (guardRem > 0L) {
-                setTextIfChanged(subHintTv, "护盾剩 " + formatSummaryDuration(guardRem));
-                subHintTv.setTextColor(AMBER);
-                subHintTv.setVisibility(VISIBLE);
-            } else if (item.dailySavingYuan > 0.001) {
-                setTextIfChanged(subHintTv, String.format(Locale.ROOT, "预计节省 ¥%.1f",
-                        elapsed / 86_400_000.0 * item.dailySavingYuan));
-                subHintTv.setTextColor(MUTED);
-                subHintTv.setVisibility(VISIBLE);
-            } else {
-                subHintTv.setVisibility(GONE);
-            }
-
             if (ripeVisual) {
-                claimChip.setText("点果采摘");
+                setTextIfChanged(metaTv, "果实已成熟 · 点击采摘");
+                metaTv.setTextColor(AMBER);
+                claimChip.setText("采摘");
                 claimChip.setTextColor(ON_ACCENT);
-                claimChip.setBackground(nookCardDrawable(activity, GREEN, greenStroke(),
-                        nookBlend(GREEN, 0xFF000000, 0.28f), 11, 2f, true));
+                claimChip.setBackground(touch(activity, AMBER, 8));
                 claimChip.setVisibility(VISIBLE);
-                chevronBadge.setVisibility(GONE);
+                subTimeTv.setVisibility(GONE);
             } else if (fState == AbstinenceTreeView.FruitState.HARVESTED) {
-                claimChip.setText("种下一棵 ›");
+                setTextIfChanged(metaTv, spName + " · 本阶已丰收");
+                metaTv.setTextColor(MUTED);
+                claimChip.setText("种下一棵");
                 claimChip.setTextColor(BLUE);
-                claimChip.setBackground(nookCardDrawable(activity, BLUE_SOFT, blueStroke(),
-                        nookLipColor(BORDER, BLUE), 11, 2f, true));
+                claimChip.setBackground(touch(activity, BLUE_SOFT, 8));
                 claimChip.setVisibility(VISIBLE);
-                chevronBadge.setVisibility(GONE);
-            } else {
+                subTimeTv.setVisibility(GONE);
+            } else if (guardRem > 0L) {
+                setTextIfChanged(metaTv, "护盾剩 " + formatSummaryDuration(guardRem) + " · 奖励 " + item.rewardLabel());
+                metaTv.setTextColor(AMBER);
                 claimChip.setVisibility(GONE);
-                chevronBadge.setVisibility(VISIBLE);
+                subTimeTv.setVisibility(VISIBLE);
+            } else {
+                setTextIfChanged(metaTv, spName + " · 奖励 " + item.rewardLabel());
+                metaTv.setTextColor(MUTED);
+                claimChip.setVisibility(GONE);
+                subTimeTv.setVisibility(VISIBLE);
             }
         }
     }
@@ -3117,80 +3138,14 @@ final class AbstinenceUi {
     }
 
     static final class EmptySeedIllustrationView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final RectF oval = new RectF();
-
         EmptySeedIllustrationView(Context context) {
             super(context);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeCap(Paint.Cap.ROUND);
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float w = getWidth();
-            float h = getHeight();
-            if (w <= 0f || h <= 0f) return;
-
-            float s = Math.min(w / 124f, h / 96f);
-            float cx = w * 0.5f;
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isDark() ? 0x1A529166 : 0x66DDEFD1);
-            canvas.drawCircle(cx, h * 0.50f, Math.min(w, h) * 0.44f, paint);
-
-            float potTop = h * 0.58f;
-            float potBot = h * 0.84f;
-            float topHw = 22f * s;
-            float botHw = 15f * s;
-
-            paint.setColor(isDark() ? 0x33040A06 : 0x1E152C1A);
-            oval.set(cx - botHw * 1.15f, potBot - 2.5f * s, cx + botHw * 1.15f, potBot + 3.5f * s);
-            canvas.drawOval(oval, paint);
-
-            // Warm ACNH topsoil & caramel seed
-            paint.setColor(isDark() ? 0xff3b2d23 : 0xff62442b);
-            oval.set(cx - topHw * 0.85f, potTop - 3.5f * s, cx + topHw * 0.85f, potTop + 3.5f * s);
-            canvas.drawOval(oval, paint);
-
-            canvas.save();
-            canvas.rotate(-14f, cx, potTop - 4.5f * s);
-            paint.setColor(isDark() ? 0xffb3834f : 0xffd29f65);
-            oval.set(cx - 7f * s, potTop - 9.5f * s, cx + 7f * s, potTop + 1.5f * s);
-            canvas.drawOval(oval, paint);
-            paint.setColor(isDark() ? 0x60fffbeb : 0x99fffbeb);
-            oval.set(cx - 3f * s, potTop - 7.5f * s, cx + 0.8f * s, potTop - 4.5f * s);
-            canvas.drawOval(oval, paint);
-            canvas.restore();
-
-            // Caramel clay pot matching floating island palette
-            path.reset();
-            path.moveTo(cx - topHw, potTop);
-            path.lineTo(cx + topHw, potTop);
-            path.lineTo(cx + botHw + 1.5f * s, potBot - 4f * s);
-            path.quadTo(cx + botHw, potBot, cx + botHw - 4f * s, potBot);
-            path.lineTo(cx - botHw + 4f * s, potBot);
-            path.quadTo(cx - botHw, potBot, cx - botHw - 1.5f * s, potBot - 4f * s);
-            path.close();
-            paint.setColor(isDark() ? 0xff684c38 : 0xffdfab7f);
-            canvas.drawPath(path, paint);
-            strokePaint.setColor(isDark() ? 0xff826148 : 0xffba8356);
-            strokePaint.setStrokeWidth(Math.max(1f, 1.25f * s));
-            canvas.drawPath(path, strokePaint);
-
-            oval.set(cx - topHw - 2.5f * s, potTop - 2f * s, cx + topHw + 2.5f * s, potTop + 4.5f * s);
-            paint.setColor(isDark() ? 0xff785942 : 0xfff0c89c);
-            canvas.drawRoundRect(oval, 3.5f * s, 3.5f * s, paint);
-            canvas.drawRoundRect(oval, 3.5f * s, 3.5f * s, strokePaint);
-
-            // Quiet dew & sparkle accents
-            paint.setColor(isDark() ? 0x668fc49c : 0x887fb88b);
-            canvas.drawCircle(cx - 16f * s, potTop - 19f * s, 2.2f * s, paint);
-            paint.setColor(isDark() ? 0x557dd3fc : 0x777dd3fc);
-            canvas.drawCircle(cx + 15f * s, potTop - 23f * s, 1.8f * s, paint);
+            JournalOrchardArt.drawEmptyPotIllustration(canvas, getWidth(), getHeight(), isDark());
         }
     }
 
@@ -3552,18 +3507,13 @@ final class AbstinenceUi {
 
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint innerRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint bannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint symbolPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dashRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF cardRect = new RectF();
         private final RectF innerRect = new RectF();
-        private final RectF treeDst = new RectF();
-        private final RectF fruitDst = new RectF();
         private final RectF bannerRect = new RectF();
         private final Path clipPath = new Path();
         private final Path emblemPath = new Path();
@@ -3572,12 +3522,13 @@ final class AbstinenceUi {
             super(context);
             this.species = species;
             rimPaint.setStyle(Paint.Style.STROKE);
-            innerRimPaint.setStyle(Paint.Style.STROKE);
+            dashRimPaint.setStyle(Paint.Style.STROKE);
+            dashRimPaint.setPathEffect(new DashPathEffect(new float[]{dp(context, 4), dp(context, 3)}, 0f));
             labelPaint.setTextAlign(Paint.Align.CENTER);
             labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             subPaint.setTextAlign(Paint.Align.CENTER);
             subPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            subPaint.setLetterSpacing(0.12f);
+            subPaint.setLetterSpacing(0.14f);
         }
 
         void setShowBack(boolean showBack) {
@@ -3598,27 +3549,31 @@ final class AbstinenceUi {
             if (w <= 0 || h <= 0) return;
 
             Context ctx = getContext();
+            boolean dark = isDark();
+            int ink = JournalOrchardArt.inkColor(dark);
+            int paper = dark ? 0xFF212B27 : 0xFFFCF9F0;
+            int softFill = dark ? 0xFF293731 : 0xFFEFF5E9;
+            int frameColor = dark ? BORDER : ink;
+            int dashColor = dark ? nookBlend(BORDER, MUTED, 0.45f) : JournalOrchardArt.softInkColor(false);
             float inset = dp(ctx, 2);
             float radius = dp(ctx, 18);
-            float innerInset = dp(ctx, 6);
-            float innerRadius = dp(ctx, 14);
+            float innerInset = dp(ctx, 8);
+            float innerRadius = dp(ctx, 13);
             cardRect.set(inset, inset, w - inset, h - inset);
             innerRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
 
+            fillPaint.setColor(paper);
+            canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
+
+            rimPaint.setStrokeWidth(dp(ctx, 1.5f));
+            rimPaint.setColor(frameColor);
+            canvas.drawRoundRect(cardRect, radius, radius, rimPaint);
+
+            dashRimPaint.setStrokeWidth(dp(ctx, 1.0f));
+            dashRimPaint.setColor(dashColor);
+            canvas.drawRoundRect(innerRect, innerRadius, innerRadius, dashRimPaint);
+
             if (showBack) {
-                fillPaint.setShader(new LinearGradient(cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
-                        new int[]{0xff253c2f, 0xff182a20, 0xff101c15},
-                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-                canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
-
-                rimPaint.setStrokeWidth(dp(ctx, 1.8f));
-                rimPaint.setColor(0xfff5ce6b);
-                canvas.drawRoundRect(cardRect, radius, radius, rimPaint);
-
-                innerRimPaint.setStrokeWidth(dp(ctx, 1.1f));
-                innerRimPaint.setColor(0x88fde59e);
-                canvas.drawRoundRect(innerRect, innerRadius, innerRadius, innerRimPaint);
-
                 float cx = cardRect.centerX();
                 float cy = cardRect.centerY();
                 float dw = dp(ctx, 22);
@@ -3629,90 +3584,60 @@ final class AbstinenceUi {
                 emblemPath.lineTo(cx, cy + dh);
                 emblemPath.lineTo(cx - dw, cy);
                 emblemPath.close();
-                rimPaint.setStrokeWidth(dp(ctx, 2.0f));
-                rimPaint.setColor(0xfffde6a4);
+                fillPaint.setColor(softFill);
+                canvas.drawPath(emblemPath, fillPaint);
+                rimPaint.setStrokeWidth(dp(ctx, 1.4f));
+                rimPaint.setColor(frameColor);
                 canvas.drawPath(emblemPath, rimPaint);
 
-                subPaint.setColor(0xddfde6a4);
+                subPaint.setColor(dark ? INK_SUB : ink);
                 subPaint.setTextSize(dp(ctx, 9));
                 canvas.drawText("ORCHARD", cx, cy + dp(ctx, 3.5f), subPaint);
                 return;
             }
 
-            int topTint = nookBlend(0xff233a2d, 0xff000000 | (species.accentColor() & 0x00ffffff), 0.22f);
-            int midTint = nookBlend(0xff1a2c22, 0xff000000 | (species.accentColor() & 0x00ffffff), 0.12f);
-            fillPaint.setShader(new LinearGradient(cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
-                    new int[]{topTint, midTint, 0xff111d16},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
-
-            rimPaint.setStrokeWidth(dp(ctx, 1.8f));
-            rimPaint.setColor(0xfff6cf6e);
-            canvas.drawRoundRect(cardRect, radius, radius, rimPaint);
-
-            innerRimPaint.setStrokeWidth(dp(ctx, 1.1f));
-            innerRimPaint.setColor(0x70fff4c8);
-            canvas.drawRoundRect(innerRect, innerRadius, innerRadius, innerRimPaint);
-
-            // Warm spotlight behind tree specimen
+            // Soft circular stationery stamp backing behind tree
             float spotCx = cardRect.centerX();
-            float spotCy = cardRect.top + cardRect.height() * 0.43f;
-            float spotR = cardRect.width() * 0.46f;
-            glowPaint.setShader(new RadialGradient(spotCx, spotCy, spotR,
-                    new int[]{0x55ffe89c, 0x00ffe89c}, null, Shader.TileMode.CLAMP));
-            canvas.drawCircle(spotCx, spotCy, spotR, glowPaint);
+            float spotCy = cardRect.top + cardRect.height() * 0.44f;
+            float spotR = cardRect.width() * 0.36f;
+            fillPaint.setColor(softFill);
+            canvas.drawCircle(spotCx, spotCy, spotR, fillPaint);
 
-            subPaint.setColor(0xdde8c978);
-            subPaint.setTextSize(dp(ctx, 9.5f));
-            canvas.drawText("HARVEST", cardRect.centerX(), cardRect.top + dp(ctx, 20), subPaint);
+            subPaint.setColor(dark ? MUTED : JournalOrchardArt.softInkColor(false));
+            subPaint.setTextSize(dp(ctx, 9));
+            canvas.drawText("HARVEST", cardRect.centerX(), cardRect.top + dp(ctx, 22), subPaint);
 
-            // Draw mature tree + anchored fruits cleanly in center stage
             float treeSz = Math.min(cardRect.width() * 0.72f, cardRect.height() * 0.52f);
             float tLeft = cardRect.centerX() - treeSz * 0.5f;
             float tTop = cardRect.top + dp(ctx, 25);
-            treeDst.set(tLeft, tTop, tLeft + treeSz, tTop + treeSz);
-            Bitmap treeBmp = TreeCatalog.bitmap(ctx, species.stageRes()[3]);
-            if (treeBmp != null) {
-                canvas.drawBitmap(treeBmp, null, treeDst, bitmapPaint);
-            }
-            Bitmap fruitBmp = TreeCatalog.bitmap(ctx, species.fruitRes());
-            if (fruitBmp != null) {
-                for (TreeCatalog.FruitAnchor a : species.anchors()) {
-                    float fx = tLeft + a.xRatio() * treeSz;
-                    float fy = tTop + a.yRatio() * treeSz;
-                    float half = treeSz * a.scale() * 0.5f;
-                    fruitDst.set(fx - half, fy - half, fx + half, fy + half);
-                    canvas.save();
-                    canvas.rotate(a.rotDeg(), fx, fy);
-                    canvas.drawBitmap(fruitBmp, null, fruitDst, bitmapPaint);
-                    canvas.restore();
-                }
+            JournalOrchardArt.drawTree(canvas, species, 3, tLeft, tTop, treeSz, dark);
+            for (TreeCatalog.FruitAnchor a : species.anchors()) {
+                JournalOrchardArt.drawFruit(canvas, species,
+                        tLeft + a.xRatio() * treeSz, tTop + a.yRatio() * treeSz,
+                        treeSz * a.scale(), a.rotDeg(), dark, false, 255);
             }
 
-            // Bottom gold-foil fruit banner
+            // Flat-outline botanical stamp banner
             float banW = cardRect.width() - dp(ctx, 24);
             float banH = dp(ctx, 30);
             float banLeft = cardRect.centerX() - banW * 0.5f;
-            float banTop = cardRect.bottom - dp(ctx, 14) - banH;
+            float banTop = cardRect.bottom - dp(ctx, 15) - banH;
             bannerRect.set(banLeft, banTop, banLeft + banW, banTop + banH);
-            bannerPaint.setShader(new LinearGradient(bannerRect.left, bannerRect.top, bannerRect.right, bannerRect.bottom,
-                    new int[]{0xffffefb8, 0xfff3c356, 0xffd99b2a},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRoundRect(bannerRect, dp(ctx, 10), dp(ctx, 10), bannerPaint);
+            badgePaint.setColor(nookBlend(paper, species.accentColor(), dark ? 0.25f : 0.20f));
+            canvas.drawRoundRect(bannerRect, dp(ctx, 10), dp(ctx, 10), badgePaint);
+            rimPaint.setStrokeWidth(dp(ctx, 1.2f));
+            rimPaint.setColor(frameColor);
+            canvas.drawRoundRect(bannerRect, dp(ctx, 10), dp(ctx, 10), rimPaint);
 
-            if (fruitBmp != null) {
-                float icoSz = dp(ctx, 18);
-                float ix = banLeft + dp(ctx, 9);
-                float iy = bannerRect.centerY() - icoSz * 0.5f;
-                fruitDst.set(ix, iy, ix + icoSz, iy + icoSz);
-                canvas.drawBitmap(fruitBmp, null, fruitDst, bitmapPaint);
-            }
+            JournalOrchardArt.drawFruit(canvas, species,
+                    banLeft + dp(ctx, 18), bannerRect.centerY(), dp(ctx, 18),
+                    0f, dark, false, 255);
 
-            labelPaint.setColor(0xff4a2a04);
-            labelPaint.setTextSize(dp(ctx, 14));
+            labelPaint.setColor(dark ? INK : ink);
+            labelPaint.setTextSize(dp(ctx, 13.5f));
             canvas.drawText(species.fruitName(),
                     bannerRect.centerX() + dp(ctx, 8),
-                    bannerRect.centerY() + dp(ctx, 5),
+                    bannerRect.centerY() + dp(ctx, 4.8f),
                     labelPaint);
 
             if (sheenProgress >= 0f && sheenProgress <= 1f) {
@@ -3720,10 +3645,10 @@ final class AbstinenceUi {
                 clipPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
                 canvas.save();
                 canvas.clipPath(clipPath);
-                float sweepW = w * 0.45f;
+                float sweepW = w * 0.42f;
                 float sx = -sweepW + (w + sweepW * 2.2f) * sheenProgress;
                 sheenPaint.setShader(new LinearGradient(sx - sweepW, 0, sx + sweepW, h * 0.55f,
-                        new int[]{0x00ffffff, 0x66ffffff, 0x00ffffff},
+                        new int[]{0x00ffffff, 0x4affffff, 0x00ffffff},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 canvas.drawRect(cardRect, sheenPaint);
                 canvas.restore();

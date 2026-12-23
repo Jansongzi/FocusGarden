@@ -76,7 +76,6 @@ public final class FocusService extends AccessibilityService {
     private final Rect tmpBounds = new Rect();
     private View restPrompt;
     private long restPromptKey;
-    private String lastAbstinenceReminderPackage;
     private String lastEventPackage;
     private long lastEventAt;
     private long soberLaunchGraceUntil;
@@ -98,7 +97,6 @@ public final class FocusService extends AccessibilityService {
             foreground = null;
             foregroundFocused = false;
             hideRestPrompt();
-            lastAbstinenceReminderPackage = null;
             hideOverlay();
             hideAwarenessBar();
             hideSoberPill();
@@ -395,7 +393,7 @@ public final class FocusService extends AccessibilityService {
     private void accountUntilNow() {
         long now = System.currentTimeMillis();
         long uptime = SystemClock.elapsedRealtime();
-        if (foregroundFocused && foreground != null && store.state.rules.containsKey(foreground)
+        if (foregroundFocused && foreground != null && store.state.resolveRulePackage(foreground) != null
                 && !foreground.equals(blockedPackage)
                 && wall != 0 && now > wall && uptime > elapsed && uptime - elapsed < 15_000
                 && Math.abs((now - wall) - (uptime - elapsed)) < 2_000) {
@@ -414,7 +412,6 @@ public final class FocusService extends AccessibilityService {
             foreground = null;
             foregroundFocused = false;
             hideRestPrompt();
-            lastAbstinenceReminderPackage = null;
             flushUsage();
             hideOverlay();
             hideAwarenessBar();
@@ -427,7 +424,6 @@ public final class FocusService extends AccessibilityService {
         if (focused != null && !focused.equals(foreground)) {
             flushUsage();
             hideRestPrompt();
-            lastAbstinenceReminderPackage = null;
             foreground = focused;
         }
         long now = System.currentTimeMillis();
@@ -493,8 +489,8 @@ public final class FocusService extends AccessibilityService {
 
         // Bedtime violation tracking if limited app is ever foregrounded during active sleep lock
         if (!layFlatNow && sleepLock && reason == FocusState.Restriction.NONE && foreground != null
-                && !store.state.globalAllowlist.contains(foreground)) {
-            FocusState.Rule rule = store.state.rules.get(foreground);
+                && !store.state.isGlobalAllowlisted(foreground)) {
+            FocusState.Rule rule = store.state.ruleFor(foreground);
             if (rule != null && rule.category() == FocusState.Category.LIMITED) {
                 if (store.state.markEarlySleepFailed(now, zone)) {
                     usageDirty = true;
@@ -506,7 +502,7 @@ public final class FocusService extends AccessibilityService {
         if (reason == FocusState.Restriction.NONE) {
             hideOverlay();
             if (sober || sleepLock || exempt) hideAwarenessBar();
-            else if (!store.state.globalAllowlist.contains(foreground)) updateAwarenessBar(now);
+            else if (!store.state.isGlobalAllowlisted(foreground)) updateAwarenessBar(now);
             else hideAwarenessBar();
         } else {
             hideSoberPill();
@@ -519,15 +515,6 @@ public final class FocusService extends AccessibilityService {
         }
 
         updateRestPrompt(now, zone);
-        if (layFlatNow && reason == FocusState.Restriction.NONE && !exempt
-                && !java.util.Objects.equals(lastAbstinenceReminderPackage, foreground)) {
-            FocusState.Abstinence abstinence = store.state.linkedAbstinenceForPackage(foreground);
-            if (abstinence != null) {
-                lastAbstinenceReminderPackage = foreground;
-                android.widget.Toast.makeText(this, "戒断提醒 · " + abstinence.name,
-                        android.widget.Toast.LENGTH_LONG).show();
-            }
-        }
 
         boolean showPill = sober && !sleepLock && reason == FocusState.Restriction.NONE
                 && foreground != null && !getPackageName().equals(foreground);
@@ -543,6 +530,7 @@ public final class FocusService extends AccessibilityService {
                 case BUDGET -> "可用时间已耗尽";
                 case SOBER -> "目的模式进行中 · 剩余 " + SoberModeUi.clockText(state.soberRemaining(now));
                 case BEDTIME -> "早睡锁机中 · 明早 " + GardenUi.clock(state.sleepEnd) + " 解锁";
+                case ABSTINENCE -> "戒断期间禁止打开此应用";
                 default -> "";
             };
             FocusState.Abstinence linkedAbs = state.linkedAbstinenceForPackage(blockedPackage);
@@ -563,10 +551,11 @@ public final class FocusService extends AccessibilityService {
             widgetMinute = minutes;
             FocusWidget.refresh(this);
         }
-        boolean keepTicking = (foreground != null && (store.state.rules.containsKey(foreground)
+        boolean keepTicking = (foreground != null && (store.state.resolveRulePackage(foreground) != null
                 || reason == FocusState.Restriction.FOCUS
                 || reason == FocusState.Restriction.BEDTIME
-                || reason == FocusState.Restriction.SOBER))
+                || reason == FocusState.Restriction.SOBER
+                || reason == FocusState.Restriction.ABSTINENCE))
                 || sober
                 || sleepLock
                 || store.state.isDisciplineLocked(now)
@@ -852,7 +841,7 @@ public final class FocusService extends AccessibilityService {
             hideAwarenessBar();
             return;
         }
-        FocusState.Rule rule = state.rules.get(foreground);
+        FocusState.Rule rule = state.ruleFor(foreground);
         if (rule == null || rule.category() != FocusState.Category.LIMITED) {
             hideAwarenessBar();
             return;

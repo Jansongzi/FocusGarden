@@ -82,11 +82,10 @@ final class BackupUi {
         body.addView(folder);
         gap(body, 8);
         body.addView(restore);
-        Dialog sheet = bottomSheet(activity, "备份与恢复", "最多保留最近 3 份自动备份。"
-                + "备份文件未加密，可能包含打卡点坐标、习惯记录和自定义图片，请妥善保管。", body);
-        sheet.setOnDismissListener(d -> {
-            if (picking == 0 && onBack != null) onBack.run();
-        });
+        Dialog sheet = bottomSheet(activity, "备份与恢复", null, body, true,
+                "备份说明", "最多保留最近 3 份自动备份。备份文件未加密，可能包含打卡点坐标、习惯记录和自定义图片，请妥善保管。");
+        boolean[] suppressBack = {false};
+        FocusSheets.attachReturn(sheet, activity, onBack, () -> suppressBack[0] || picking != 0);
         folder.setOnClickListener(v -> {
             if (pick(PICK_DIRECTORY)) sheet.dismiss();
         });
@@ -99,7 +98,7 @@ final class BackupUi {
             body.addView(turnOff);
             turnOff.setOnClickListener(v -> {
                 SongshiBackup.disable(activity);
-                sheet.setOnDismissListener(null);
+                suppressBack[0] = true;
                 sheet.dismiss();
                 showSettings(onBack);
             });

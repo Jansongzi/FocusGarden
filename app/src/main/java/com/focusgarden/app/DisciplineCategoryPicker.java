@@ -15,6 +15,13 @@ import java.util.Map;
 import static com.focusgarden.app.GardenUi.*;
 
 final class DisciplineCategoryPicker extends LinearLayout {
+    private static final String[] CATEGORY_ICONS = {
+            "🎓", "💻", "🏃", "🏋️", "📖",
+            "📚", "⌨️", "🧘", "🎨", "🎵",
+            "🗣️", "🧹", "✍️", "🧠", "🔬",
+            "📐", "🌿", "☕", "🎯", "🎬"
+    };
+
     private final MainActivity activity;
     private final FocusState state;
     private final LinearLayout options;
@@ -93,8 +100,7 @@ final class DisciplineCategoryPicker extends LinearLayout {
             boolean selected = id.equals(selection);
             chip.setSelected(selected);
             chip.setTextColor(selected ? BLUE : INK);
-            chip.setBackground(touchCard(activity, selected ? BLUE_SOFT : SURFACE_SUBTLE,
-                    selected ? BLUE : BORDER, 13));
+            chip.setBackground(touch(activity, selected ? BLUE_SOFT : SURFACE_SUBTLE, 13));
         });
     }
 
@@ -102,7 +108,8 @@ final class DisciplineCategoryPicker extends LinearLayout {
         body.removeAllViews();
         for (var category : state.disciplineCategories()) {
             if (!state.customDisciplineCategories.containsKey(category.id())) continue;
-            TextView name = secondaryButton(activity, category.label());
+            String label = category.icon().isEmpty() ? category.label() : category.icon() + " " + category.label();
+            TextView name = secondaryButton(activity, label);
             name.setOnClickListener(v -> {
                 tapHaptic(v);
                 edit(category, () -> renderManagement(body));
@@ -118,7 +125,42 @@ final class DisciplineCategoryPicker extends LinearLayout {
         EditText name = styledInput(activity, "分类名称", category == null ? "" : category.label(), InputType.TYPE_CLASS_TEXT);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
         form.addView(name, -1, -2);
-        gap(form, 10);
+        gap(form, 12);
+
+        form.addView(text(activity, "图标样式", 12.5f, INK_SUB, true));
+        gap(form, 8);
+        final String[] chosenIcon = {category == null || category.icon().isEmpty() ? "✍️" : category.icon()};
+        LinearLayout iconGrid = column(activity);
+        Runnable[] rebuildIcons = new Runnable[1];
+        rebuildIcons[0] = () -> {
+            iconGrid.removeAllViews();
+            LinearLayout line = null;
+            for (int i = 0; i < CATEGORY_ICONS.length; i++) {
+                if (i % 5 == 0) {
+                    if (i > 0) gap(iconGrid, 6);
+                    line = row(activity);
+                    iconGrid.addView(line, -1, -2);
+                }
+                String icon = CATEGORY_ICONS[i];
+                boolean active = icon.equals(chosenIcon[0]);
+                TextView tile = pillButton(activity, icon, active ? BLUE_SOFT : SURFACE_SUBTLE,
+                        active ? BLUE : INK, 11, 38);
+                tile.setTextSize(17);
+                tile.setPadding(0, 0, 0, 0);
+                tile.setContentDescription("选择分类图标 " + icon);
+                tile.setOnClickListener(v -> {
+                    tapHaptic(v);
+                    chosenIcon[0] = icon;
+                    rebuildIcons[0].run();
+                });
+                weight(line, tile);
+                if (i % 5 < 4) space(line, 6);
+            }
+        };
+        rebuildIcons[0].run();
+        form.addView(iconGrid, -1, -2);
+        gap(form, 12);
+
         TextView save = primaryButton(activity, "保存分类");
         form.addView(save, -1, -2);
         TextView remove = null;
@@ -131,7 +173,8 @@ final class DisciplineCategoryPicker extends LinearLayout {
                 category == null ? "新增计时分类" : "编辑计时分类", null, form,
                 "取消", null, false, true, null);
         save.setOnClickListener(v -> {
-            var result = state.saveDisciplineCategory(category == null ? null : category.id(), name.getText().toString());
+            var result = state.saveDisciplineCategory(category == null ? null : category.id(),
+                    name.getText().toString(), chosenIcon[0]);
             if (result == null) {
                 name.setError("请输入未被使用的分类名称");
                 return;

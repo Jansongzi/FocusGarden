@@ -179,6 +179,7 @@ final class FocusStore {
         state.equippedPiggySkin = state.isShopItemOwned(skin) ? ShopCatalog.piggySkin(skin).id() : "default";
         String effect = root.optString("equippedRedeemEffect", "default");
         state.equippedRedeemEffect = state.isShopItemOwned(effect) ? ShopCatalog.redeemEffect(effect).id() : "default";
+        state.setOrchardGardener(root.optString("orchardGardener", FocusState.GARDENER_DORO));
 
         state.rateMode = FocusState.RateMode.fromName(
                 root.optString("rateMode", FocusState.RateMode.MODERATE.name()));
@@ -275,6 +276,14 @@ final class FocusStore {
             String id = c.next();
             String name = customCategories.optString(id).trim();
             if (id.startsWith("custom-") && !name.isEmpty()) state.customDisciplineCategories.put(id, name);
+        }
+        JSONObject customCategoryIcons = root.optJSONObject("customDisciplineCategoryIcons");
+        for (Iterator<String> c = keys(customCategoryIcons); c.hasNext();) {
+            String id = c.next();
+            String icon = customCategoryIcons.optString(id).trim();
+            if (state.customDisciplineCategories.containsKey(id) && !icon.isEmpty()) {
+                state.customDisciplineCategoryIcons.put(id, icon);
+            }
         }
         JSONArray archivedCategories = root.optJSONArray("archivedDisciplineCategories");
         if (archivedCategories != null) {
@@ -435,6 +444,7 @@ final class FocusStore {
                     ? FocusState.Category.LEARNING : FocusState.Category.LIMITED;
             state.rules.put(pkg, new FocusState.Rule(row.optString("label", pkg), category));
         }
+        if (state.globalAllowlist.removeIf(state::isLimitedPackage)) needSave = true;
 
         JSONObject habits = root.optJSONObject("habits");
         for (Iterator<String> i = keys(habits); i.hasNext();) {
@@ -889,6 +899,7 @@ final class FocusStore {
                 .put("shopItemPaidMinutes", shopPaidJson)
                 .put("equippedPiggySkin", state.equippedPiggySkin)
                 .put("equippedRedeemEffect", state.equippedRedeemEffect)
+                .put("orchardGardener", state.orchardGardener)
                 .put("rateMode", state.rateMode.name())
                 .put("previousMode", state.previousMode.name())
                 .put("modeSwitchDate", state.modeSwitchDate)
@@ -946,6 +957,7 @@ final class FocusStore {
                 .put("offlineUnredeemedMs", state.offlineUnredeemedMs)
                 .put("stopwatchCategory", state.stopwatchCategory.id())
                 .put("customDisciplineCategories", new JSONObject(state.customDisciplineCategories))
+                .put("customDisciplineCategoryIcons", new JSONObject(state.customDisciplineCategoryIcons))
                 .put("archivedDisciplineCategories", new JSONArray(state.archivedDisciplineCategories))
                 .put("soberUntil", state.soberUntil)
                 .put("soberStarted", state.soberStarted)

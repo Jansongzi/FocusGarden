@@ -123,6 +123,8 @@ public final class RuleLockCheck {
         equal(Set.of("original", "removed"), state.globalAllowlist);
         equal(true, state.setGlobalAllowlist(Set.of("original"), NOW));
         equal(Set.of("original"), state.globalAllowlist);
+        equal(true, state.setGlobalAllowlist(Set.of("original", "video"), NOW));
+        equal(Set.of("original"), state.globalAllowlist);
         equal(true, state.removeRule("video", NOW + DAY_MS));
         equal(true, state.putRule("new-study", learning, NOW + DAY_MS));
         equal(true, state.setGlobalAllowlist(Set.of("new"), NOW + DAY_MS));

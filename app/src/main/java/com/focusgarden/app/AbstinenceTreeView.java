@@ -4,26 +4,18 @@ import static com.focusgarden.app.GardenUi.dp;
 import static com.focusgarden.app.GardenUi.isDark;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LightingColorFilter;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
-import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.SweepGradient;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
 
-import java.time.LocalTime;
 import java.util.ArrayList;
 
 /**
- * Interactive 2.5D layered diorama view for Abstinence growth stages and tap-to-harvest fruit.
+ * Interactive Japanese journal / flat ink-outline tree stage view for Abstinence growth stages
+ * and tap-to-harvest fruit animations.
  */
 final class AbstinenceTreeView extends View {
     enum FruitState {
@@ -43,15 +35,14 @@ final class AbstinenceTreeView extends View {
         boolean onHarvestRequested(AbstinenceTreeView view);
     }
 
-    private static final float ROOT_Y_RATIO = 0.891f;
-    private static final float ISLAND_SUMMIT_RATIO = 0.386f;
+    private static final float ROOT_Y_RATIO = 0.89f;
     private static final float[] STAGE_BOUNDS = {0f, 0.25f, 0.60f, 0.90f, 1.0f};
     private static final long BOUNCE_DURATION_MS = 360L;
     private static final long FRUIT_STAGGER_MS = 65L;
     private static final long FRUIT_FLY_DURATION_MS = 560L;
     private static final long BURST_TOTAL_DURATION_MS = 820L;
     private static final int FLUTTER_COUNT = 4;
-    private static final int STAGE_MOTE_COUNT = 5;
+    private static final int STAGE_MOTE_COUNT = 4;
 
     private static final class Particle {
         float x0;
@@ -82,35 +73,11 @@ final class AbstinenceTreeView extends View {
 
     private final boolean onHero;
     private final boolean compact;
-    private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint nightTreePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint nightFruitPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint soilPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint tuftPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fruitGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Shader fruitGlowShader = new RadialGradient(
-            0f, 0f, 1f, 0xFFFFD86B, 0x00FFD86B, Shader.TileMode.CLAMP);
-    private final Paint fruitGuardedPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint arcTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint arcFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint sunbeamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint duskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint motePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Rect bgSrcRect = new Rect();
-    private final RectF bgDstRect = new RectF();
-    private final RectF islandDst = new RectF();
-    private final RectF propDst = new RectF();
-    private final RectF arcBox = new RectF();
     private final RectF treeRect = new RectF();
-    private final RectF shadowRect = new RectF();
-    private final RectF fruitDst = new RectF();
-    private final RectF particleRect = new RectF();
-    private final Path sunbeamPath = new Path();
-    private final Path tuftPath = new Path();
     private final ArrayList<Particle> particles = new ArrayList<>();
     private final FlutterLeaf[] flutterLeaves = new FlutterLeaf[FLUTTER_COUNT];
 
@@ -134,17 +101,6 @@ final class AbstinenceTreeView extends View {
     private Runnable tapFallback;
 
     private boolean downInside;
-    private float cachedHaloW;
-    private float cachedHaloH;
-    private boolean cachedHaloDark;
-    private FruitState cachedHaloFruit;
-    private Shader backdropShader;
-    private float cachedArcW;
-    private float cachedArcH;
-    private Shader sunbeamShader;
-    private Shader duskShader;
-    private Shader arcShader;
-
     private boolean frameScheduled;
     private long lastFrameTickMs;
     private float sceneTimeSec;
@@ -182,15 +138,10 @@ final class AbstinenceTreeView extends View {
         this.onHero = onHero;
         this.compact = compact;
         setWillNotDraw(false);
-        nightTreePaint.setColorFilter(new LightingColorFilter(0xFF9EBDC7, 0x000A141C));
-        nightFruitPaint.setColorFilter(new LightingColorFilter(0xFFE2D8BE, 0x00121006));
-        fruitGlowPaint.setShader(fruitGlowShader);
-        fruitGuardedPaint.setAlpha(115);
-        fruitGuardedPaint.setColorFilter(new LightingColorFilter(0xFFBFD4B8, 0x00182218));
-        arcTrackPaint.setStyle(Paint.Style.STROKE);
-        arcTrackPaint.setStrokeCap(Paint.Cap.ROUND);
-        arcFillPaint.setStyle(Paint.Style.STROKE);
-        arcFillPaint.setStrokeCap(Paint.Cap.ROUND);
+        haloPaint.setStyle(Paint.Style.FILL);
+        fruitGlowPaint.setStyle(Paint.Style.FILL);
+        particlePaint.setStyle(Paint.Style.FILL);
+        motePaint.setStyle(Paint.Style.FILL);
         for (int i = 0; i < FLUTTER_COUNT; i++) {
             flutterLeaves[i] = new FlutterLeaf();
         }
@@ -200,8 +151,6 @@ final class AbstinenceTreeView extends View {
         ScenicStyle resolved = style == null ? ScenicStyle.PLAIN : style;
         if (this.scenicStyle == resolved) return;
         this.scenicStyle = resolved;
-        cachedHaloW = 0f;
-        cachedArcW = 0f;
         invalidate();
         syncAnimationLoop();
     }
@@ -210,7 +159,6 @@ final class AbstinenceTreeView extends View {
         if (this.stageTopInsetPx == topInsetPx && this.stageBottomOverlapPx == bottomOverlapPx) return;
         this.stageTopInsetPx = Math.max(0, topInsetPx);
         this.stageBottomOverlapPx = Math.max(0, bottomOverlapPx);
-        cachedArcW = 0f;
         invalidate();
     }
 
@@ -290,10 +238,10 @@ final class AbstinenceTreeView extends View {
         computeTreeRect(w, h);
         int st = activeStageIdx();
         int[] leafPalette = st >= 3
-                ? new int[]{0xFFFFFAEB, 0xFF7DD873, 0xFFF5F8E8, 0xFF9BE282}
-                : new int[]{0xFF7DD873, 0xFF66C26D, 0xFF9BE282, 0xFF56AB68};
+                ? new int[]{0xFFFFF1F5, 0xFFA6D693, 0xFFBCE0A2, 0xFFFAD7E1}
+                : new int[]{0xFFA6D693, 0xFFBCE0A2, 0xFF9CD08B, 0xFF8CBE79};
         float cx = treeRect.centerX();
-        float topY = treeRect.top + treeRect.height() * (st <= 1 ? 0.46f : 0.30f);
+        float topY = treeRect.top + treeRect.height() * (st <= 1 ? 0.48f : 0.30f);
         float spread = treeRect.width() * (st <= 1 ? 0.14f : 0.28f);
         for (int i = 0; i < FLUTTER_COUNT; i++) {
             FlutterLeaf l = flutterLeaves[i];
@@ -306,7 +254,7 @@ final class AbstinenceTreeView extends View {
             l.rotSpeed = (i % 2 == 0 ? 150f : -140f);
             l.ageSec = 0f;
             l.maxSec = 1.25f + (i % 2) * 0.25f;
-            l.sizePx = dp(getContext(), st >= 3 && i % 2 == 0 ? 4.0f : 4.8f);
+            l.sizePx = dp(getContext(), st >= 3 && i % 2 == 0 ? 4.4f : 5.2f);
             l.color = leafPalette[i % leafPalette.length];
         }
         flutterActive = true;
@@ -382,8 +330,8 @@ final class AbstinenceTreeView extends View {
         float drawSize = treeRect.width();
         if (drawSize <= 0f || anchors.length == 0) return;
 
-        int[] starColors = {0xFFFFD86B, species.accentColor(), 0xFFFFB74D, 0xFFFCE38A};
-        int[] leafColors = {0xFF7BC96F, 0xFF56AB68, 0xFF9DE07A};
+        int[] starColors = {0xFFF6DC6B, species.accentColor(), 0xFFFAD7E1, 0xFFFFE69A};
+        int[] leafColors = {0xFFA6D693, 0xFFBCE0A2, 0xFF9CD08B};
         for (int i = 0; i < 14; i++) {
             TreeCatalog.FruitAnchor a = anchors[i % anchors.length];
             Particle p = new Particle();
@@ -394,7 +342,7 @@ final class AbstinenceTreeView extends View {
             p.vx = (float) Math.cos(angle) * speed * (i % 2 == 0 ? 0.85f : -0.85f);
             p.vy = -Math.abs((float) Math.sin(angle)) * speed - drawSize * 0.20f;
             p.leaf = (i % 3 == 1);
-            p.sizePx = dp(getContext(), p.leaf ? 5.5f : 4.2f);
+            p.sizePx = dp(getContext(), p.leaf ? 5.8f : 4.6f);
             p.rot0 = (i * 37f) % 360f;
             p.rotSpeed = (i % 2 == 0 ? 220f : -200f);
             p.delayMs = (i % anchors.length) * (FRUIT_STAGGER_MS * 0.75f);
@@ -413,24 +361,10 @@ final class AbstinenceTreeView extends View {
             return;
         }
         if (scenicStyle == ScenicStyle.ISLAND_STAGE) {
-            Context ctx = getContext();
-            float visTop = stageTopInsetPx + dp(ctx, 64);
-            float visBot = Math.max(visTop + dp(ctx, 140), h - stageBottomOverlapPx - dp(ctx, 4));
-            float visH = visBot - visTop;
-
-            float iw = Math.min(w * 0.84f, visH * 1.12f);
-            float ih = iw * (512f / 768f);
-            float ix = (w - iw) * 0.5f;
-            float iy = visBot - ih * 0.95f;
-            islandDst.set(ix, iy, ix + iw, iy + ih);
-
-            float islandGroundY = iy + ih * ISLAND_SUMMIT_RATIO;
-            float availAbove = Math.max(dp(ctx, 84), islandGroundY - visTop);
-            float drawSize = Math.min(
-                    Math.min(w * 0.54f, visH * 0.68f),
-                    availAbove / (ROOT_Y_RATIO - 0.08f));
+            float groundY = h * 0.83f;
+            float drawSize = Math.min(w * 0.56f, h * 0.74f);
             float left = (w - drawSize) * 0.5f;
-            float top = islandGroundY - drawSize * ROOT_Y_RATIO;
+            float top = groundY - drawSize * ROOT_Y_RATIO;
             treeRect.set(left, top, left + drawSize, top + drawSize);
             return;
         }
@@ -445,21 +379,18 @@ final class AbstinenceTreeView extends View {
         treeRect.set(left, top, left + drawSize, top + drawSize);
     }
 
-    @Override
-    protected void onAttachedToWindow() {
+    @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         lastFrameTickMs = System.currentTimeMillis();
         syncAnimationLoop();
     }
 
-    @Override
-    protected void onDetachedFromWindow() {
+    @Override protected void onDetachedFromWindow() {
         removeScheduledFrame();
         super.onDetachedFromWindow();
     }
 
-    @Override
-    protected void onVisibilityChanged(View changedView, int visibility) {
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility != VISIBLE) {
             removeScheduledFrame();
@@ -491,8 +422,7 @@ final class AbstinenceTreeView extends View {
         }
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
+    @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float w = getWidth();
         float h = getHeight();
@@ -505,66 +435,35 @@ final class AbstinenceTreeView extends View {
         int stageIdx = activeStageIdx();
         boolean dark = isDark();
         Context ctx = getContext();
+        boolean reduced = RedeemUi.reducedMotion(ctx);
 
-        boolean fullIsland = scenicStyle == ScenicStyle.ISLAND_STAGE;
-        if (fullIsland) {
-            drawScenicBackdrop(canvas, w, h, dark, stageIdx, groundY);
+        if (scenicStyle == ScenicStyle.ISLAND_STAGE) {
+            float archR = Math.min(w * 0.28f, h * 0.44f);
+            JournalOrchardArt.drawIslandStageBackdrop(canvas, w, h, cx, groundY,
+                    archR, stageProgressArc, stageIdx, dark, sceneTimeSec, reduced);
+            drawAmbientMotes(canvas, w, h, dark, reduced);
         } else if (scenicStyle == ScenicStyle.SPECIMEN_BADGE || onHero || !compact) {
             boolean ripeTint = scenicStyle == ScenicStyle.SPECIMEN_BADGE && fruitState == FruitState.RIPE;
-            if (backdropShader == null || cachedHaloW != w || cachedHaloH != h
-                    || cachedHaloDark != dark || (ripeTint && cachedHaloFruit != FruitState.RIPE)
-                    || (!ripeTint && cachedHaloFruit == FruitState.RIPE)) {
-                cachedHaloW = w;
-                cachedHaloH = h;
-                cachedHaloDark = dark;
-                cachedHaloFruit = ripeTint ? FruitState.RIPE : FruitState.GROWING;
-                int centerColor;
-                if (onHero) {
-                    centerColor = 0x26ffffff;
-                } else if (scenicStyle == ScenicStyle.SPECIMEN_BADGE) {
-                    centerColor = ripeTint
-                            ? (dark ? 0x2AE8BC52 : 0x26F5C451)
-                            : (dark ? 0x2268A372 : 0x1A63996A);
-                } else {
-                    centerColor = dark ? 0x1A6EB87A : 0x1E65A36E;
-                }
-                int edgeColor = centerColor & 0x00FFFFFF;
-                float haloR = scenicStyle == ScenicStyle.SPECIMEN_BADGE
-                        ? Math.min(w, h) * 0.45f : drawSize * 0.50f;
-                float haloCy = scenicStyle == ScenicStyle.SPECIMEN_BADGE
-                        ? h * 0.50f : treeRect.centerY() - drawSize * 0.03f;
-                backdropShader = new RadialGradient(
-                        cx, haloCy, Math.max(1f, haloR), centerColor, edgeColor, Shader.TileMode.CLAMP);
+            int circleColor;
+            if (onHero) {
+                circleColor = 0x24FFFFFF;
+            } else if (ripeTint) {
+                circleColor = dark ? 0x2AE8BC52 : 0x33F9DF8B;
+            } else {
+                circleColor = dark
+                        ? AbstinenceUi.nookBlend(GardenUi.SURFACE_SUBTLE, GardenUi.GREEN, 0.10f)
+                        : 0x33DCEFD2;
             }
             float haloR = scenicStyle == ScenicStyle.SPECIMEN_BADGE
-                    ? Math.min(w, h) * 0.45f : drawSize * 0.50f;
+                    ? Math.min(w, h) * 0.43f : drawSize * 0.46f;
             float haloCy = scenicStyle == ScenicStyle.SPECIMEN_BADGE
-                    ? h * 0.50f : treeRect.centerY() - drawSize * 0.03f;
-            haloPaint.setShader(backdropShader);
+                    ? h * 0.50f : treeRect.centerY();
+            haloPaint.setColor(circleColor);
             canvas.drawCircle(cx, haloCy, haloR, haloPaint);
-            haloPaint.setShader(null);
-        }
 
-        float pitRx = drawSize * (0.105f + stageIdx * 0.015f);
-        float pitRy = drawSize * (0.026f + stageIdx * 0.004f);
-
-        if (fullIsland) {
-            OrchardSceneView.drawDirectionalCastShadow(canvas, shadowRect, shadowPaint, cx, groundY,
-                    drawSize * (0.16f + stageIdx * 0.026f), drawSize * 0.032f, dark, false);
-            OrchardSceneView.drawGroundSoilPit(canvas, shadowRect, soilPaint, cx, groundY, pitRx, pitRy, dark);
-        } else {
-            // Miniature 2-tone ACNH grassy hillock pad for overview cards & species specimen badges
-            float moundRx = drawSize * (0.29f + stageIdx * 0.02f);
+            float moundRx = drawSize * (0.28f + stageIdx * 0.02f);
             float moundRy = drawSize * 0.068f;
-            OrchardSceneView.drawDirectionalCastShadow(canvas, shadowRect, shadowPaint, cx, groundY + moundRy * 0.25f,
-                    moundRx * 0.96f, moundRy * 0.85f, dark, onHero);
-            soilPaint.setColor(onHero ? 0x664D9C56 : (dark ? 0xFF234D46 : 0xFF69B146));
-            shadowRect.set(cx - moundRx, groundY - moundRy * 0.55f, cx + moundRx, groundY + moundRy * 0.95f);
-            canvas.drawOval(shadowRect, soilPaint);
-            soilPaint.setColor(onHero ? 0x8068BD6E : (dark ? 0xFF2F645B : 0xFF83C95B));
-            shadowRect.set(cx - moundRx * 0.82f, groundY - moundRy * 0.48f, cx + moundRx * 0.72f, groundY + moundRy * 0.42f);
-            canvas.drawOval(shadowRect, soilPaint);
-            OrchardSceneView.drawGroundSoilPit(canvas, shadowRect, soilPaint, cx, groundY, pitRx, pitRy, dark);
+            JournalOrchardArt.drawSpecimenMound(canvas, cx, groundY, moundRx, moundRy, dark);
         }
 
         // Stage micro-scale + spring canopy bounce pivoted at (cx, groundY)
@@ -586,173 +485,58 @@ final class AbstinenceTreeView extends View {
             bounceScaleX = 1f - squash * 0.55f;
         }
 
-        boolean nightHarmonic = dark && fullIsland;
-        Paint activeTreePaint = nightHarmonic ? nightTreePaint : bitmapPaint;
-
         canvas.save();
         canvas.scale(intraScale * bounceScaleX, intraScale * bounceScaleY, cx, groundY);
-
-        Bitmap treeBmp = TreeCatalog.bitmap(ctx, species.stageRes()[stageIdx]);
-        if (treeBmp != null) {
-            canvas.drawBitmap(treeBmp, null, treeRect, activeTreePaint);
-        }
+        JournalOrchardArt.drawTree(canvas, species, stageIdx, treeRect.left, treeRect.top, drawSize, dark);
 
         boolean drawFruits = stageIdx == 3
                 && (showcaseFruits || fruitState == FruitState.RIPE || fruitState == FruitState.GUARDED || bursting);
         if (drawFruits) {
-            drawFruitLayer(canvas, drawSize, nightHarmonic);
+            drawFruitLayer(canvas, drawSize, dark, reduced);
         }
-
         canvas.restore();
 
-        // Foreground grass tufts wrapping the front lip of the mulch pit on the same visual layer
-        OrchardSceneView.drawForegroundGrassTufts(canvas, tuftPath, tuftPaint, cx, groundY, pitRx, pitRy, dark);
-
         if (bursting) {
-            drawParticles(canvas);
+            drawParticles(canvas, dark);
         }
         if (flutterActive) {
-            drawFlutterLeaves(canvas);
+            drawFlutterLeaves(canvas, dark);
         }
     }
 
-    private void drawScenicBackdrop(Canvas canvas, float w, float h, boolean dark, int stageIdx, float groundY) {
-        Context ctx = getContext();
-        Bitmap hill = TreeCatalog.orchardHill(ctx, dark);
-        if (hill != null) {
-            OrchardSceneView.computeCenterCropSrc(hill, w, h, bgSrcRect);
-            bgDstRect.set(0f, 0f, w, h);
-            canvas.drawBitmap(hill, bgSrcRect, bgDstRect, bitmapPaint);
-        }
-
-        if (cachedArcW != w || cachedArcH != h) {
-            cachedArcW = w;
-            cachedArcH = h;
-            sunbeamShader = new LinearGradient(0f, 0f, w * 0.72f, h * 0.75f,
-                    0x1EFFF4D2, 0x00FFF4D2, Shader.TileMode.CLAMP);
-            duskShader = new LinearGradient(0f, 0f, 0f, h * 0.62f,
-                    0x1FFF9C58, 0x00FF9C58, Shader.TileMode.CLAMP);
-            sunbeamPaint.setShader(sunbeamShader);
-            duskPaint.setShader(duskShader);
-
-            float visTop = stageTopInsetPx + dp(ctx, 64);
-            float arcR = Math.min(w * 0.27f, Math.max(dp(ctx, 48), (groundY - visTop) * 0.68f));
-            float arcCx = w * 0.5f;
-            float arcCy = groundY - arcR * 0.30f;
-            arcBox.set(arcCx - arcR, arcCy - arcR, arcCx + arcR, arcCy + arcR);
-            arcShader = new LinearGradient(arcBox.left, arcBox.bottom, arcBox.right, arcBox.top,
-                    0xFF5FB86E, 0xFFE6B83A, Shader.TileMode.CLAMP);
-            arcFillPaint.setShader(arcShader);
-        }
-
-        if (!dark) {
-            float sway = (float) Math.sin(sceneTimeSec * 0.5) * w * 0.020f;
-            sunbeamPath.reset();
-            sunbeamPath.moveTo(0f, 0f);
-            sunbeamPath.lineTo(w * 0.36f + sway, 0f);
-            sunbeamPath.lineTo(w * 0.80f + sway, h * 0.78f);
-            sunbeamPath.lineTo(w * 0.20f + sway, h * 0.85f);
-            sunbeamPath.close();
-            canvas.drawPath(sunbeamPath, sunbeamPaint);
-
-            int hour = LocalTime.now().getHour();
-            if (hour >= 17 && hour <= 19) {
-                canvas.drawRect(0f, 0f, w, h * 0.62f, duskPaint);
-            }
-        }
-
-        Paint propPaint = dark ? nightTreePaint : bitmapPaint;
-
-        // Subtle morning halo progress arch
-        float strokePx = dp(ctx, 4.5f);
-        arcTrackPaint.setStrokeWidth(strokePx);
-        arcTrackPaint.setColor(dark ? 0x38D4E6D6 : 0x48FFFFFF);
-        arcFillPaint.setStrokeWidth(strokePx);
-        canvas.drawArc(arcBox, 172f, 196f, false, arcTrackPaint);
-        float sweep = Math.max(8f, 196f * Math.max(0f, Math.min(1f, stageProgressArc)));
-        canvas.drawArc(arcBox, 172f, sweep, false, arcFillPaint);
-
-        // Tight ground AO right beneath island caramel earth cup (`alpha bounds Y=[0.115..0.953]`)
-        float iw = islandDst.width();
-        float ih = islandDst.height();
-        OrchardSceneView.drawDirectionalCastShadow(canvas, shadowRect, shadowPaint,
-                islandDst.centerX(), islandDst.top + ih * 0.94f,
-                iw * 0.30f, ih * 0.055f, dark, false);
-
-        Bitmap islandBmp = TreeCatalog.islandStage(ctx);
-        if (islandBmp != null) {
-            canvas.drawBitmap(islandBmp, null, islandDst, dark ? nightTreePaint : bitmapPaint);
-        }
-
-        if (stageIdx <= 1) {
-            float propSz = iw * 0.165f;
-            float rimY = groundY + dp(ctx, 1);
-            Bitmap can = TreeCatalog.propWateringCan(ctx);
-            if (can != null) {
-                float cxCan = islandDst.left + iw * 0.31f;
-                OrchardSceneView.drawDirectionalCastShadow(canvas, shadowRect, shadowPaint, cxCan, rimY,
-                        propSz * 0.34f, propSz * 0.07f, dark, false);
-                propDst.set(cxCan - propSz * 0.5f, rimY - propSz * 0.88f, cxCan + propSz * 0.5f, rimY + propSz * 0.12f);
-                canvas.drawBitmap(can, null, propDst, propPaint);
-                OrchardSceneView.drawForegroundGrassTufts(canvas, tuftPath, tuftPaint, cxCan, rimY,
-                        propSz * 0.26f, propSz * 0.05f, dark);
-            }
-            Bitmap sign = TreeCatalog.propSignpost(ctx);
-            if (sign != null) {
-                float cxSign = islandDst.left + iw * 0.69f;
-                OrchardSceneView.drawGroundedSignpost(canvas, sign, propDst, shadowRect, tuftPath,
-                        propPaint, shadowPaint, soilPaint, tuftPaint,
-                        cxSign, rimY, propSz, dark);
-            }
-        }
-
-        if (!RedeemUi.reducedMotion(ctx)) {
-            for (int i = 0; i < STAGE_MOTE_COUNT; i++) {
-                float mx = ((i * 0.14f + 0.08f + sceneTimeSec * (0.006f + (i % 3) * 0.002f)) % 1.02f) * w;
-                float my = (0.18f + (i % 4) * 0.15f + (float) Math.sin(sceneTimeSec * 0.9 + i) * 0.02f) * h;
-                float pulse = 0.45f + 0.55f * (float) Math.sin(sceneTimeSec * (dark ? 2.1f : 1.3f) + i * 1.1f);
-                float r = dp(ctx, 2.0f + (i % 2) * 0.8f);
-                if (dark) {
-                    fruitGlowPaint.setAlpha((int) (135 * pulse));
-                    canvas.save();
-                    canvas.translate(mx, my);
-                    canvas.scale(r * 3.0f, r * 3.0f);
-                    canvas.drawCircle(0f, 0f, 1f, fruitGlowPaint);
-                    canvas.restore();
-                    motePaint.setColor(((int) (235 * pulse) << 24) | 0xFFEE88);
-                    canvas.drawCircle(mx, my, r * 0.82f, motePaint);
-                } else {
-                    motePaint.setColor(((int) (90 * pulse) << 24) | 0xFFF7D6);
-                    canvas.drawCircle(mx, my, r * 0.72f, motePaint);
-                }
+    private void drawAmbientMotes(Canvas canvas, float w, float h, boolean dark, boolean reduced) {
+        if (reduced) return;
+        int ink = JournalOrchardArt.inkColor(dark);
+        for (int i = 0; i < STAGE_MOTE_COUNT; i++) {
+            float mx = ((i * 0.21f + 0.12f + sceneTimeSec * (0.005f + (i % 2) * 0.002f)) % 0.98f) * w;
+            float my = (0.20f + (i % 3) * 0.18f + (float) Math.sin(sceneTimeSec * 0.9 + i) * 0.02f) * h;
+            float pulse = 0.45f + 0.55f * (float) Math.sin(sceneTimeSec * (dark ? 2.0f : 1.3f) + i * 1.1f);
+            float r = dp(getContext(), 2.2f + (i % 2) * 0.8f);
+            if (dark) {
+                JournalOrchardArt.drawTinyStar(canvas, mx, my, r * (0.9f + 0.35f * pulse),
+                        ((int) (190 * pulse) << 24) | 0xFFF3A8,
+                        0x44141D1B, 0.8f);
+            } else {
+                motePaint.setColor(((int) (110 * pulse) << 24) | 0xE8C864);
+                canvas.drawCircle(mx, my, r * 0.65f, motePaint);
             }
         }
     }
 
-    private void drawFlutterLeaves(Canvas canvas) {
+    private void drawFlutterLeaves(Canvas canvas, boolean dark) {
         for (int i = 0; i < FLUTTER_COUNT; i++) {
             FlutterLeaf l = flutterLeaves[i];
             if (!l.active) continue;
             float life = l.ageSec / l.maxSec;
             int alpha = Math.max(0, Math.min(255, (int) (240f * (1f - life * life))));
-            particlePaint.setColor((l.color & 0x00FFFFFF) | (alpha << 24));
-            canvas.save();
-            canvas.translate(l.x, l.y);
-            canvas.rotate(l.rot);
-            particleRect.set(-l.sizePx, -l.sizePx * 0.52f, l.sizePx, l.sizePx * 0.52f);
-            canvas.drawOval(particleRect, particlePaint);
-            canvas.restore();
+            JournalOrchardArt.drawLeafParticle(canvas, l.x, l.y, l.sizePx, l.rot, l.color, dark, alpha);
         }
     }
 
-    private void drawFruitLayer(Canvas canvas, float drawSize, boolean nightHarmonic) {
-        Bitmap fruitBmp = TreeCatalog.bitmap(getContext(), species.fruitRes());
-        if (fruitBmp == null) return;
-
+    private void drawFruitLayer(Canvas canvas, float drawSize, boolean dark, boolean reduced) {
         TreeCatalog.FruitAnchor[] anchors = species.anchors();
         long now = animTimeMs == 0L ? System.currentTimeMillis() : animTimeMs;
         float timeSec = (now % 60_000L) / 1000f;
-        boolean reduced = RedeemUi.reducedMotion(getContext());
 
         for (int i = 0; i < anchors.length; i++) {
             TreeCatalog.FruitAnchor anchor = anchors[i];
@@ -768,62 +552,38 @@ final class AbstinenceTreeView extends View {
 
             if (bursting) {
                 float localMs = (now - burstStartMs) - (i * FRUIT_STAGGER_MS);
-                if (localMs >= FRUIT_FLY_DURATION_MS) {
-                    continue;
-                }
+                if (localMs >= FRUIT_FLY_DURATION_MS) continue;
                 if (localMs > 0f) {
                     float t = localMs / (float) FRUIT_FLY_DURATION_MS;
                     float arcLift = drawSize * 0.24f * (float) Math.sin(t * Math.PI * 0.72f);
                     float driftX = (anchor.xRatio() - 0.5f) * drawSize * 0.48f * t;
                     offsetX = driftX;
                     offsetY = -arcLift - drawSize * 0.14f * t * t;
-                    scale = t < 0.25f ? (1f + 0.18f * (t / 0.25f)) : Math.max(0.22f, 1.18f - 0.96f * ((t - 0.25f) / 0.75f));
+                    scale = t < 0.25f ? (1f + 0.18f * (t / 0.25f))
+                            : Math.max(0.22f, 1.18f - 0.96f * ((t - 0.25f) / 0.75f));
                     rot += (i % 2 == 0 ? 18f : -18f) * t;
                     alpha = Math.max(0, Math.min(255, (int) (255f * (1f - Math.pow(t, 1.7)))));
                 }
             } else if (!showcaseMode && fruitState == FruitState.RIPE && !reduced) {
                 float wave = (float) Math.sin(timeSec * 2.8 + i * 0.7);
                 float pulse = 0.5f + 0.5f * wave;
-                scale = 1f + 0.04f * pulse;
+                scale = 1f + 0.045f * pulse;
                 rot += 2.4f * (float) Math.sin(timeSec * 2.2 + i * 1.1);
 
-                float glowR = baseSize * (0.78f + 0.10f * pulse);
-                int glowAlpha = (int) (0x55 * (0.65f + 0.35f * pulse));
-                fruitGlowPaint.setAlpha(glowAlpha);
-                canvas.save();
-                canvas.translate(fx, fy);
-                canvas.scale(glowR, glowR);
-                canvas.drawCircle(0f, 0f, 1f, fruitGlowPaint);
-                canvas.restore();
+                fruitGlowPaint.setColor(((int) (46 + 38 * pulse) << 24) | 0xFFE58A);
+                canvas.drawCircle(fx, fy, baseSize * (0.60f + 0.09f * pulse), fruitGlowPaint);
             }
 
-            float half = (baseSize * scale) * 0.5f;
-            float cx = fx + offsetX;
-            float cy = fy + offsetY;
-            fruitDst.set(cx - half, cy - half, cx + half, cy + half);
-
-            canvas.save();
-            canvas.rotate(rot, cx, cy);
-            Paint paint;
-            if (!bursting && fruitState == FruitState.GUARDED) {
-                paint = fruitGuardedPaint;
-            } else if (nightHarmonic) {
-                nightFruitPaint.setAlpha(alpha);
-                paint = nightFruitPaint;
-            } else {
-                bitmapPaint.setAlpha(alpha);
-                paint = bitmapPaint;
-            }
-            canvas.drawBitmap(fruitBmp, null, fruitDst, paint);
-            bitmapPaint.setAlpha(255);
-            nightFruitPaint.setAlpha(255);
-            canvas.restore();
+            boolean guarded = !bursting && fruitState == FruitState.GUARDED;
+            JournalOrchardArt.drawFruit(canvas, species, fx + offsetX, fy + offsetY,
+                    baseSize * scale, rot, dark, guarded, alpha);
         }
     }
 
-    private void drawParticles(Canvas canvas) {
+    private void drawParticles(Canvas canvas, boolean dark) {
         long now = animTimeMs == 0L ? System.currentTimeMillis() : animTimeMs;
         float gravity = Math.max(1f, treeRect.height()) * 0.65f;
+        int ink = JournalOrchardArt.inkColor(dark);
         for (int i = 0; i < particles.size(); i++) {
             Particle p = particles.get(i);
             float localMs = (now - burstStartMs) - p.delayMs;
@@ -834,22 +594,18 @@ final class AbstinenceTreeView extends View {
             float py = p.y0 + p.vy * t + 0.5f * gravity * t * t;
             int alpha = Math.max(0, Math.min(255, (int) (255f * (1f - life * life))));
 
-            particlePaint.setColor((p.color & 0x00FFFFFF) | (alpha << 24));
-            canvas.save();
-            canvas.translate(px, py);
-            canvas.rotate(p.rot0 + p.rotSpeed * t);
             if (p.leaf) {
-                particleRect.set(-p.sizePx, -p.sizePx * 0.52f, p.sizePx, p.sizePx * 0.52f);
-                canvas.drawOval(particleRect, particlePaint);
+                JournalOrchardArt.drawLeafParticle(canvas, px, py, p.sizePx,
+                        p.rot0 + p.rotSpeed * t, p.color, dark, alpha);
             } else {
-                canvas.drawCircle(0f, 0f, p.sizePx * (1f - 0.3f * life), particlePaint);
+                JournalOrchardArt.drawTinyStar(canvas, px, py, p.sizePx * (1f - 0.25f * life),
+                        (alpha << 24) | (p.color & 0x00FFFFFF),
+                        (alpha << 24) | (ink & 0x00FFFFFF), 1.0f);
             }
-            canvas.restore();
         }
     }
 
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
+    @Override public boolean onTouchEvent(MotionEvent event) {
         boolean ripeInteractive = !showcaseMode && !bursting && fruitState == FruitState.RIPE && harvestHandler != null;
         boolean interactive = ripeInteractive || tapFallback != null;
         if (!interactive) return false;

@@ -68,10 +68,8 @@ final class RuleLockUi {
             render();
             sheet = bottomSheet(activity, "锁定模式", null, body, true, "锁定模式说明",
                     "选定规则与天数并经过 30 秒思考确认后，到期前不可提前解除、缩短或放宽已锁规则，但可随时追加规则或延长时间。");
-            sheet.setOnDismissListener(d -> {
-                stopLiveRefresh();
-                FocusSheets.postReturn(activity, onDismissBack);
-            });
+            sheet.setOnDismissListener(d -> stopLiveRefresh());
+            FocusSheets.attachReturn(sheet, activity, onDismissBack, null);
         }
 
         void stopLiveRefresh() {
@@ -99,8 +97,6 @@ final class RuleLockUi {
             space(hero, 12);
             LinearLayout copy = column(activity);
             copy.addView(text(activity, "规则锁定模式", 18, INK, true));
-            gap(copy, 4);
-            copy.addView(text(activity, "先选规则与天数，再冷静思考 30 秒生效", 12, INK_SUB, false));
             weight(hero, copy);
             body.addView(hero);
 

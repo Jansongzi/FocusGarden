@@ -87,8 +87,24 @@ final class FocusSheets {
     }
 
     private static void attachReturn(Dialog dialog, MainActivity activity, Runnable onDismissBack) {
+        attachReturn(dialog, activity, onDismissBack, null);
+    }
+
+    static void attachReturn(Dialog dialog, MainActivity activity, Runnable onDismissBack,
+                             java.util.function.BooleanSupplier shouldSuppress) {
         if (dialog == null || onDismissBack == null) return;
-        dialog.setOnDismissListener(d -> postReturn(activity, onDismissBack));
+        Runnable trigger = () -> {
+            if (shouldSuppress != null && shouldSuppress.getAsBoolean()) return;
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                onDismissBack.run();
+            }
+        };
+        if (dialog instanceof AnimatedSheetDialog animated) {
+            animated.setExitDurationMs(160L);
+            animated.setOnDismissStartListener(trigger);
+        } else {
+            dialog.setOnDismissListener(d -> postReturn(activity, trigger));
+        }
     }
 
     static FocusTimer showFocusTimer(MainActivity activity, FocusState state, Runnable onChanged) {
@@ -1063,7 +1079,7 @@ final class FocusSheets {
 
     static String layFlatAbstinenceNotice(FocusState state) {
         for (FocusState.Abstinence item : state.abstinences.values()) {
-            if (!item.linkedPackages.isEmpty()) return "\n\n已关联的戒断应用仍会显示提醒。";
+            if (!item.linkedPackages.isEmpty()) return "\n\n已关联的戒断应用在戒断期间仍会完全拦截，禁止打开。";
         }
         return "";
     }
@@ -1744,14 +1760,11 @@ final class FocusSheets {
             String cur = TreeCatalog.of(selectedSpecies[0]).id();
             for (int i = 0; i < all.length; i++) {
                 boolean active = all[i].id().equals(cur);
-                cards[i].setBackground(AbstinenceUi.nookCardDrawable(
+                cards[i].setBackground(touchCard(
                         activity,
-                        active ? BLUE_SOFT : AbstinenceUi.nookSubtleColor(),
+                        active ? BLUE_SOFT : SURFACE_SUBTLE,
                         active ? blueStroke() : BORDER,
-                        active ? AbstinenceUi.nookLipColor(BORDER, BLUE) : AbstinenceUi.nookLipColor(BORDER, 0),
-                        16,
-                        active ? 3f : 2f,
-                        true));
+                        16));
                 nameTvs[i].setTextColor(active ? BLUE : INK);
             }
         };
@@ -1866,44 +1879,9 @@ final class FocusSheets {
             gap(body, 14);
         }
 
-        body.addView(text(activity, "图标样式", 13, INK_SUB, true));
-        gap(body, 8);
-        LinearLayout iconRow = column(activity);
-        Runnable[] rebuildIcons = new Runnable[1];
-        rebuildIcons[0] = () -> {
-            iconRow.removeAllViews();
-            int nIcons = AbstinenceUi.iconCount();
-            LinearLayout line = null;
-            for (int i = 0; i < nIcons; i++) {
-                if (i % 5 == 0) {
-                    if (i > 0) gap(iconRow, 6);
-                    line = row(activity);
-                    iconRow.addView(line);
-                }
-                int idx = i;
-                boolean active = Math.floorMod(iconChoice[0], nIcons) == idx;
-                FrameLayout badge = iconBadge(activity, AbstinenceUi.iconForIndex(idx),
-                        active ? AbstinenceUi.badgeBg(idx) : SURFACE_SUBTLE,
-                        active ? AbstinenceUi.badgeTint(idx) : MUTED, 38, 18, 11);
-                badge.setBackground(touchCard(activity, active ? AbstinenceUi.badgeBg(idx) : SURFACE_SUBTLE,
-                        active ? AbstinenceUi.badgeTint(idx) : BORDER, 11));
-                badge.setContentDescription("选择戒断图标 " + (idx + 1));
-                badge.setOnClickListener(v -> {
-                    tapHaptic(v);
-                    iconChoice[0] = idx;
-                    rebuildIcons[0].run();
-                });
-                if (i % 5 != 0) space(line, 6);
-                line.addView(badge);
-            }
-        };
-        rebuildIcons[0].run();
-        body.addView(iconRow);
-        gap(body, 14);
-
         body.addView(text(activity, "想改变的理由（选填）", 13, INK_SUB, true));
         gap(body, 6);
-        EditText reasonInput = styledInput(activity, "写下一句想坚持的理由，冲动救急时将显示",
+        EditText reasonInput = styledInput(activity, "写下一句想坚持的理由",
                 existing == null ? "" : existing.reason,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         reasonInput.setSingleLine(false);
@@ -2146,8 +2124,8 @@ final class FocusSheets {
         TextView linkPickBtn = pillButton(activity, "", SURFACE_SUBTLE, INK, 12, 38);
         linkPickBtn.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 12));
         Runnable refreshLinkText = () -> linkPickBtn.setText(selectedLinks.isEmpty()
-                ? "+ 选择要提醒的受限应用（拦截页展示初心）"
-                : "已关联 " + selectedLinks.size() + " 个应用 · 点击调整");
+                ? "+ 选择戒断期间完全拦截禁止打开的应用"
+                : "已关联 " + selectedLinks.size() + " 个应用（戒断期间禁止打开）· 点击调整");
         refreshLinkText.run();
         linkPickBtn.setOnClickListener(v -> {
             tapHaptic(v);
@@ -2231,12 +2209,51 @@ final class FocusSheets {
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
-                haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-                state.addAbstinenceTrackedMinutes(UUID.randomUUID().toString(), nameValue,
-                        startVal, targetMinutes[0], rewardMinutes[0], reasonVal, savingVal,
-                        iconChoice[0], selectedLinks, curNow, gift, treeSpecies[0]);
-                onChanged.run();
-                sheet.dismiss();
+                int finalTargetMin = targetMinutes[0];
+                int finalRewardMin = rewardMinutes[0];
+                double finalSaving = savingVal;
+                int finalIcon = iconChoice[0];
+                String finalSpecies = treeSpecies[0];
+                boolean finalCustomReward = useCustomReward[0];
+                String targetLabel;
+                if (finalTargetMin % 1440 == 0) {
+                    targetLabel = (finalTargetMin / 1440) + " 天";
+                } else {
+                    StringBuilder tb = new StringBuilder();
+                    int d = finalTargetMin / 1440;
+                    int h = (finalTargetMin / 60) % 24;
+                    int m = finalTargetMin % 60;
+                    if (d > 0) tb.append(d).append(" 天");
+                    if (h > 0) tb.append(h).append(" 小时");
+                    if (m > 0) tb.append(m).append(" 分钟");
+                    targetLabel = tb.toString();
+                }
+                String rewardLabel = finalCustomReward
+                        ? ("自定义奖励「" + gift + "」")
+                        : ("+" + finalRewardMin + " 分钟");
+                String linksLine = selectedLinks.isEmpty()
+                        ? "\n开启后将开始计时，后续也可随时关联禁止打开的应用。"
+                        : "\n关联拦截应用：" + selectedLinks.size() + " 个（戒断期间将完全拦截禁止打开）";
+                String message = "目标时长：" + targetLabel + " · 达成奖励：" + rewardLabel + linksLine;
+                if (state.isRuleLocked(RuleLock.Item.ABSTINENCE, curNow)) {
+                    message += "\n\n当前「戒断挑战配置」处于锁定模式，开启后锁定期内不可删除。";
+                }
+                confirmDialog(activity, R.drawable.ic_nav_abstain, BLUE_SOFT, BLUE,
+                        "确认开启戒断「" + nameValue + "」？",
+                        message, "再想想", "确认开启", false, () -> {
+                            if (!state.canAddAbstinence()) {
+                                haptic(v, state.hapticFeedback, HapticKind.REJECT);
+                                Toast.makeText(activity, "最多同时开启 " + FocusState.MAX_ACTIVE_ABSTINENCES + " 个戒断目标",
+                                        Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
+                            state.addAbstinenceTrackedMinutes(UUID.randomUUID().toString(), nameValue,
+                                    startVal, finalTargetMin, finalRewardMin, reasonVal, finalSaving,
+                                    finalIcon, selectedLinks, curNow, gift, finalSpecies);
+                            onChanged.run();
+                            sheet.dismiss();
+                        });
             } else {
                 int cost = state.abstinenceConfigCostForMinutes(existing, targetMinutes[0], rewardMinutes[0], gift);
                 double finalSaving = savingVal;
@@ -2337,7 +2354,8 @@ final class FocusSheets {
             }
         });
 
-        Dialog dlg = bottomSheet(activity, "选择关联拦截应用", null, body);
+        Dialog dlg = bottomSheet(activity, "选择关联拦截应用", null, body,
+                true, "关联拦截说明", "戒断期间将完全拦截所选应用，禁止打开。");
         doneBtn.setOnClickListener(v -> {
             tapHaptic(v);
             onDone.run();
@@ -2909,11 +2927,7 @@ final class FocusSheets {
                 "模式切换规则",
                 "每日 04:00 重置；首改免费，后续切模式或改上限消耗 30 分钟；放纵卡与躺平卡请在时间商店获取，次日 04:00 自动恢复。");
         sheetRef[0] = sheet;
-        if (onDismissBack != null) {
-            sheet.setOnDismissListener(d -> {
-                if (!suppressReturn[0]) postReturn(activity, onDismissBack);
-            });
-        }
+        attachReturn(sheet, activity, onDismissBack, () -> suppressReturn[0]);
     }
 
     private static LinearLayout rateRow(Activity activity, String title, String sub, String val, Runnable onTap) {
@@ -2969,6 +2983,15 @@ final class FocusSheets {
                         + (owned ? "" : "，未解锁，" + theme.costMinutes() + " 分钟"));
 
                 LinearLayout topLine = row(activity);
+                topLine.setGravity(Gravity.CENTER_VERTICAL);
+                int[] pSwatches = theme.swatches();
+                if (pSwatches.length > 0) {
+                    View dot = new View(activity);
+                    dot.setBackground(shape(activity, pSwatches[0], 6));
+                    if (!owned) dot.setAlpha(0.72f);
+                    topLine.addView(dot, dp(activity, 12), dp(activity, 12));
+                    space(topLine, 5);
+                }
                 TextView nameTv = text(activity, theme.name(), 13, (selected || savedBase) ? BLUE : INK, true);
                 nameTv.setSingleLine(true);
                 nameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2981,18 +3004,6 @@ final class FocusSheets {
                     topLine.addView(iconBadge(activity, R.drawable.ic_lock, BORDER, INK_SUB, 16, 8, 11));
                 }
                 tile.addView(topLine);
-                gap(tile, 7);
-
-                LinearLayout swRow = row(activity);
-                int[] pSwatches = theme.swatches();
-                for (int cIdx = 0; cIdx < pSwatches.length; cIdx++) {
-                    View dot = new View(activity);
-                    dot.setBackground(cardBg(activity, pSwatches[cIdx], BORDER, 5));
-                    if (!owned) dot.setAlpha(0.65f);
-                    swRow.addView(dot, dp(activity, 12), dp(activity, 12));
-                    if (cIdx + 1 < pSwatches.length) space(swRow, 3);
-                }
-                tile.addView(swRow);
                 gap(tile, 6);
                 String subTxt = !owned ? theme.costMinutes() + " 分钟"
                         : savedBase ? "常规默认" : theme.subtitle();
@@ -3046,6 +3057,14 @@ final class FocusSheets {
             tile.setContentDescription("模式主题：" + mt.name());
 
             LinearLayout topLine = row(activity);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+            int[] pSwatches = mt.swatches();
+            if (pSwatches.length > 0) {
+                View dot = new View(activity);
+                dot.setBackground(shape(activity, pSwatches[0], 6));
+                topLine.addView(dot, dp(activity, 12), dp(activity, 12));
+                space(topLine, 6);
+            }
             TextView nameTv = text(activity, mt.name(), 13, modeSelected ? BLUE : INK, true);
             nameTv.setSingleLine(true);
             nameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -3058,17 +3077,6 @@ final class FocusSheets {
                 topLine.addView(iconBadge(activity, R.drawable.ic_lock, BORDER, INK_SUB, 16, 8, 11));
             }
             tile.addView(topLine);
-            gap(tile, 7);
-
-            LinearLayout swRow = row(activity);
-            int[] pSwatches = mt.swatches();
-            for (int cIdx = 0; cIdx < pSwatches.length; cIdx++) {
-                View dot = new View(activity);
-                dot.setBackground(cardBg(activity, pSwatches[cIdx], BORDER, 5));
-                swRow.addView(dot, dp(activity, 14), dp(activity, 14));
-                if (cIdx + 1 < pSwatches.length) space(swRow, 4);
-            }
-            tile.addView(swRow);
             gap(tile, 6);
             TextView subTv = text(activity, modeSelected ? "生效中 · 不可购买" : mt.subtitle(),
                     11, modeSelected ? BLUE : MUTED, false);
@@ -3233,11 +3241,7 @@ final class FocusSheets {
         body.addView(pageGroup);
 
         sheetRef[0] = bottomSheet(activity, "通用设置", null, body);
-        if (onDismissBack != null) {
-            sheetRef[0].setOnDismissListener(d -> {
-                if (!suppressReturn[0]) postReturn(activity, onDismissBack);
-            });
-        }
+        attachReturn(sheetRef[0], activity, onDismissBack, () -> suppressReturn[0]);
     }
 
     static void showRewardsSheet(MainActivity activity, FocusState state, Runnable onChanged) {
@@ -3305,8 +3309,6 @@ final class FocusSheets {
         hero.setBackground(cardBg(activity, BLUE_SOFT, blueStroke(), 16));
         hero.setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 14));
         hero.addView(text(activity, "本项目完全开源且免费，欢迎反馈交流！", 15, INK, true));
-        gap(hero, 5);
-        hero.addView(text(activity, "欢迎通过 GitHub、B 站主页或邮箱反馈建议与交流。", 12, INK_SUB, false));
         body.addView(hero);
         gap(body, 14);
 
@@ -3447,6 +3449,14 @@ final class FocusSheets {
     }
 
     static void showSettings(MainActivity activity, FocusState state, KeepAliveManager.StatusSnapshot initialSnap,
+                             Runnable onRules, Runnable onRuleLock, Runnable onKeepAlive, Runnable onGeneral, Runnable onRates,
+                             Runnable onRewards, Runnable onBackup, Runnable onDebug, Runnable onFeedback, Runnable onUpdates) {
+        showSettings(activity, state, initialSnap, false, onRules, onRuleLock, onKeepAlive, onGeneral, onRates,
+                onRewards, onBackup, onDebug, onFeedback, onUpdates);
+    }
+
+    static void showSettings(MainActivity activity, FocusState state, KeepAliveManager.StatusSnapshot initialSnap,
+                             boolean fastEnter,
                              Runnable onRules, Runnable onRuleLock, Runnable onKeepAlive, Runnable onGeneral, Runnable onRates,
                              Runnable onRewards, Runnable onBackup, Runnable onDebug, Runnable onFeedback, Runnable onUpdates) {
         LinearLayout body = column(activity);
@@ -3618,7 +3628,7 @@ final class FocusSheets {
         legalBar.addView(privacyLink);
         body.addView(legalBar, -1, -2);
 
-        sheetRef[0] = rightSheet(activity, "设置", body);
+        sheetRef[0] = rightSheet(activity, "设置", body, fastEnter ? 145L : 240L);
         KeepAliveManager.refreshStatusAsync(activity, snap -> {
             if (sheetRef[0] == null || !sheetRef[0].isShowing()) return;
             int r = snap.readyCount();
@@ -4025,10 +4035,12 @@ final class FocusSheets {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(borderlessGroupRipple(activity));
         row.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
-        FrameLayout badge = iconBadge(activity, iconRes, badgeBg, badgeTint, 34, 18, 10);
-        if (badgeOut != null) badgeOut[0] = badge;
-        row.addView(badge);
-        space(row, 12);
+        if (iconRes != 0) {
+            FrameLayout badge = iconBadge(activity, iconRes, badgeBg, badgeTint, 34, 18, 10);
+            if (badgeOut != null) badgeOut[0] = badge;
+            row.addView(badge);
+            space(row, 12);
+        }
 
         LinearLayout copy = column(activity);
         TextView titleTv = text(activity, title, 15, INK, true);

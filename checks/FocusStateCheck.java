@@ -1501,6 +1501,38 @@ final class FocusStateCheck {
         equal(0, bdState.abstinenceConfigCostMinutes(bdItem, 72, 15));
         equal("ac2", ac.linkedAbstinenceForPackage("com.example.video").id);
 
+        // Abstinence-linked packages must be completely blocked across normal, unconfigured, lay-flat and sober modes
+        long blockNow = at("2026-11-24T12:00:00Z");
+        var abBlock = new FocusState();
+        abBlock.creditMs = 60L * MINUTE;
+        abBlock.rules.put("com.example.short", new FocusState.Rule("短视频", FocusState.Category.LIMITED));
+        abBlock.addAbstinenceTracked("ab1", "戒刷短视频", blockNow, 24, 15, "专注", 0.0, 0,
+                java.util.List.of("com.example.short", "com.example.unlisted"), blockNow);
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.short", blockNow, UTC));
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.unlisted", blockNow, UTC));
+        abBlock.rateMode = FocusState.RateMode.LAY_FLAT;
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.short", blockNow, UTC));
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.unlisted", blockNow, UTC));
+        abBlock.rateMode = FocusState.RateMode.MODERATE;
+        abBlock.soberUntil = blockNow + 30L * MINUTE;
+        abBlock.soberApps.put("com.example.short", "短视频");
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.short", blockNow, UTC));
+        abBlock.soberUntil = 0L;
+        abBlock.globalAllowlist.add("com.example.short");
+        equal(FocusState.Restriction.ABSTINENCE, abBlock.restriction("com.example.short", blockNow, UTC));
+        abBlock.globalAllowlist.remove("com.example.short");
+        abBlock.globalAllowlist.add("com.example.unlisted");
+        equal(FocusState.Restriction.NONE, abBlock.restriction("com.example.unlisted", blockNow, UTC));
+        abBlock.globalAllowlist.remove("com.example.unlisted");
+        abBlock.bedtime = true;
+        abBlock.sleepStart = 0;
+        abBlock.sleepEnd = 23 * 60 + 59;
+        equal(FocusState.Restriction.BEDTIME, abBlock.restriction("com.example.unlisted", blockNow, UTC));
+        abBlock.bedtime = false;
+        abBlock.removeAbstinence("ab1", blockNow);
+        equal(FocusState.Restriction.NONE, abBlock.restriction("com.example.short", blockNow, UTC));
+        equal(FocusState.Restriction.NONE, abBlock.restriction("com.example.unlisted", blockNow, UTC));
+
         var relState = new FocusState();
         long originalStart = acNextDay - 50L * 60 * MINUTE;
         relState.addAbstinenceTracked("rel", "戒喝奶茶", originalStart, 24, 10, "省钱", 15.0, 0, null, originalStart);
@@ -1639,22 +1671,25 @@ final class FocusStateCheck {
         equal(2, orchard.totalHarvestedTrees());
         equal(1, orchard.harvestedTrees.getOrDefault("apple", 0));
 
-        // Enforce max 3 simultaneous active targets & support all 6 species.
-        equal(3, FocusState.MAX_ACTIVE_ABSTINENCES);
+        // Enforce max 5 simultaneous active targets & support all 6 species.
+        equal(5, FocusState.MAX_ACTIVE_ABSTINENCES);
         for (String spId : FocusState.TREE_SPECIES_IDS) {
             equal(spId, FocusState.normalizeTreeSpecies(spId, 24));
         }
         equal(true, orchard.canAddAbstinence());
         equal(true, orchard.addAbstinenceTracked("t3", "戒外卖", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "peach"));
+        equal(true, orchard.addAbstinenceTracked("t4", "戒夜宵", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "orange"));
+        equal(true, orchard.addAbstinenceTracked("t5", "戒熬夜", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "pear"));
         equal(false, orchard.canAddAbstinence());
-        equal(false, orchard.addAbstinenceTracked("t4", "第4个目标", relapseAt, 24, 10, "", 0.0, 0, null, relapseAt, "orange"));
-        equal(3, orchard.abstinences.size());
+        equal(false, orchard.addAbstinenceTracked("t6", "第6个目标", relapseAt, 24, 10, "", 0.0, 0, null, relapseAt, "orange"));
+        equal(5, orchard.abstinences.size());
         equal(true, orchard.removeAbstinence("t2", relapseAt));
         equal(true, orchard.canAddAbstinence());
-        equal(true, orchard.addAbstinenceTracked("t4", "第4个目标", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "cherry"));
-        equal(10L * MINUTE, orchard.claimAbstinence("t4", relapseAt, UTC));
+        equal(true, orchard.addAbstinenceTracked("t6", "第6个目标", relapseAt - 24L * hrMs, 24, 10, "", 0.0, 0, null, relapseAt - 24L * hrMs, "cherry"));
+        equal(10L * MINUTE, orchard.claimAbstinence("t6", relapseAt, UTC));
         equal(1, orchard.harvestedTrees.getOrDefault("cherry", 0));
         equal(3, orchard.totalHarvestedTrees());
+        equal(3, orchard.totalAbstinenceSuccessCount());
     }
 
     private static void checkSleepProtectionAndManualLearning(long noon) {
@@ -1752,11 +1787,33 @@ final class FocusStateCheck {
         var state = new FocusState();
         state.globalAllowlist.add(VIDEO);
         state.putRule(VIDEO, new FocusState.Rule("Video", LIMITED));
+        equal(false, state.globalAllowlist.contains(VIDEO));
+        equal(true, state.setGlobalAllowlist(java.util.List.of("test.util", VIDEO), noon));
+        equal(java.util.Set.of("test.util"), state.globalAllowlist);
+
+        // Even if a limited package is forced into globalAllowlist, it must remain restricted and charged.
+        state.globalAllowlist.add(VIDEO);
+        state.creditMs = 0L;
+        equal(BUDGET, state.restriction(VIDEO, noon, UTC));
+        state.creditMs = 10 * MINUTE;
         equal(NONE, state.restriction(VIDEO, noon, UTC));
         state.addUsage(VIDEO, noon, noon + MINUTE, UTC);
-        equal(0L, state.day(FocusState.date(noon, UTC)).spentMs);
+        equal(MINUTE, state.day(FocusState.date(noon, UTC)).spentMs);
+        equal(9 * MINUTE, state.creditMs);
+
+        state.startOffline(noon);
+        equal(FOCUS, state.restriction(VIDEO, noon + MINUTE, UTC));
+        equal(NONE, state.restriction("test.util", noon + MINUTE, UTC));
+        state.stopOffline(noon + 2 * MINUTE, UTC);
+
+        state.start(25, 0, 1, noon);
+        equal(FOCUS, state.restriction(VIDEO, noon + MINUTE, UTC));
+        equal(NONE, state.restriction("test.util", noon + MINUTE, UTC));
+        state.cancel();
+
         equal(true, state.startSober("test.free", "Free", 5, noon, UTC));
         equal(SOBER, state.restriction(VIDEO, noon + MINUTE, UTC));
+        equal(SOBER, state.restriction("test.util", noon + MINUTE, UTC));
         state.stopSober(noon + 2 * MINUTE, UTC);
 
         long night = at("2026-11-22T23:30:00Z");
@@ -1767,7 +1824,8 @@ final class FocusStateCheck {
         state.vaultMs = 5 * MINUTE;
         equal(true, state.activateLayFlatMode(noon, UTC));
         equal(BEDTIME, state.restriction("test.other", night, UTC));
-        equal(NONE, state.restriction(VIDEO, night, UTC));
+        equal(BEDTIME, state.restriction(VIDEO, night, UTC));
+        equal(NONE, state.restriction("test.util", night, UTC));
         equal(false, state.spendTime(6 * MINUTE, "CONFIG", "test", "", night, UTC));
         equal(true, state.spendTime(2 * MINUTE, "CONFIG", "test", "", night, UTC));
         equal(60 * MINUTE, state.creditMs);
@@ -1776,6 +1834,64 @@ final class FocusStateCheck {
         equal(3 * MINUTE, state.vaultMs);
         equal(false, state.isSleepLocked(reset - 1, UTC));
         equal(true, state.isSleepLocked(reset, UTC));
+
+        // Gemini launcher stub alias -> Google app runtime host
+        var gemini = new FocusState();
+        gemini.putRule(FocusState.PKG_GEMINI, new FocusState.Rule("Gemini", LEARNING));
+        equal(FocusState.PKG_GEMINI, gemini.trackedRulePackageMap().get(FocusState.PKG_GOOGLE_APP));
+        gemini.startOffline(noon);
+        equal(NONE, gemini.restriction(FocusState.PKG_GEMINI, noon + MINUTE, UTC));
+        equal(NONE, gemini.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        gemini.stopOffline(noon + 2 * MINUTE, UTC);
+        gemini.start(25, 0, 1, noon);
+        equal(NONE, gemini.restriction(FocusState.PKG_GEMINI, noon + MINUTE, UTC));
+        equal(NONE, gemini.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        gemini.cancel();
+        String geminiDate = FocusState.date(noon, UTC);
+        gemini.addUsage(FocusState.PKG_GOOGLE_APP, noon, noon + 3 * MINUTE, UTC);
+        equal(3 * MINUTE, gemini.day(geminiDate).learningMs);
+        equal(MINUTE, gemini.pendingLearningMs);
+        equal(3 * MINUTE, gemini.used(FocusState.PKG_GEMINI, geminiDate));
+        gemini.syncUsageTotal(FocusState.PKG_GOOGLE_APP, 5 * MINUTE, noon + 5 * MINUTE, UTC);
+        equal(5 * MINUTE, gemini.used(FocusState.PKG_GEMINI, geminiDate));
+
+        // Explicit rule on Google app takes precedence over Gemini alias
+        gemini.putRule(FocusState.PKG_GOOGLE_APP, new FocusState.Rule("Google", LIMITED));
+        equal(FocusState.PKG_GOOGLE_APP, gemini.trackedRulePackageMap().get(FocusState.PKG_GOOGLE_APP));
+        gemini.creditMs = 0L;
+        equal(BUDGET, gemini.restriction(FocusState.PKG_GOOGLE_APP, noon, UTC));
+        gemini.startOffline(noon);
+        equal(FOCUS, gemini.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        equal(NONE, gemini.restriction(FocusState.PKG_GEMINI, noon + MINUTE, UTC));
+        gemini.stopOffline(noon + 2 * MINUTE, UTC);
+
+        // Purpose mode, global allowlist, limited bypass guard, and abstinence link for Gemini alias
+        var geminiSober = new FocusState();
+        equal(true, geminiSober.startSober(FocusState.PKG_GEMINI, "Gemini", 5, noon, UTC));
+        equal(true, geminiSober.isSoberAllowed(FocusState.PKG_GOOGLE_APP));
+        equal(NONE, geminiSober.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        geminiSober.stopSober(noon + 2 * MINUTE, UTC);
+
+        var geminiAllow = new FocusState();
+        geminiAllow.globalAllowlist.add(FocusState.PKG_GEMINI);
+        equal(true, geminiAllow.isGlobalAllowlisted(FocusState.PKG_GOOGLE_APP));
+        geminiAllow.startOffline(noon);
+        equal(NONE, geminiAllow.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        geminiAllow.stopOffline(noon + 2 * MINUTE, UTC);
+
+        var geminiLimited = new FocusState();
+        geminiLimited.putRule(FocusState.PKG_GEMINI, new FocusState.Rule("Gemini", LIMITED));
+        geminiLimited.globalAllowlist.add(FocusState.PKG_GOOGLE_APP);
+        geminiLimited.creditMs = 0L;
+        equal(BUDGET, geminiLimited.restriction(FocusState.PKG_GOOGLE_APP, noon, UTC));
+        geminiLimited.startOffline(noon);
+        equal(FOCUS, geminiLimited.restriction(FocusState.PKG_GOOGLE_APP, noon + MINUTE, UTC));
+        geminiLimited.stopOffline(noon + 2 * MINUTE, UTC);
+
+        var geminiAbs = new FocusState();
+        geminiAbs.addAbstinenceTracked("ab-gem", "戒 AI 闲聊", noon, 24, 15, "", 0.0, 0,
+                java.util.List.of(FocusState.PKG_GEMINI), noon);
+        equal(ABSTINENCE, geminiAbs.restriction(FocusState.PKG_GOOGLE_APP, noon, UTC));
 
         var planned = new FocusState();
         LocalDate today = FocusState.logicDate(reset - 1, UTC);

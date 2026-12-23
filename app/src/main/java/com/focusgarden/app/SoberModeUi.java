@@ -75,7 +75,7 @@ final class SoberModeUi {
 
         appBtn.setOnClickListener(v -> {
             tapHaptic(v);
-            pickApps(activity, "选择目的应用", false, chosen, picked -> {
+            pickApps(activity, "选择目的应用", false, chosen, pkg -> false, picked -> {
                 chosen.clear();
                 chosen.putAll(picked);
                 refreshChosenUi.run();
@@ -103,11 +103,9 @@ final class SoberModeUi {
         });
         body.addView(appearance, -1, -2);
 
-        Dialog sheet = bottomSheet(activity, "开启目的模式",
-                "目的模式期间，全局白名单不生效。请把本次需要的应用加入目标应用列表。开始后，可在计时页暂停或结束。",
-                body, true,
+        Dialog sheet = bottomSheet(activity, "开启目的模式", null, body, true,
                 "目的模式",
-                "期间可用所选应用，仅按受限目标应用的实际使用扣费。");
+                "期间可用所选应用，全局白名单不生效，仅按受限目标应用的实际使用扣费。开始后可在计时页暂停或结束。");
         start.setOnClickListener(v -> {
             if (chosen.isEmpty()) {
                 message(activity, "请先选择至少一个目的应用");
@@ -215,8 +213,10 @@ final class SoberModeUi {
 
     static void showGlobalAllowlist(MainActivity activity, FocusState state, Runnable onChanged) {
         Map<String, String> existing = new LinkedHashMap<>();
-        for (String pkg : state.globalAllowlist) existing.put(pkg, pkg);
-        pickApps(activity, "全局白名单", true, existing, picked -> {
+        for (String pkg : state.globalAllowlist) {
+            if (!state.isLimitedPackage(pkg)) existing.put(pkg, pkg);
+        }
+        pickApps(activity, "全局白名单", true, existing, state::isLimitedPackage, picked -> {
             if (!state.setGlobalAllowlist(picked.keySet(), System.currentTimeMillis())) {
                 RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.GLOBAL_ALLOWLIST);
                 return false;
@@ -228,6 +228,7 @@ final class SoberModeUi {
 
     private static void pickApps(MainActivity activity, String title, boolean allowEmpty,
                                  Map<String, String> initialSelected,
+                                 Predicate<String> disabled,
                                  Predicate<Map<String, String>> onPicked) {
         List<AppCatalog.Entry> apps = AppCatalog.launchable(activity);
         if (apps.isEmpty()) {
@@ -236,7 +237,9 @@ final class SoberModeUi {
         }
         Map<String, String> selected = new LinkedHashMap<>();
         for (AppCatalog.Entry e : apps) {
-            if (initialSelected.containsKey(e.pkg())) selected.put(e.pkg(), e.label());
+            if (!disabled.test(e.pkg()) && initialSelected.containsKey(e.pkg())) {
+                selected.put(e.pkg(), e.label());
+            }
         }
 
         List<AppCatalog.Entry> filtered = new ArrayList<>(apps);
@@ -251,21 +254,33 @@ final class SoberModeUi {
         list.setVerticalScrollBarEnabled(false);
 
         BaseAdapter adapter = new BaseAdapter() {
+            @Override public boolean areAllItemsEnabled() { return false; }
+            @Override public boolean isEnabled(int position) {
+                return !disabled.test(getItem(position).pkg());
+            }
             @Override public int getCount() { return filtered.size(); }
             @Override public AppCatalog.Entry getItem(int position) { return filtered.get(position); }
             @Override public long getItemId(int position) { return position; }
 
             @Override public View getView(int position, View view, ViewGroup parent) {
                 AppCatalog.Entry entry = getItem(position);
-                boolean checked = selected.containsKey(entry.pkg());
+                boolean isDisabled = disabled.test(entry.pkg());
+                boolean checked = !isDisabled && selected.containsKey(entry.pkg());
                 LinearLayout row = row(activity);
                 row.setBackground(touchCard(activity, checked ? BLUE_SOFT : SURFACE_SUBTLE,
                         checked ? BLUE : BORDER, 14));
                 row.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
                 row.addView(appIcon(activity, entry.pkg(), 38, 10));
                 space(row, 12);
-                TextView name = text(activity, entry.label(), 15, INK, true);
-                weight(row, name);
+                if (isDisabled) {
+                    LinearLayout info = column(activity);
+                    info.addView(text(activity, entry.label(), 15, INK, true));
+                    info.addView(text(activity, "当前：受限管控 · 不可加入白名单", 11, MUTED, false));
+                    weight(row, info);
+                } else {
+                    TextView name = text(activity, entry.label(), 15, INK, true);
+                    weight(row, name);
+                }
                 space(row, 10);
                 if (checked) {
                     row.addView(iconBadge(activity, R.drawable.ic_check, BLUE, ON_ACCENT, 24, 14, 7));
@@ -274,6 +289,7 @@ final class SoberModeUi {
                     box.setBackground(cardBg(activity, CARD, BORDER, 7));
                     row.addView(box, dp(activity, 24), dp(activity, 24));
                 }
+                row.setAlpha(isDisabled ? 0.48f : 1f);
                 return row;
             }
         };
@@ -314,8 +330,11 @@ final class SoberModeUi {
             @Override public void afterTextChanged(Editable s) {}
         });
 
-        Dialog picker = bottomSheet(activity, title, allowEmpty ? "目的模式之外，所选应用免于拦截和额度扣费。" : null, body, false);
+        Dialog picker = bottomSheet(activity, title, null, body, false,
+                allowEmpty ? "全局白名单说明" : null,
+                allowEmpty ? "目的模式之外，所选非受限应用免于拦截；受限管控应用不可加入全局白名单。" : null);
         list.setOnItemClickListener((parent, row, position, id) -> {
+            if (!adapter.isEnabled(position)) return;
             tapHaptic(row);
             AppCatalog.Entry entry = filtered.get(position);
             if (selected.containsKey(entry.pkg())) selected.remove(entry.pkg());

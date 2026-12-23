@@ -382,7 +382,8 @@ final class TimerAppearance {
             body.addView(card);
             if (mIdx + 1 < Mode.values().length) gap(body, 10);
         }
-        bottomSheet(activity, "计时与锁机背景", "每种模式可保存多张自选图，并在每次新计时或新锁机时轮换。", body);
+        bottomSheet(activity, "计时与锁机背景", null, body, true,
+                "背景轮换说明", "每种模式可保存多张自选图，并在每次新计时或新锁机时轮换。");
     }
 
     private static GradientDrawable auroraThumbnailBg(Context context) {

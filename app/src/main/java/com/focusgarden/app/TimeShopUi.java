@@ -2563,10 +2563,8 @@ final class TimeShopUi {
                 FocusStore.get(activity).save();
                 onChanged.run();
             }
-            if (onDismissBack != null && !suppressDismissBack[0]) {
-                FocusSheets.postReturn(activity, onDismissBack);
-            }
         });
+        FocusSheets.attachReturn(dialog, activity, onDismissBack, () -> suppressDismissBack[0]);
         dialog.show();
         if (focusTarget != FOCUS_NONE) {
             scroller.post(() -> {
@@ -3747,7 +3745,7 @@ final class TimeShopUi {
         stage.addView(stageRow, -2, -2);
 
         gap(stage, 4);
-        TextView hint = text(activity, "轻点造型试看互动特效 · 点击上方标签预览不同储蓄进度", 10, MUTED, false);
+        TextView hint = text(activity, "轻点试看动效", 10, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         stage.addView(hint, -1, -2);
 

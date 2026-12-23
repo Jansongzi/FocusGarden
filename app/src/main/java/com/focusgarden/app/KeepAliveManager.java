@@ -290,10 +290,10 @@ final class KeepAliveManager {
         }
     }
 
-    private static Map<String, Long> queryTodayUsageTotals(Context context, java.util.Set<String> trackedPkgs,
+    private static Map<String, Long> queryTodayUsageTotals(Context context, Map<String, String> trackedPkgToRule,
                                                            java.util.List<FocusState.SoberWindow> soberWindows) {
         UsageStatsManager usm = context.getSystemService(UsageStatsManager.class);
-        if (usm == null || trackedPkgs.isEmpty()) return java.util.Collections.emptyMap();
+        if (usm == null || trackedPkgToRule.isEmpty()) return java.util.Collections.emptyMap();
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         long dayStart = FocusState.logicDayStartMs(FocusState.logicDate(now, zone), zone);
@@ -306,7 +306,7 @@ final class KeepAliveManager {
         while (events.hasNextEvent()) {
             events.getNextEvent(ev);
             String pkg = ev.getPackageName();
-            if (pkg == null || !trackedPkgs.contains(pkg)) continue;
+            if (pkg == null || !trackedPkgToRule.containsKey(pkg)) continue;
             int type = ev.getEventType();
             if (type == UsageEvents.Event.ACTIVITY_RESUMED) {
                 activeStart.putIfAbsent(pkg, ev.getTimeStamp());
@@ -315,7 +315,7 @@ final class KeepAliveManager {
                 Long started = activeStart.remove(pkg);
                 if (started != null && ev.getTimeStamp() > started) {
                     long duration = FocusState.usageOutsideSober(started, ev.getTimeStamp(), soberWindows);
-                    if (duration > 0) totals.merge(pkg, duration, Long::sum);
+                    if (duration > 0) totals.merge(trackedPkgToRule.get(pkg), duration, Long::sum);
                 }
             }
         }
@@ -324,7 +324,7 @@ final class KeepAliveManager {
 
     static boolean syncUsageStats(Context context, FocusState state) {
         if (!hasUsageStatsPermission(context) || state.rules.isEmpty()) return false;
-        Map<String, Long> totals = queryTodayUsageTotals(context, state.rules.keySet(), state.soberWindows);
+        Map<String, Long> totals = queryTodayUsageTotals(context, state.trackedRulePackageMap(), state.soberWindows);
         return applyUsageTotals(context, state, totals);
     }
 
@@ -332,7 +332,7 @@ final class KeepAliveManager {
         Context app = context.getApplicationContext();
         FocusState state = FocusStore.get(app).state;
         if (state.rules.isEmpty()) return;
-        java.util.Set<String> tracked = new java.util.HashSet<>(state.rules.keySet());
+        Map<String, String> tracked = state.trackedRulePackageMap();
         var soberWindows = new java.util.ArrayList<>(state.soberWindows);
         STATUS_IO.execute(() -> {
             if (!hasUsageStatsPermission(app)) return;

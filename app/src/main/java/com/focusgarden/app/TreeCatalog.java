@@ -6,8 +6,9 @@ import android.graphics.BitmapFactory;
 import android.util.SparseArray;
 
 /**
- * Registry of 3D clay diorama tree species (`lemon`, `apple`), fruit anchors on mature crowns,
- * growth-stage captions, and a shared native-resolution bitmap cache for drawable-nodpi WebPs.
+ * Registry of Japanese journal / flat ink-outline tree species (`lemon`, `apple`, `peach`,
+ * `orange`, `cherry`, `pear`), fruit anchors aligned to {@link JournalOrchardArt} canopies,
+ * growth-stage captions, and fallback bitmap caching.
  */
 final class TreeCatalog {
     record FruitAnchor(float xRatio, float yRatio, float scale, float rotDeg) {}
@@ -37,11 +38,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_lemon,
             new FruitAnchor[]{
-                    new FruitAnchor(0.521f, 0.215f, 0.135f, -8f),
-                    new FruitAnchor(0.355f, 0.371f, 0.142f, 10f),
-                    new FruitAnchor(0.494f, 0.369f, 0.145f, -4f),
-                    new FruitAnchor(0.660f, 0.395f, 0.140f, 12f),
-                    new FruitAnchor(0.559f, 0.482f, 0.142f, -9f)
+                    new FruitAnchor(0.50f, 0.23f, 0.148f, -8f),
+                    new FruitAnchor(0.34f, 0.36f, 0.155f, 10f),
+                    new FruitAnchor(0.50f, 0.38f, 0.158f, -4f),
+                    new FruitAnchor(0.66f, 0.36f, 0.152f, 12f),
+                    new FruitAnchor(0.42f, 0.48f, 0.154f, -9f)
             }
     );
 
@@ -59,11 +60,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_apple,
             new FruitAnchor[]{
-                    new FruitAnchor(0.357f, 0.469f, 0.145f, -10f),
-                    new FruitAnchor(0.520f, 0.275f, 0.135f, 6f),
-                    new FruitAnchor(0.445f, 0.508f, 0.148f, -5f),
-                    new FruitAnchor(0.680f, 0.404f, 0.140f, 12f),
-                    new FruitAnchor(0.613f, 0.535f, 0.145f, 7f)
+                    new FruitAnchor(0.36f, 0.33f, 0.156f, -10f),
+                    new FruitAnchor(0.53f, 0.23f, 0.148f, 6f),
+                    new FruitAnchor(0.66f, 0.35f, 0.154f, 11f),
+                    new FruitAnchor(0.46f, 0.46f, 0.158f, -5f),
+                    new FruitAnchor(0.60f, 0.48f, 0.154f, 7f)
             }
     );
 
@@ -81,11 +82,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_peach,
             new FruitAnchor[]{
-                    new FruitAnchor(0.500f, 0.209f, 0.136f, -6f),
-                    new FruitAnchor(0.312f, 0.334f, 0.144f, 9f),
-                    new FruitAnchor(0.506f, 0.365f, 0.146f, -4f),
-                    new FruitAnchor(0.686f, 0.330f, 0.142f, 11f),
-                    new FruitAnchor(0.404f, 0.471f, 0.144f, -9f)
+                    new FruitAnchor(0.50f, 0.23f, 0.148f, -6f),
+                    new FruitAnchor(0.32f, 0.36f, 0.156f, 9f),
+                    new FruitAnchor(0.50f, 0.38f, 0.158f, -4f),
+                    new FruitAnchor(0.68f, 0.35f, 0.154f, 11f),
+                    new FruitAnchor(0.41f, 0.47f, 0.156f, -9f)
             }
     );
 
@@ -103,11 +104,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_orange,
             new FruitAnchor[]{
-                    new FruitAnchor(0.498f, 0.209f, 0.136f, -6f),
-                    new FruitAnchor(0.348f, 0.334f, 0.144f, 9f),
-                    new FruitAnchor(0.504f, 0.365f, 0.146f, -4f),
-                    new FruitAnchor(0.648f, 0.330f, 0.142f, 11f),
-                    new FruitAnchor(0.428f, 0.477f, 0.144f, -9f)
+                    new FruitAnchor(0.50f, 0.23f, 0.148f, -6f),
+                    new FruitAnchor(0.36f, 0.35f, 0.154f, 9f),
+                    new FruitAnchor(0.51f, 0.39f, 0.158f, -4f),
+                    new FruitAnchor(0.65f, 0.35f, 0.152f, 11f),
+                    new FruitAnchor(0.43f, 0.49f, 0.154f, -9f)
             }
     );
 
@@ -125,11 +126,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_cherry,
             new FruitAnchor[]{
-                    new FruitAnchor(0.500f, 0.209f, 0.136f, -6f),
-                    new FruitAnchor(0.316f, 0.334f, 0.144f, 9f),
-                    new FruitAnchor(0.506f, 0.365f, 0.146f, -4f),
-                    new FruitAnchor(0.682f, 0.330f, 0.142f, 11f),
-                    new FruitAnchor(0.383f, 0.438f, 0.144f, -9f)
+                    new FruitAnchor(0.49f, 0.24f, 0.154f, -6f),
+                    new FruitAnchor(0.32f, 0.35f, 0.160f, 9f),
+                    new FruitAnchor(0.50f, 0.37f, 0.162f, -4f),
+                    new FruitAnchor(0.68f, 0.34f, 0.158f, 11f),
+                    new FruitAnchor(0.41f, 0.46f, 0.158f, -9f)
             }
     );
 
@@ -147,11 +148,11 @@ final class TreeCatalog {
             },
             R.drawable.fruit_pear,
             new FruitAnchor[]{
-                    new FruitAnchor(0.498f, 0.209f, 0.136f, -6f),
-                    new FruitAnchor(0.369f, 0.334f, 0.144f, 9f),
-                    new FruitAnchor(0.504f, 0.365f, 0.146f, -4f),
-                    new FruitAnchor(0.604f, 0.344f, 0.142f, 11f),
-                    new FruitAnchor(0.439f, 0.477f, 0.144f, -9f)
+                    new FruitAnchor(0.50f, 0.22f, 0.148f, -6f),
+                    new FruitAnchor(0.38f, 0.35f, 0.154f, 9f),
+                    new FruitAnchor(0.52f, 0.39f, 0.156f, -4f),
+                    new FruitAnchor(0.62f, 0.34f, 0.150f, 11f),
+                    new FruitAnchor(0.45f, 0.49f, 0.152f, -9f)
             }
     );
 
