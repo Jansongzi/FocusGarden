@@ -311,7 +311,7 @@ final class SleepLockUi extends Dialog {
         tapHaptic(v);
         FocusSheets.pickSleepStartClock(activity, state.sleepStart, newStart -> {
             if (newStart == state.sleepStart || showRuleLockToast(v, System.currentTimeMillis())) return;
-            FocusState.SleepScheduleIssue issue = FocusState.sleepScheduleIssue(newStart, state.sleepEnd);
+            FocusState.SleepScheduleIssue issue = FocusState.sleepDelayIssue(newStart, state.sleepEnd);
             if (issue != FocusState.SleepScheduleIssue.NONE) {
                 haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
                 OnboardingUi.showSleepScheduleError(activity, issue);

@@ -40,10 +40,10 @@ final class FocusState {
     static final int INDULGENT_INSTALLMENT_TOTAL_MINUTES = 20 * 60;
     static final int SHOP_INSTALLMENT_THRESHOLD_MINUTES = 150;
     static final int SLEEP_CONFIG_COST_MINUTES = 35;
-    static final int SLEEP_START_MIN_MINUTE = 0;
-    static final int SLEEP_START_MAX_MINUTE = 24 * 60 - 1;
-    static final int SLEEP_END_MIN_MINUTE = 0;
-    static final int SLEEP_END_MAX_MINUTE = 24 * 60 - 1;
+    static final int SLEEP_START_MIN_MINUTE = 20 * 60;
+    static final int SLEEP_START_MAX_MINUTE = 23 * 60 + 30;
+    static final int SLEEP_END_MIN_MINUTE = 5 * 60;
+    static final int SLEEP_END_MAX_MINUTE = 8 * 60 + 30;
     static final int MIN_SLEEP_DURATION_MINUTES = 6 * 60;
     static final int MAX_SLEEP_DURATION_MINUTES = 10 * 60;
     static final int DEFAULT_SLEEP_PROTECTION_START_MINUTE = 23 * 60 + 30;
@@ -1016,7 +1016,8 @@ final class FocusState {
     }
 
     private boolean usesCustomSleepProtection() {
-        return bedtime && isValidSleepStart(sleepStart) && isValidSleepEnd(sleepEnd) && sleepStart != sleepEnd;
+        return bedtime && sleepStart >= 0 && sleepStart < 24 * 60
+                && sleepEnd >= 0 && sleepEnd < 24 * 60 && sleepStart != sleepEnd;
     }
 
     private int sleepProtectionStartMinute() {
@@ -2465,10 +2466,29 @@ final class FocusState {
         return minute >= SLEEP_END_MIN_MINUTE && minute <= SLEEP_END_MAX_MINUTE;
     }
 
-    enum SleepScheduleIssue { NONE, INVALID, TOO_SHORT, TOO_LONG }
+    enum SleepScheduleIssue { NONE, INVALID, START_OUT_OF_RANGE, END_OUT_OF_RANGE, TOO_SHORT, TOO_LONG }
 
     static SleepScheduleIssue sleepScheduleIssue(int start, int end) {
-        if (!isValidSleepStart(start) || !isValidSleepEnd(end) || start == end) return SleepScheduleIssue.INVALID;
+        if (start < 0 || start >= 24 * 60 || end < 0 || end >= 24 * 60 || start == end) {
+            return SleepScheduleIssue.INVALID;
+        }
+        if (!isValidSleepStart(start)) return SleepScheduleIssue.START_OUT_OF_RANGE;
+        if (!isValidSleepEnd(end)) return SleepScheduleIssue.END_OUT_OF_RANGE;
+        int duration = sleepDurationMinutes(start, end);
+        if (duration < MIN_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_SHORT;
+        if (duration > MAX_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_LONG;
+        return SleepScheduleIssue.NONE;
+    }
+
+    /** Paid delay during an active lock allows pushing bedtime up to 23:59. */
+    static SleepScheduleIssue sleepDelayIssue(int start, int end) {
+        if (start < 0 || start >= 24 * 60 || end < 0 || end >= 24 * 60 || start == end) {
+            return SleepScheduleIssue.INVALID;
+        }
+        if (start < SLEEP_START_MIN_MINUTE || start > 24 * 60 - 1) {
+            return SleepScheduleIssue.START_OUT_OF_RANGE;
+        }
+        if (!isValidSleepEnd(end)) return SleepScheduleIssue.END_OUT_OF_RANGE;
         int duration = sleepDurationMinutes(start, end);
         if (duration < MIN_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_SHORT;
         if (duration > MAX_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_LONG;
@@ -2675,7 +2695,7 @@ final class FocusState {
 
     boolean delayActiveSleepLock(int newSleepStart, int newSleepEnd, long now, ZoneId zone) {
         if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
-        if (!isValidSleepSchedule(newSleepStart, newSleepEnd)) return false;
+        if (sleepDelayIssue(newSleepStart, newSleepEnd) != SleepScheduleIssue.NONE) return false;
         long prevWinEnd = currentSleepWindowEndMs(now, zone);
         long prevTarget = sleepTargetEndMs;
         if (!spendTime(SLEEP_CONFIG_COST_MINUTES * MINUTE, "CONFIG",

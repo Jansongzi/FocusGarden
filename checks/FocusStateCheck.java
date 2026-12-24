@@ -1057,15 +1057,21 @@ final class FocusStateCheck {
         equal(true, sleepFail.evaluateEarlySleep(at("2026-11-29T07:05:00Z"), UTC));
         equal(true, sleepFail.hasPendingEarlySleepReward(at("2026-11-29T07:05:00Z"), UTC));
 
-        // Sleep schedule range bounds & max 10h validation
+        // Sleep schedule range bounds (20:00-23:30 / 05:00-08:30) & 6-10h validation
+        equal(true, FocusState.isValidSleepStart(20 * 60));
         equal(true, FocusState.isValidSleepStart(21 * 60));
         equal(true, FocusState.isValidSleepStart(23 * 60 + 30));
-        equal(true, FocusState.isValidSleepStart(20 * 60 + 59));
-        equal(true, FocusState.isValidSleepStart(23 * 60 + 31));
+        equal(false, FocusState.isValidSleepStart(19 * 60 + 59));
+        equal(false, FocusState.isValidSleepStart(23 * 60 + 31));
+        equal(false, FocusState.isValidSleepStart(23 * 60 + 40));
         equal(true, FocusState.isValidSleepEnd(5 * 60));
         equal(true, FocusState.isValidSleepEnd(8 * 60 + 30));
-        equal(true, FocusState.isValidSleepEnd(4 * 60 + 59));
-        equal(true, FocusState.isValidSleepEnd(8 * 60 + 31));
+        equal(false, FocusState.isValidSleepEnd(4 * 60 + 59));
+        equal(false, FocusState.isValidSleepEnd(8 * 60 + 31));
+        equal(FocusState.SleepScheduleIssue.START_OUT_OF_RANGE, FocusState.sleepScheduleIssue(23 * 60 + 40, 7 * 60));
+        equal(FocusState.SleepScheduleIssue.END_OUT_OF_RANGE, FocusState.sleepScheduleIssue(22 * 60, 9 * 60));
+        equal(FocusState.SleepScheduleIssue.NONE, FocusState.sleepDelayIssue(23 * 60 + 55, 7 * 60));
+        equal(FocusState.SleepScheduleIssue.START_OUT_OF_RANGE, FocusState.sleepDelayIssue(19 * 60, 5 * 60));
         equal(600, FocusState.sleepDurationMinutes(21 * 60, 7 * 60));
         equal(true, FocusState.isValidSleepDuration(21 * 60, 7 * 60));
         equal(601, FocusState.sleepDurationMinutes(21 * 60, 7 * 60 + 1));
@@ -1078,10 +1084,10 @@ final class FocusStateCheck {
         equal(false, FocusState.isValidSleepSchedule(23 * 60 + 30, 5 * 60));
         equal(false, FocusState.isValidSleepSchedule(21 * 60, 8 * 60 + 30));
         equal(true, FocusState.isValidSleepSchedule(20 * 60 + 30, 6 * 60));
-        equal(18 * 60, FocusState.clampSleepStart(18 * 60));
-        equal(23 * 60 + 55, FocusState.clampSleepStart(23 * 60 + 55));
-        equal(4 * 60 + 30, FocusState.clampSleepEnd(4 * 60 + 30));
-        equal(9 * 60, FocusState.clampSleepEnd(9 * 60));
+        equal(20 * 60, FocusState.clampSleepStart(18 * 60));
+        equal(23 * 60 + 30, FocusState.clampSleepStart(23 * 60 + 55));
+        equal(5 * 60, FocusState.clampSleepEnd(4 * 60 + 30));
+        equal(8 * 60 + 30, FocusState.clampSleepEnd(9 * 60));
 
         // 3. Abstinence lifecycle + anti-reclaim edit guard + calendar relapse diary + permanent stats
         var abs = new FocusState();
@@ -1762,7 +1768,8 @@ final class FocusStateCheck {
         equal(15 * MINUTE, disabledMidCountdown.creditMs);
 
         equal(FocusState.SleepScheduleIssue.INVALID, FocusState.sleepScheduleIssue(420, 420));
-        equal(FocusState.SleepScheduleIssue.TOO_SHORT, FocusState.sleepScheduleIssue(23 * 60, 4 * 60));
+        equal(FocusState.SleepScheduleIssue.END_OUT_OF_RANGE, FocusState.sleepScheduleIssue(23 * 60, 4 * 60));
+        equal(FocusState.SleepScheduleIssue.TOO_SHORT, FocusState.sleepScheduleIssue(23 * 60 + 30, 5 * 60));
         equal(FocusState.SleepScheduleIssue.TOO_LONG, FocusState.sleepScheduleIssue(21 * 60, 8 * 60));
         equal(FocusState.SleepScheduleIssue.NONE, FocusState.sleepScheduleIssue(22 * 60 + 30, 7 * 60));
 

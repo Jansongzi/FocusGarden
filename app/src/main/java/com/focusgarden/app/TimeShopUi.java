@@ -371,6 +371,95 @@ final class TimeShopUi {
         return new CoinBadgeView(context);
     }
 
+    static View createMiniClerkBadge(Context context, FocusState state) {
+        return new MiniClerkBadgeView(context, state);
+    }
+
+    private static final class MiniClerkBadgeView extends View {
+        private final FocusState state;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint spritePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF rect = new RectF();
+        private final Path clip = new Path();
+
+        MiniClerkBadgeView(Context context, FocusState state) {
+            super(context);
+            this.state = state;
+            fill.setStyle(Paint.Style.FILL);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            Context ctx = getContext();
+            float d = ctx.getResources().getDisplayMetrics().density;
+            float r = 12f * d;
+            float inset = 0.75f * d;
+            int inkColor = ShopColors.storybookInk();
+
+            clip.reset();
+            rect.set(inset, inset, w - inset, h - inset);
+            clip.addRoundRect(rect, r, r, Path.Direction.CW);
+
+            canvas.save();
+            canvas.clipPath(clip);
+
+            // Warm interior backdrop + subtle paper dots
+            fill.setColor(isDark() ? 0xff28221b : 0xfffffbf2);
+            canvas.drawRect(rect, fill);
+            fill.setColor(ShopColors.paperDot());
+            for (float y = 8f * d; y < h - 8f * d; y += 9f * d) {
+                for (float x = 7f * d; x < w - 4f * d; x += 9f * d) {
+                    canvas.drawCircle(x, y, 0.9f * d, fill);
+                }
+            }
+
+            // Tiny awning stripe accent at top
+            int stripes = 4;
+            float sw = w / stripes;
+            for (int i = 0; i < stripes; i++) {
+                fill.setColor((i % 2 == 0) ? ShopColors.awningBlue() : ShopColors.awningCream());
+                canvas.drawRect(i * sw, 0f, (i + 1) * sw + 0.5f, 6.5f * d, fill);
+            }
+
+            float counterTopY = h - 10f * d;
+            Bitmap sprite = OrchardDoroArt.companion(ctx, state.orchardGardener, false, false, false);
+            if (sprite != null) {
+                float spriteS = Math.min(w, h) * 0.90f;
+                float cx = w * 0.5f;
+                float feetY = counterTopY + 12f * d;
+                canvas.save();
+                canvas.clipRect(0f, 0f, w, counterTopY + 1f * d);
+                rect.set(cx - spriteS * 0.5f, feetY - spriteS * 0.925f,
+                        cx + spriteS * 0.5f, feetY + spriteS * 0.075f);
+                canvas.drawBitmap(sprite, null, rect, spritePaint);
+                canvas.restore();
+            }
+
+            // Miniature wooden counter bar at bottom
+            fill.setColor(ShopColors.woodTop());
+            canvas.drawRect(0f, counterTopY, w, counterTopY + 4f * d, fill);
+            fill.setColor(ShopColors.woodFace());
+            canvas.drawRect(0f, counterTopY + 4f * d, w, h, fill);
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(0.9f * d);
+            canvas.drawLine(0f, counterTopY, w, counterTopY, stroke);
+            canvas.restore();
+
+            // Outer soft ink border
+            rect.set(inset, inset, w - inset, h - inset);
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(1.0f * d);
+            canvas.drawRoundRect(rect, r, r, stroke);
+        }
+    }
+
     static int storeInkColor() {
         return ShopColors.ink();
     }
@@ -534,7 +623,7 @@ final class TimeShopUi {
     /** Unified hand-drawn Little Time Store header: awning, night lamps, hanging signboard, gardener behind counter & bubble. */
     private static final class ShopStorefrontView extends View {
         private final FocusState state;
-        private final boolean showClerk;
+        private boolean showClerk() { return state != null && state.gardenerCompanion; }
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint spritePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -572,15 +661,14 @@ final class TimeShopUi {
         ShopStorefrontView(Context context, FocusState state) {
             super(context);
             this.state = state;
-            this.showClerk = state.gardenerCompanion;
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
             fill.setStyle(Paint.Style.FILL);
             textPaint.setTextAlign(Paint.Align.CENTER);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-            setContentDescription(AppLanguage.t(showClerk ? "时光杂货铺与园丁店员" : "时光杂货铺门头"));
-            if (showClerk) {
+            setContentDescription(AppLanguage.t(showClerk() ? "时光杂货铺与园丁店员" : "时光杂货铺门头"));
+            if (showClerk()) {
                 setOnClickListener(v -> {
                     tapHaptic(v);
                     tapQuoteIdx = (tapQuoteIdx + 1) % TAP_QUOTES.length;
@@ -591,7 +679,7 @@ final class TimeShopUi {
         }
 
         void refreshStateLine(boolean hasAffordableItem, boolean chestClaimable, boolean layFlat) {
-            if (!showClerk) return;
+            if (!showClerk()) return;
             if (celebrationAt > 0L && android.os.SystemClock.uptimeMillis() - celebrationAt < 1800L) return;
             boolean night = isDark() || OrchardLockTime.isDarkPhase(OrchardLockTime.currentPhase());
             String line;
@@ -618,7 +706,7 @@ final class TimeShopUi {
         }
 
         private void celebrate(boolean purchased) {
-            if (!showClerk) return;
+            if (!showClerk()) return;
             if (purchased) bubbleLine = AppLanguage.t("包装好啦，收进背包咯～");
             celebrationAt = android.os.SystemClock.uptimeMillis();
             invalidate();
@@ -630,7 +718,7 @@ final class TimeShopUi {
             removeCallbacks(wake);
             blink = false;
             invalidate();
-            if (showClerk && visible && hasWindowFocus() && !RedeemUi.reducedMotion(getContext())) {
+            if (showClerk() && visible && hasWindowFocus() && !RedeemUi.reducedMotion(getContext())) {
                 postDelayed(closeEyes, 5000L);
             }
         }
@@ -644,7 +732,7 @@ final class TimeShopUi {
         @Override public void onWindowFocusChanged(boolean focus) {
             super.onWindowFocusChanged(focus);
             scheduleBlink();
-            if (focus && showClerk && !greeted) {
+            if (focus && showClerk() && !greeted) {
                 greeted = true;
                 celebrate(false);
             }
@@ -743,9 +831,10 @@ final class TimeShopUi {
             float counterBotY = h - 4f * d;
 
             // 3. Hanging wooden signboard ("时光杂货铺")
-            float signW = showClerk ? Math.min(w * 0.46f, 156f * d) : Math.min(w * 0.54f, 178f * d);
+            boolean clerkVisible = showClerk();
+            float signW = clerkVisible ? Math.min(w * 0.46f, 156f * d) : Math.min(w * 0.54f, 178f * d);
             float signH = 39f * d;
-            float signCx = showClerk ? w * 0.67f : w * 0.50f;
+            float signCx = clerkVisible ? w * 0.67f : w * 0.50f;
             float signTopY = awningH + 7f * d;
 
             // Twine hangers
@@ -787,7 +876,7 @@ final class TimeShopUi {
             float jump = happy && motion ? (float) Math.sin(Math.PI * Math.min(1f, (now - celebrationAt) / 520f)) : 0f;
             if (motion && happy) postInvalidateOnAnimation();
 
-            if (showClerk) {
+            if (clerkVisible) {
                 float spriteS = Math.min(104f * d, h - awningH - 12f * d);
                 float clerkCx = w * 0.23f;
                 float feetY = counterTopY + 22f * d - jump * 10f * d;
@@ -863,8 +952,8 @@ final class TimeShopUi {
 
             // Counter props: potted succulent (far right), warm brass desk lamp (night glow!), service bell / gift box
             drawPottedPlant(canvas, w - 32f * d, counterTopY + 1f * d, d, inkColor, inkW);
-            drawCounterLamp(canvas, showClerk ? w * 0.80f : w * 0.16f, counterTopY + 1f * d, d, inkColor, inkW, night);
-            if (showClerk) {
+            drawCounterLamp(canvas, clerkVisible ? w * 0.80f : w * 0.16f, counterTopY + 1f * d, d, inkColor, inkW, night);
+            if (clerkVisible) {
                 if (happy) {
                     drawCounterGift(canvas, w * 0.36f, counterTopY + 1f * d, d, inkColor, inkW);
                 } else {

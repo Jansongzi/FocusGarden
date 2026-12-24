@@ -1473,7 +1473,7 @@ final class FocusSheets {
 
         sheetRef[0] = bottomSheet(activity, "早睡挑战", null, body, true,
                 "早睡挑战",
-                "可自由设置入睡与起床时间，睡眠时长为 6–10 小时。完成整个睡眠锁机时段后可手动领奖。");
+                "可设置 20:00–23:30 入睡、05:00–08:30 起床，睡眠时长为 6–10 小时。完成整个睡眠锁机时段后可手动领奖。");
     }
 
     static String sleepScheduleLabel(int start, int end) {
@@ -1502,10 +1502,38 @@ final class FocusSheets {
         LinearLayout body = column(activity);
         TextView start = secondaryButton(activity, "");
         TextView end = secondaryButton(activity, "");
+        TextView hint = text(activity, "", 13, INK_SUB, false);
         TextView save = primaryButton(activity, "保存作息");
         Runnable refresh = () -> {
             start.setText("入睡 " + clock(times[0]));
             end.setText("起床 " + (times[1] < times[0] ? "次日 " : "") + clock(times[1]));
+            FocusState.SleepScheduleIssue issue = FocusState.sleepScheduleIssue(times[0], times[1]);
+            switch (issue) {
+                case NONE -> {
+                    hint.setText("可选 20:00–23:30 入睡、05:00–08:30 起床（睡眠时长 6–10 小时）");
+                    hint.setTextColor(INK_SUB);
+                }
+                case START_OUT_OF_RANGE -> {
+                    hint.setText("入睡时间需在 20:00–23:30");
+                    hint.setTextColor(RED);
+                }
+                case END_OUT_OF_RANGE -> {
+                    hint.setText("起床时间需在 05:00–08:30");
+                    hint.setTextColor(RED);
+                }
+                case TOO_SHORT -> {
+                    hint.setText("睡眠时长至少 6 小时");
+                    hint.setTextColor(RED);
+                }
+                case TOO_LONG -> {
+                    hint.setText("睡眠时长最长 10 小时");
+                    hint.setTextColor(RED);
+                }
+                case INVALID -> {
+                    hint.setText("请选择不同的入睡和起床时间");
+                    hint.setTextColor(RED);
+                }
+            }
             save.setEnabled(true);
             save.setAlpha(1f);
         };
@@ -1530,7 +1558,7 @@ final class FocusSheets {
         weight(timeRow, end);
         body.addView(timeRow);
         gap(body, 14);
-        body.addView(text(activity, "可选 20:00–23:30 入睡、05:00–08:30 起床", 13, INK_SUB, false), -1, -2);
+        body.addView(hint, -1, -2);
         gap(body, 16);
         body.addView(save, -1, -2);
         refresh.run();

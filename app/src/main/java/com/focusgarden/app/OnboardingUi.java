@@ -590,6 +590,10 @@ final class OnboardingUi {
 
     static void showSleepScheduleError(Activity activity, FocusState.SleepScheduleIssue issue) {
         switch (issue) {
+            case START_OUT_OF_RANGE -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
+                    "入睡时间超出范围", "早睡挑战的入睡时间需在 20:00–23:30 之间，请重新选择。", null, "知道啦", null);
+            case END_OUT_OF_RANGE -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
+                    "起床时间超出范围", "早睡挑战的起床时间需在 05:00–08:30 之间，请重新选择。", null, "知道啦", null);
             case TOO_SHORT -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
                     "再留一点休息时间吧", "睡眠时段至少需要 6 小时，试试把起床时间调晚一些。", null, "知道啦", null);
             case TOO_LONG -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,

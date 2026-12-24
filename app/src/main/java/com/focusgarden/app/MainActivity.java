@@ -2896,11 +2896,24 @@ public final class MainActivity extends Activity implements SensorEventListener 
         card.addView(TimeShopUi.createMiniAwning(this), -1, dp(this, 20));
 
         LinearLayout content = row(this);
+        content.setGravity(Gravity.CENTER_VERTICAL);
         content.setPadding(dp(this, 15), dp(this, 11), dp(this, 15), dp(this, 13));
-        content.addView(TimeShopUi.createCoinBadge(this), dp(this, 38), dp(this, 38));
-        space(content, 11);
-
-        weight(content, text(this, "时间商店", 16, TimeShopUi.storeInkColor(), true));
+        if (state.gardenerCompanion) {
+            content.addView(TimeShopUi.createMiniClerkBadge(this, state), dp(this, 46), dp(this, 46));
+            space(content, 11);
+            LinearLayout titleCol = column(this);
+            titleCol.addView(text(this, "时间商店", 16, TimeShopUi.storeInkColor(), true));
+            gap(titleCol, 2);
+            TextView sub = text(this, hasChest ? "自律宝箱可开启" : "时光杂货铺 · 园丁营业中", 11, MUTED, false);
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            titleCol.addView(sub);
+            weight(content, titleCol);
+        } else {
+            content.addView(TimeShopUi.createCoinBadge(this), dp(this, 38), dp(this, 38));
+            space(content, 11);
+            weight(content, text(this, "时间商店", 16, TimeShopUi.storeInkColor(), true));
+        }
         space(content, 8);
 
         RedeemUi.Pressable3DButton enterBtn = new RedeemUi.Pressable3DButton(this, 31, 11, 13, 10, false);
