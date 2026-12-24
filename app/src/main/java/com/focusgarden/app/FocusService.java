@@ -48,6 +48,8 @@ public final class FocusService extends AccessibilityService {
     private FrameLayout overlay;
     private BlockScreen blockScreen;
     private GardenUi.CapsuleBar awarenessBar;
+    private String awarenessPackage;
+    private long awarenessSessionStartCreditMs;
     private TextView soberPill;
     private WindowManager.LayoutParams soberPillParams;
     private FocusState.Restriction showing = FocusState.Restriction.NONE;
@@ -87,9 +89,31 @@ public final class FocusService extends AccessibilityService {
         refreshPending = false;
         update();
     };
+    private final ScreenRest.Session restSession = new ScreenRest.Session();
+    private final Runnable finishLockedWake = () -> {
+        if (store != null && connected == this && getSystemService(PowerManager.class).isInteractive())
+            onScreenLight(screenUsable());
+    };
+
+    private void onScreenLight(boolean unlocked) {
+        restSession.light(store.state, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+                ZoneId.systemDefault(), unlocked);
+        store.save();
+    }
+
     private final BroadcastReceiver screenListener = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (!Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            if (store == null || connected != FocusService.this) return;
+            main.removeCallbacks(finishLockedWake);
+            String action = intent.getAction();
+            if (Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+                restSession.discard();
+                return;
+            }
+            if (!Intent.ACTION_SCREEN_OFF.equals(action)) {
+                boolean unlocked = Intent.ACTION_USER_PRESENT.equals(action) || screenUsable();
+                onScreenLight(unlocked);
+                if (!unlocked) main.postDelayed(finishLockedWake, 15050);
                 KeepAliveManager.ensureGuardAlive(context);
                 recoverWindowUntil = SystemClock.elapsedRealtime() + 3000L;
                 requestWindowRefresh();
@@ -97,6 +121,10 @@ public final class FocusService extends AccessibilityService {
             }
             accountUntilNow();
             flushUsage();
+            if (!getSystemService(PowerManager.class).isInteractive()) {
+                restSession.off(store.state, System.currentTimeMillis(), SystemClock.elapsedRealtime(), ZoneId.systemDefault());
+                store.save();
+            }
             foreground = null;
             foregroundFocused = false;
             hideRestPrompt();
@@ -111,16 +139,20 @@ public final class FocusService extends AccessibilityService {
         windows = getSystemService(WindowManager.class);
         store = FocusStore.get(this);
         connected = this;
+        KeepAliveManager.refreshStatusAsync(this, null);
         store.state.recordHeartbeat(System.currentTimeMillis());
         store.save();
         if (!screenListenerRegistered) {
             IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_TIME_CHANGED);
+            filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenListener, filter, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(screenListener, filter);
             screenListenerRegistered = true;
         }
+        if (screenUsable()) onScreenLight(true);
         recoverWindowUntil = SystemClock.elapsedRealtime() + 3000L;
         KeepAliveManager.ensureGuardAlive(this);
         requestWindowRefresh();
@@ -539,7 +571,7 @@ public final class FocusService extends AccessibilityService {
                     case FOCUS -> state.offlineRunning()
                             ? "自律正计时  " + GardenUi.countdown(state.offlineElapsed(now))
                             : "自律倒计时  " + GardenUi.countdown(state.remaining(now));
-                    case BUDGET -> "可用时间已耗尽";
+                    case BUDGET -> "可用时长已耗尽";
                     case SOBER -> "目的模式进行中 · 剩余 " + SoberModeUi.clockText(state.soberRemaining(now));
                     case BEDTIME -> "早睡锁机中 · 明早 " + GardenUi.clock(state.sleepEnd) + " 解锁";
                     case ABSTINENCE -> "戒断期间禁止打开此应用";
@@ -860,10 +892,16 @@ public final class FocusService extends AccessibilityService {
             return;
         }
 
-        FocusState.Day day = state.days.get(FocusState.date(now, ZoneId.systemDefault()));
-        long totalLeft = state.creditMs;
-        long totalBudget = totalLeft + (day == null ? 0L : day.limitedMs);
-        float ratio = totalBudget > 0L ? (float) totalLeft / totalBudget : 0f;
+        long totalLeft = Math.max(0L, state.creditMs);
+        if (!foreground.equals(awarenessPackage)) {
+            awarenessPackage = foreground;
+            awarenessSessionStartCreditMs = totalLeft;
+        } else if (totalLeft > awarenessSessionStartCreditMs) {
+            awarenessSessionStartCreditMs = totalLeft;
+        }
+        float ratio = awarenessSessionStartCreditMs > 0L
+                ? Math.max(0f, Math.min(1f, (float) totalLeft / awarenessSessionStartCreditMs))
+                : 0f;
         int barColor = totalLeft <= FocusState.MINUTE ? GardenUi.RED
                 : ratio < 0.2f ? GardenUi.AMBER
                 : ratio < 0.5f ? GardenUi.BLUE
@@ -903,6 +941,8 @@ public final class FocusService extends AccessibilityService {
             } catch (IllegalArgumentException ignored) {}
             awarenessBar = null;
         }
+        awarenessPackage = null;
+        awarenessSessionStartCreditMs = 0L;
     }
 
     private void flushUsage() {
@@ -1102,7 +1142,12 @@ public final class FocusService extends AccessibilityService {
     }
 
     private void stopTracking() {
-        if (connected == this) connected = null;
+        restSession.discard();
+        main.removeCallbacks(finishLockedWake);
+        if (connected == this) {
+            connected = null;
+            KeepAliveManager.refreshStatusAsync(this, null);
+        }
         cancelRefresh();
         windowPackages.clear();
         floatingWindowIds.clear();

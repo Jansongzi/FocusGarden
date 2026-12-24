@@ -256,6 +256,7 @@ final class FocusStore {
         }
         state.bedtime = root.optBoolean("bedtime");
         readEarlyWake(root.optJSONArray("earlyWake"), state.earlyWake);
+        readEarlyWakeFixed(root.optJSONObject("earlyWakeFixed"), state.earlyWake);
         readAreaCheckIn(root.optJSONObject("areaCheckIn"), state.areaCheckIn);
         JSONArray wakeDates = root.optJSONArray("earlySleepWakeDates");
         if (wakeDates != null) {
@@ -286,6 +287,7 @@ final class FocusStore {
                         root.optInt("earlySleepRewardMinutes", FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES)));
         state.todoDailyCapMinutes = root.optInt("todoDailyCapMinutes", 30);
         state.habitDailyCapMinutes = root.optInt("habitDailyCapMinutes", 25);
+        state.screenRest.load(root.optJSONObject("screenRest"));
         state.stepDailyCapMinutes = root.optInt("stepDailyCapMinutes", 30);
         state.themeMode = Math.max(0, Math.min(2, root.optInt("themeMode", FocusState.THEME_SYSTEM)));
         int defaultPalette = legacyBeforeOnboarding ? FocusState.PALETTE_BLUE : FocusState.PALETTE_SAGE;
@@ -400,6 +402,14 @@ final class FocusStore {
         state.stepLastWallMs = Math.max(0L, root.optLong("stepLastWallMs", 0L));
 
         state.firstSeenMs = root.optLong("firstSeenMs");
+        state.setupStartedMs = root.optLong("setupStartedMs", state.isGuideCompleted(FocusState.GUIDE_HOME) ? state.firstSeenMs : 0L);
+        JSONObject breakdown = root.optJSONObject("learningByMode");
+        if (breakdown != null) {
+            for (var mode : FocusState.RateMode.values()) {
+                long duration = breakdown.optLong(mode.name());
+                if (duration > 0) state.learningByMode.put(mode.name(), duration);
+            }
+        }
         state.floatingBall = root.optBoolean("floatingBall");
         state.persistentNotification = root.optBoolean("persistentNotification", true);
         state.excludeFromRecents = root.optBoolean("excludeFromRecents");
@@ -690,6 +700,7 @@ final class FocusStore {
             day.todoEarnedMs = row.optLong("todoEarned");
             day.habitEarnedMs = row.optLong("habitEarned");
             day.wakeEarnedMs = row.optLong("wakeEarned");
+            day.rest.load(row.optJSONObject("rest"));
             day.areaEarnedMs = row.optLong("areaEarned");
             int steps = Math.max(0, row.optInt("steps"));
             int manualSteps = Math.max(0, Math.min(steps, row.optInt("manualSteps")));
@@ -758,6 +769,24 @@ final class FocusStore {
                 // Keep the other dates if one entry is malformed.
             }
         }
+        JSONObject rewardEntries = root.optJSONObject("rewardEntries");
+        for (Iterator<String> it = keys(rewardEntries); it.hasNext();) {
+            String day = it.next();
+            JSONArray list = rewardEntries.optJSONArray(day);
+            if (list == null) continue;
+            try {
+                LocalDate parsedDay = LocalDate.parse(day);
+                java.util.List<AreaCheckIn.Reward> parsed = new java.util.ArrayList<>();
+                for (int i = 0; i < list.length(); i++) {
+                    try {
+                        parsed.add(AreaCheckIn.Reward.valueOf(list.optString(i)));
+                    } catch (IllegalArgumentException ignored) {}
+                }
+                area.restore(parsedDay, parsed);
+            } catch (DateTimeException ignored) {
+                // Keep the other dates if one entry is malformed.
+            }
+        }
     }
 
     static JSONObject writeAreaCheckIn(AreaCheckIn area) throws JSONException {
@@ -774,7 +803,14 @@ final class FocusStore {
         for (var entry : area.rewards().entrySet()) {
             rewards.put(entry.getKey().toString(), entry.getValue().name());
         }
-        return new JSONObject().put("points", points).put("arrivals", arrivals).put("rewards", rewards);
+        JSONObject rewardEntries = new JSONObject();
+        for (var entry : area.rewardEntries().entrySet()) {
+            JSONArray list = new JSONArray();
+            for (AreaCheckIn.Reward r : entry.getValue()) list.put(r.name());
+            rewardEntries.put(entry.getKey().toString(), list);
+        }
+        return new JSONObject().put("points", points).put("arrivals", arrivals)
+                .put("rewards", rewards).put("rewardEntries", rewardEntries);
     }
 
     static void readEarlyWake(JSONArray rows, EarlyWakeChallenge challenge) {
@@ -787,16 +823,17 @@ final class FocusStore {
                 ZoneId zone = ZoneId.of(row.optString("zone"));
                 EarlyWakeChallenge.Task task = EarlyWakeChallenge.Task.valueOf(row.optString("task"));
                 int target = row.optInt("target", -1);
-                int margin = row.optInt("margin");
+                int rawMargin = row.optInt("margin", -1);
+                if (!EarlyWakeChallenge.isLegacyMargin(rawMargin)) continue;
+                int margin = EarlyWakeChallenge.DEFAULT_MARGIN;
                 String digest = row.optString("qrDigest");
-                if (!EarlyWakeChallenge.validSettings(target, margin, task, digest)) continue;
+                if (!EarlyWakeChallenge.validLegacySettings(target, margin, task, digest)) continue;
                 var plan = new EarlyWakeChallenge.Plan(day, zone, target, margin, task, digest);
                 plan.checkedInAt = row.optLong("checkedInAt");
                 plan.completedAt = row.optLong("completedAt");
                 plan.frozen = row.optBoolean("frozen");
                 plan.claimed = row.optBoolean("claimed");
                 plan.openingReminderSent = row.optBoolean("openingReminderSent");
-                plan.reminderSent = row.optBoolean("reminderSent");
                 plan.steps = Math.max(0, Math.min(EarlyWakeChallenge.GOAL_STEPS, row.optInt("steps")));
                 plan.stepBoot = row.optInt("stepBoot", -1);
                 plan.stepTimestamp = row.optLong("stepTimestamp");
@@ -824,13 +861,37 @@ final class FocusStore {
                     .put("frozen", p.frozen)
                     .put("claimed", p.claimed)
                     .put("openingReminderSent", p.openingReminderSent)
-                    .put("reminderSent", p.reminderSent)
                     .put("steps", p.steps)
                     .put("stepBoot", p.stepBoot)
                     .put("stepTimestamp", p.stepTimestamp)
                     .put("stepCounter", p.stepCounter));
         }
         return rows;
+    }
+
+    static void readEarlyWakeFixed(JSONObject obj, EarlyWakeChallenge challenge) {
+        if (obj == null) return;
+        try {
+            int target = obj.optInt("target", -1);
+            EarlyWakeChallenge.Task task = EarlyWakeChallenge.Task.valueOf(obj.optString("task"));
+            String digest = obj.optString("qrDigest", "");
+            LocalDate effectiveFrom = LocalDate.parse(obj.optString("effectiveFrom"));
+            ZoneId zone = ZoneId.of(obj.optString("zone"));
+            challenge.restoreFixedRule(new EarlyWakeChallenge.FixedRule(target, task, digest, effectiveFrom, zone));
+        } catch (DateTimeException | IllegalArgumentException ignored) {
+            // Skip malformed fixed rule.
+        }
+    }
+
+    static JSONObject writeEarlyWakeFixed(EarlyWakeChallenge challenge) throws JSONException {
+        EarlyWakeChallenge.FixedRule rule = challenge.fixedRule();
+        if (rule == null) return null;
+        return new JSONObject()
+                .put("target", rule.targetMinute)
+                .put("task", rule.task.name())
+                .put("qrDigest", rule.qrDigest)
+                .put("effectiveFrom", rule.effectiveFrom.toString())
+                .put("zone", rule.zone.getId());
     }
 
     private static Iterator<String> keys(JSONObject o) {
@@ -992,6 +1053,7 @@ final class FocusStore {
                 .put("offlinePercent", state.offlinePercent)
                 .put("bedtime", state.bedtime)
                 .put("earlyWake", writeEarlyWake(state.earlyWake))
+                .put("earlyWakeFixed", writeEarlyWakeFixed(state.earlyWake))
                 .put("areaCheckIn", writeAreaCheckIn(state.areaCheckIn))
                 .put("earlySleepWakeDates", new JSONArray(state.earlySleepWakeDates))
                 .put("sleepStart", state.sleepStart)
@@ -1006,6 +1068,7 @@ final class FocusStore {
                 .put("earlySleepRewardMinutes", state.earlySleepRewardMinutes)
                 .put("todoDailyCapMinutes", state.todoDailyCapMinutes)
                 .put("habitDailyCapMinutes", state.habitDailyCapMinutes)
+                .put("screenRest", state.screenRest.save())
                 .put("stepDailyCapMinutes", state.stepDailyCapMinutes)
                 .put("themeMode", state.themeMode)
                 .put("colorTheme", state.colorTheme)
@@ -1052,6 +1115,8 @@ final class FocusStore {
                 .put("stepLastTimestamp", state.stepLastTimestamp)
                 .put("stepLastWallMs", state.stepLastWallMs)
                 .put("firstSeenMs", state.firstSeenMs)
+                .put("setupStartedMs", state.setupStartedMs)
+                .put("learningByMode", new JSONObject(state.learningByMode))
                 .put("floatingBall", state.floatingBall)
                 .put("persistentNotification", state.persistentNotification)
                 .put("excludeFromRecents", state.excludeFromRecents)
@@ -1220,6 +1285,7 @@ final class FocusStore {
                     .put("todoEarned", day.todoEarnedMs)
                     .put("habitEarned", day.habitEarnedMs)
                     .put("wakeEarned", day.wakeEarnedMs)
+                    .put("rest", day.rest.save())
                     .put("areaEarned", day.areaEarnedMs)
                     .put("steps", day.steps)
                     .put("stepsClaimed", day.stepsClaimed)

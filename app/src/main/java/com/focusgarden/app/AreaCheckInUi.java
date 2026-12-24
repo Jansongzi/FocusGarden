@@ -53,9 +53,15 @@ final class AreaCheckInUi {
     static String caption(FocusState state, long now, ZoneId zone) {
         if (state.isLayFlat()) return "躺平模式 · 今日暂停奖励";
         long pending = state.areaCheckIn.pendingMs();
-        if (pending > 0) return "待兑换 " + pending / FocusState.MINUTE + " 分钟";
-        if (state.areaCheckIn.checkedInOn(FocusState.logicDate(now, zone))) return "今日已打卡";
-        return "每日首次打卡奖励 " + AreaCheckIn.REWARD_MINUTES + " 分钟";
+        int used = state.areaCheckIn.rewardSlotCountOn(FocusState.logicDate(now, zone));
+        int max = AreaCheckIn.MAX_REWARDED_POINTS_PER_DAY;
+        if (pending > 0) {
+            return "待兑换 " + pending / FocusState.MINUTE + " 分钟"
+                    + (used > 0 ? " · 今日 " + Math.min(used, max) + "/" + max : "");
+        }
+        if (used >= max) return "今日奖励已领满（" + max + "/" + max + "）";
+        if (used > 0) return "今日已获 " + used + "/" + max + " · 还可领 " + (max - used) + " 个地点";
+        return "每点奖励 " + AreaCheckIn.REWARD_MINUTES + " 分钟 · 每日最多 " + max + " 个地点";
     }
 
     void show() {
@@ -159,16 +165,22 @@ final class AreaCheckInUi {
     }
 
     private void arrive(Dialog owner, TextView button, AreaCheckIn.Point point, AreaCheckIn.Located located) {
-        AreaCheckIn.Result result = state.checkInArea(point, located.fix(), SystemClock.elapsedRealtime(),
-                System.currentTimeMillis(), ZoneId.systemDefault());
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        AreaCheckIn.Result result = state.checkInArea(point, located.fix(), SystemClock.elapsedRealtime(), now, zone);
         switch (result) {
-            case FIRST_REWARD, RECORDED, FROZEN -> {
+            case FIRST_REWARD, REWARDED, RECORDED, FROZEN -> {
                 onChanged.run();
                 refresh();
-                if (result == AreaCheckIn.Result.FIRST_REWARD) {
-                    toast("打卡成功 · +" + AreaCheckIn.REWARD_MINUTES + " 分钟待兑换");
+                if (result == AreaCheckIn.Result.FIRST_REWARD || result == AreaCheckIn.Result.REWARDED) {
+                    int used = Math.min(state.areaCheckIn.rewardSlotCountOn(FocusState.logicDate(now, zone)),
+                            AreaCheckIn.MAX_REWARDED_POINTS_PER_DAY);
+                    toast("打卡成功 · +" + AreaCheckIn.REWARD_MINUTES + " 分钟待兑换（"
+                            + used + "/" + AreaCheckIn.MAX_REWARDED_POINTS_PER_DAY + "）");
+                } else if (result == AreaCheckIn.Result.FROZEN) {
+                    toast("已打卡 · 躺平模式暂停奖励");
                 } else {
-                    toast(result == AreaCheckIn.Result.FROZEN ? "已打卡 · 躺平模式暂停奖励" : "打卡成功");
+                    toast("打卡成功 · 今日奖励已达上限（" + AreaCheckIn.MAX_REWARDED_POINTS_PER_DAY + " 个地点）");
                 }
             }
             case ALREADY_CHECKED_IN -> {

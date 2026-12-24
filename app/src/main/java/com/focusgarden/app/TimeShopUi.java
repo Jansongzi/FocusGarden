@@ -2083,7 +2083,7 @@ final class TimeShopUi {
         LinearLayout titleCol = column(activity);
         titleCol.addView(titleWithInfo(activity, "时间商店", 22, ShopColors.ink(),
                 "时间商店说明",
-                "消耗自由时间兑换道具、外观与心愿（躺平仅扣储蓄罐），已购物品在右上角背包。"));
+                "消耗可用时长兑换道具、外观与心愿（躺平仅扣储蓄罐），已购物品在右上角背包。"));
         gap(titleCol, 2);
         TextView topSubTv = text(activity, "每一份努力，都值得被奖励。", 11, ShopColors.muted(), false);
         topSubTv.setSingleLine(true);
@@ -2952,7 +2952,7 @@ final class TimeShopUi {
             } else {
                 infoDialog(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
                         "躺平卡（放开受限额度）",
-                        full ? "当前已持有上限 2 张躺平卡，可前往「背包 → 卡牌」或「设置 → 模式切换」开启使用。"
+                        full ? "当前已持有上限 2 张躺平卡，可前往「背包 → 卡牌」或「设置 → 时间获取模式」开启使用。"
                                 : "每 2 张金色放纵卡可在下方合成台合成为 1 张紫色躺平卡。\n\n当前放纵卡："
                                 + state.indulgentPasses + "/2 张。",
                         "知道了");
@@ -3099,7 +3099,7 @@ final class TimeShopUi {
                         + FocusState.INDULGENT_DAILY_GOAL_MS / FocusState.MINUTE + " 分钟";
         parent.addView(text(activity, dailyStatus, 12, ShopColors.muted(), true), -1, -2);
         if (eligibleMs < FocusState.INDULGENT_DAILY_GOAL_MS && !state.hasIndulgentLockProtection()) {
-            parent.addView(text(activity, "请在「强力守护与系统」开启宝箱所需的锁机保护。", 11,
+            parent.addView(text(activity, "请在「强力守护」开启宝箱所需的锁机保护。", 11,
                     ShopColors.muted(), false), -1, -2);
         }
         gap(parent, 8);
@@ -3329,7 +3329,7 @@ final class TimeShopUi {
                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.CONFIRM);
                     } else {
                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
-                        Toast.makeText(activity, layFlat ? "储蓄时间不足" : "可支配时间不足", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(activity, layFlat ? "储蓄时长不足" : "可支配时间不足", Toast.LENGTH_SHORT).show();
                     }
                 });
     }
@@ -3354,7 +3354,7 @@ final class TimeShopUi {
         gap(content, 8);
 
         TextView desc = text(activity,
-                "开启放纵模式后当日所有自律按 1:2 双倍兑换，次日 04:00 恢复。\n支持分期投入自由时间，累计满 20 小时（1200 分钟）自动获得 1 张放纵卡（也可通过 3 天自律宝箱免费获得）。",
+                "开启放纵模式后当日所有自律按 1:2 双倍兑换，下一个 04:00 恢复。\n支持分期投入可用时长，累计满 20 小时（1200 分钟）自动获得 1 张放纵卡（也可通过 3 天自律宝箱免费获得）。",
                 12, INK_SUB, false);
         content.addView(desc);
         gap(content, 10);
@@ -3421,7 +3421,7 @@ final class TimeShopUi {
                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
                         Toast.makeText(activity,
                                 res == FocusState.InstallmentResult.FULL_INVENTORY ? "放纵卡已达 5 张上限"
-                                        : state.isLayFlat() ? "储蓄时间不足" : "可支配时间不足",
+                                        : state.isLayFlat() ? "储蓄时长不足" : "可支配时间不足",
                                 Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -3590,7 +3590,7 @@ final class TimeShopUi {
                         haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
                         Toast.makeText(activity,
                                 res == FocusState.InstallmentResult.FULL_INVENTORY ? "已拥有该外观"
-                                        : state.isLayFlat() ? "储蓄时间不足" : "可支配时间不足",
+                                        : state.isLayFlat() ? "储蓄时长不足" : "可支配时间不足",
                                 Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -4405,14 +4405,14 @@ final class TimeShopUi {
                 listWrap.addView(buildWarehouseRow(activity,
                         new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "indulgent_card", 0f),
                         "放纵卡 × " + state.indulgentPasses + "/" + FocusState.MAX_INDULGENT_CARDS,
-                        indActive ? "生效中（1:2）· 明日04:00恢复"
+                        indActive ? "生效中（1:2）· " + FocusState.resetLabel() + "恢复"
                                 : "当日 1:2 · 分期 " + state.indulgentPaidMinutes + "/1200分",
                         indActive ? "生效中" : indLocked ? "已锁定" : canInd ? "开启 1:2" : "暂无",
                         canInd || indLocked, indLocked ? AMBER : AMBER, () -> {
                             if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                             confirmDialog(activity, R.drawable.ic_gift, AMBER_SOFT, AMBER,
                                 "消耗 1 张放纵卡开启（1:2）？",
-                                "开启后今日所有自律与正向学习按 1:2 双倍兑换，明日 04:00 自动恢复正常模式。",
+                                "开启后今日所有自律与正向学习按 1:2 双倍兑换，" + FocusState.resetLabel() + " 自动恢复正常模式。",
                                 "取消", "立即开启", false, () -> {
                                     if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                                     if (state.activateIndulgentMode(System.currentTimeMillis(), ZoneId.systemDefault())) {
@@ -4434,14 +4434,14 @@ final class TimeShopUi {
                 listWrap.addView(buildWarehouseRow(activity,
                         new ShopIllustrationView(activity, ShopIllustrationView.Kind.CARD, "lay_flat_card", 0f),
                         "躺平卡 × " + state.layFlatCards + "/" + FocusState.MAX_LAY_FLAT_CARDS,
-                        layActive ? "生效中 · 明日04:00恢复"
+                        layActive ? "生效中 · " + FocusState.resetLabel() + "恢复"
                                 : "受限额度放开 · 暂停当日兑换",
                         layActive ? "生效中" : layLocked ? "已锁定" : canLay ? "开启免限" : "暂无",
                         canLay || layLocked, layLocked ? AMBER : PURPLE, () -> {
                             if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;
                             confirmDialog(activity, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
                                 "消耗 1 张躺平卡开启躺平？",
-                                "开启后放开受限应用额度，早睡锁机继续生效。时间消费仅从储蓄罐扣除，明日 04:00 恢复正常模式。"
+                                "开启后放开受限应用额度，早睡锁机继续生效。时间消费仅从储蓄罐扣除，" + FocusState.resetLabel() + " 恢复正常模式。"
                                         + FocusSheets.layFlatAbstinenceNotice(state),
                                 "取消", "立即躺平", false, () -> {
                                     if (RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.SPECIAL_MODES)) return;

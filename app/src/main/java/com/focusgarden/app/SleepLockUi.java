@@ -271,7 +271,7 @@ final class SleepLockUi extends Dialog {
             infoDialog(activity, R.drawable.ic_shield, RED_SOFT, RED,
                     "可支配时间不足 " + FocusState.SLEEP_CONFIG_COST_MINUTES + " 分钟",
                     "早睡锁机期间修改延后必须消耗 " + FocusState.SLEEP_CONFIG_COST_MINUTES
-                            + " 分钟自由时间。\n\n" + (state.isLayFlat() ? "储蓄罐余额：" : "当前可支配时间：")
+                            + " 分钟可用时长。\n\n" + (state.isLayFlat() ? "储蓄罐余额：" : "当前可支配时间：")
                             + duration(state.totalSpendableMs()) + "。",
                     "继续早睡");
             return;
@@ -287,7 +287,7 @@ final class SleepLockUi extends Dialog {
             }
             confirmDialog(activity, R.drawable.ic_clock, AMBER_SOFT, AMBER,
                     "消耗 35 分钟延后入睡时间？",
-                    "入睡时间将修改为 " + clock(newStart) + "。\n\n" + (state.isLayFlat() ? "仅从储蓄罐扣除 35 分钟" : "扣除 35 分钟自由时间") + "，本轮早睡挑战不可领奖。",
+                    "入睡时间将修改为 " + clock(newStart) + "。\n\n" + (state.isLayFlat() ? "仅从储蓄罐扣除 35 分钟" : "扣除 35 分钟可用时长") + "，本轮早睡挑战不可领奖。",
                     "取消", "消耗 35 分钟延后", true, () -> {
                         long now = System.currentTimeMillis();
                         if (showRuleLockToast(v, now)) return;
@@ -316,14 +316,14 @@ final class SleepLockUi extends Dialog {
             infoDialog(activity, R.drawable.ic_shield, RED_SOFT, RED,
                     "可支配时间不足 " + FocusState.SLEEP_CONFIG_COST_MINUTES + " 分钟",
                     "主动退出夜间锁机必须消耗 " + FocusState.SLEEP_CONFIG_COST_MINUTES
-                            + " 分钟自由时间。\n\n当前可支配时间（可用 + 储蓄罐）：" + duration(state.totalSpendableMs()) + "。",
+                            + " 分钟可用时长。\n\n当前可支配时间（可用 + 储蓄罐）：" + duration(state.totalSpendableMs()) + "。",
                     "继续早睡");
             return;
         }
         tapHaptic(v);
         confirmDialog(activity, R.drawable.ic_shield, RED_SOFT, RED,
                 "消耗 35 分钟退出早睡锁机？",
-                "退出后今晚不再强制锁机，但会立即扣除 35 分钟自由时间（优先扣可用，不足扣储蓄罐），且今晚早睡挑战失败、明天不可领取奖励。",
+                "退出后今晚不再强制锁机，但会立即扣除 35 分钟可用时长（优先扣可用，不足扣储蓄罐），且今晚早睡挑战失败、明天不可领取奖励。",
                 "继续早睡", "消耗 35 分钟退出", true, () -> {
                     long now = System.currentTimeMillis();
                     if (showRuleLockToast(v, now)) return;

@@ -455,7 +455,7 @@ final class BlockAppearanceSettings {
             BlockScreen screen = new BlockScreen(activity, appearance, mode,
                     sleepPreview[0] ? "返回早睡锁机（关闭预览）" : "关闭预览", dialog::dismiss);
             screen.setBuiltInImage(BlockScreen.builtInImage(appearance.fullImage(), mode));
-            screen.setStatus(sleepPreview[0] ? "早睡锁机中 · 23:00 – 07:00" : "可用时间已耗尽");
+            screen.setStatus(sleepPreview[0] ? "早睡锁机中 · 23:00 – 07:00" : "可用时长已耗尽");
             screenHost.addView(screen, -1, -1);
         };
         renderPreview.run();

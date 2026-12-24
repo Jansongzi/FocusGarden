@@ -39,9 +39,25 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 final class KeepAliveManager {
+    static final int TOTAL_CORE_PERMS = 5;
+
     record StatusSnapshot(boolean usageOk, boolean overlayOk, boolean notifOk, boolean accOk,
                           boolean batteryOk, boolean wallpaperOk, boolean adminOk,
-                          boolean accessibilityConnected, int readyCount) {}
+                          boolean accessibilityConnected) {
+        boolean monitoring() { return accOk && accessibilityConnected; }
+
+        String guardLabel() {
+            if (!accOk) return "未开启应用监测";
+            if (!accessibilityConnected) return "监测服务已断开";
+            int missing = TOTAL_CORE_PERMS - coreReady();
+            return missing == 0 ? "守护正常" : missing + " 项权限待开启";
+        }
+
+        int coreReady() {
+            return (usageOk ? 1 : 0) + (overlayOk ? 1 : 0) + (notifOk ? 1 : 0)
+                    + (monitoring() ? 1 : 0) + (batteryOk ? 1 : 0);
+        }
+    }
 
     private static final ExecutorService STATUS_IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -417,24 +433,19 @@ final class KeepAliveManager {
         boolean batteryOk = isIgnoringBatteryOptimizations(app);
         boolean wallpaperOk = isLiveWallpaperActive(app);
         boolean adminOk = isDeviceAdminActive(app);
-        int count = 0;
-        if (usageOk) count++;
-        if (overlayOk) count++;
-        if (notifOk) count++;
-        if (accOk) count++;
-        if (batteryOk) count++;
-        if (wallpaperOk) count++;
         StatusSnapshot snap = new StatusSnapshot(usageOk, overlayOk, notifOk, accOk,
-                batteryOk, wallpaperOk, adminOk, FocusService.isConnected(), count);
+                batteryOk, wallpaperOk, adminOk, FocusService.isConnected());
         cached = snap;
         return snap;
     }
+
+    static boolean hasSnapshot() { return cached != null; }
 
     static StatusSnapshot cachedStatus(Context context) {
         StatusSnapshot snap = cached;
         if (snap != null) return snap;
         refreshStatusAsync(context, null);
-        return new StatusSnapshot(false, false, false, false, false, false, false, false, 0);
+        return new StatusSnapshot(false, false, false, false, false, false, false, false);
     }
 
     static void refreshStatusAsync(Context context, Consumer<StatusSnapshot> onReady) {
@@ -443,13 +454,5 @@ final class KeepAliveManager {
             StatusSnapshot snap = queryStatus(app);
             if (onReady != null) MAIN.post(() -> onReady.accept(snap));
         });
-    }
-
-    static int readyCount(Context context) {
-        return queryStatus(context).readyCount();
-    }
-
-    static int totalChecks() {
-        return 6;
     }
 }

@@ -77,7 +77,7 @@ final class RuleLockUi {
 
         void show() {
             render();
-            sheet = bottomSheet(activity, "锁定模式", null, body, true, "锁定模式说明",
+            sheet = settingsPage(activity, "规则锁定", body, "规则锁定说明",
                     "支持使用快捷方案、保存自定义锁机方案，并可为每条规则单独设置锁定时长。经过 30 秒思考确认后，到期前不可提前解除、缩短或放宽已锁规则，但可随时追加新规则或延长时间。");
             sheet.setOnDismissListener(d -> stopLiveRefresh());
             FocusSheets.attachReturn(sheet, activity, onDismissBack, null);
@@ -120,7 +120,7 @@ final class RuleLockUi {
             hero.addView(new LockSealBadgeView(activity), dp(activity, 46), dp(activity, 46));
             space(hero, 12);
             LinearLayout copy = column(activity);
-            copy.addView(text(activity, "规则锁定模式", 18, INK, true));
+            copy.addView(text(activity, "规则锁定", 18, INK, true));
             weight(hero, copy);
             body.addView(hero);
 
@@ -323,7 +323,7 @@ final class RuleLockUi {
                 styleAction(start, !selected.isEmpty());
                 EnumMap<RuleLock.Item, Integer> map = buildSelectedMap();
                 String span = map.isEmpty() ? (days + " 天") : formatDaysSpan(map);
-                start.setText("开启锁定模式 · 已选 " + selected.size() + " 项 / " + span);
+                start.setText("开启规则锁定 · 已选 " + selected.size() + " 项 / " + span);
             });
             body.addView(start, -1, -2);
             refresh.run();
@@ -341,7 +341,7 @@ final class RuleLockUi {
             pad(badge, 8, 5);
             badge.addView(iconView(activity, R.drawable.ic_lock, 12, ON_ACCENT));
             space(badge, 5);
-            badge.addView(text(activity, "锁定模式生效中", 12, ON_ACCENT, true));
+            badge.addView(text(activity, "规则锁定生效中", 12, ON_ACCENT, true));
             heading.addView(badge);
             space(heading, 8);
             TextView totals = text(activity,
@@ -1334,7 +1334,7 @@ final class RuleLockUi {
 
     private static void showExpiredNotice(Activity activity) {
         infoDialog(activity, R.drawable.ic_lock, BLUE_SOFT, BLUE, "锁定状态已更新",
-                "请返回锁定模式查看当前状态。", "知道了");
+                "请返回规则锁定查看当前状态。", "知道了");
     }
 
     static String formatCompactRemaining(long ms) {

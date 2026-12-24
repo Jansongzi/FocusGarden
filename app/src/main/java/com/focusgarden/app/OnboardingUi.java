@@ -36,7 +36,7 @@ import java.util.Locale;
  */
 final class OnboardingUi {
 
-    private static final int TOTAL_CORE_PERMS = 5;
+    private static final int TOTAL_CORE_PERMS = KeepAliveManager.TOTAL_CORE_PERMS;
 
     private OnboardingUi() {}
 
@@ -304,7 +304,7 @@ final class OnboardingUi {
             progBar.setColors(coreReady >= TOTAL_CORE_PERMS ? GREEN_SOFT : BLUE_SOFT,
                     coreReady >= TOTAL_CORE_PERMS ? GREEN : BLUE);
             progBar.setProgress(coreReady / (float) TOTAL_CORE_PERMS);
-            progHint.setText(coreReady >= TOTAL_CORE_PERMS ? "已全部就绪 ✓" : "开启后才能准确记录和拦截");
+            progHint.setText(KeepAliveManager.hasSnapshot() ? snap.guardLabel() : "正在检测");
 
             listBody.removeAllViews();
 
@@ -316,7 +316,7 @@ final class OnboardingUi {
             coreBox.setPadding(dp(activity, 12), dp(activity, 2), dp(activity, 12), dp(activity, 2));
 
             coreBox.addView(permRow(activity, "无障碍服务",
-                    "识别前台应用，超时或锁机时准时拦住分心", snap.accOk(),
+                    "识别前台应用，超时或锁机时准时拦住分心", snap.monitoring(),
                     activity::accessibilityNotice));
             addLine(coreBox);
             coreBox.addView(permRow(activity, "悬浮窗",
@@ -365,7 +365,7 @@ final class OnboardingUi {
             } else {
                 String nextLabel;
                 Runnable nextAction;
-                if (!snap.accOk()) {
+                if (!snap.monitoring()) {
                     nextLabel = "无障碍服务";
                     nextAction = activity::accessibilityNotice;
                 } else if (!snap.overlayOk()) {
@@ -416,14 +416,7 @@ final class OnboardingUi {
     }
 
     private static int countCoreReady(KeepAliveManager.StatusSnapshot snap) {
-        if (snap == null) return 0;
-        int n = 0;
-        if (snap.accOk()) n++;
-        if (snap.overlayOk()) n++;
-        if (snap.usageOk()) n++;
-        if (snap.batteryOk()) n++;
-        if (snap.notifOk()) n++;
-        return n;
+        return snap == null ? 0 : snap.coreReady();
     }
 
     private static Dialog showSkipWarningDialog(Activity activity, int missingCount,
@@ -453,7 +446,7 @@ final class OnboardingUi {
         copy.addView(text(activity, "真的要现在跳过吗？", 17, INK, true));
         gap(copy, 5);
         TextView msg = text(activity,
-                "还有 " + missingCount + " 项核心权限没开哦！不开启后台与监测权限，应用统计、超时拦截和早睡锁机都无法正常使用。\n\n之后也能随时在「设置 → 强力守护与系统」里补开～",
+                "还有 " + missingCount + " 项核心权限没开哦！不开启后台与监测权限，应用统计、超时拦截和早睡锁机都无法正常使用。\n\n之后也能随时在「设置 → 强力守护」里补开～",
                 13, INK_SUB, false);
         msg.setLineSpacing(dp(activity, 2), 1.1f);
         copy.addView(msg);

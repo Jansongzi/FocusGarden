@@ -13,6 +13,7 @@ final class AreaCheckIn {
     static final int DEFAULT_RADIUS_METERS = 100;
     static final int MAX_RADIUS_METERS = 200;
     static final int REWARD_MINUTES = 15;
+    static final int MAX_REWARDED_POINTS_PER_DAY = 3;
     static final long MAX_FIX_AGE_MS = 5_000L;
     private static final long MIN_SAMPLE_GAP_MS = 700L;
     private static final long CENTER_PAIR_WINDOW_MS = 12_000L;
@@ -20,7 +21,7 @@ final class AreaCheckIn {
 
     enum Match { INSIDE, OUTSIDE, UNCERTAIN }
     enum Reward { PENDING, CLAIMED, FROZEN }
-    enum Result { FIRST_REWARD, RECORDED, FROZEN, ALREADY_CHECKED_IN, OUTSIDE, UNCERTAIN, CHANGED_POINT }
+    enum Result { FIRST_REWARD, REWARDED, RECORDED, FROZEN, ALREADY_CHECKED_IN, OUTSIDE, UNCERTAIN, CHANGED_POINT }
 
     record Fix(double latitude, double longitude, double accuracyMeters, long capturedAt, boolean mock) {}
 
@@ -143,14 +144,46 @@ final class AreaCheckIn {
 
     private final Map<String, Point> points = new LinkedHashMap<>();
     private final List<Arrival> arrivals = new ArrayList<>();
-    private final Map<LocalDate, Reward> rewards = new LinkedHashMap<>();
+    private final Map<LocalDate, List<Reward>> rewards = new LinkedHashMap<>();
 
     Iterable<Point> points() { return points.values(); }
     Iterable<Arrival> arrivals() { return arrivals; }
-    Map<LocalDate, Reward> rewards() { return java.util.Collections.unmodifiableMap(rewards); }
+    Map<LocalDate, Reward> rewards() {
+        Map<LocalDate, Reward> summary = new LinkedHashMap<>();
+        for (var entry : rewards.entrySet()) {
+            List<Reward> list = entry.getValue();
+            if (list.isEmpty()) continue;
+            if (list.contains(Reward.PENDING)) summary.put(entry.getKey(), Reward.PENDING);
+            else if (list.contains(Reward.CLAIMED)) summary.put(entry.getKey(), Reward.CLAIMED);
+            else summary.put(entry.getKey(), Reward.FROZEN);
+        }
+        return java.util.Collections.unmodifiableMap(summary);
+    }
+    Map<LocalDate, List<Reward>> rewardEntries() {
+        Map<LocalDate, List<Reward>> copy = new LinkedHashMap<>();
+        for (var entry : rewards.entrySet()) {
+            if (!entry.getValue().isEmpty()) {
+                copy.put(entry.getKey(), java.util.Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
+            }
+        }
+        return java.util.Collections.unmodifiableMap(copy);
+    }
     Point point(String id) { return points.get(id); }
     int pointCount() { return points.size(); }
-    boolean checkedInOn(LocalDate day) { return rewards.containsKey(day); }
+    int rewardSlotCountOn(LocalDate day) {
+        List<Reward> list = rewards.get(day);
+        return list == null ? 0 : list.size();
+    }
+    long countOn(LocalDate day, Reward target) {
+        List<Reward> list = rewards.get(day);
+        if (list == null || target == null) return 0L;
+        long count = 0L;
+        for (Reward r : list) {
+            if (r == target) count++;
+        }
+        return count;
+    }
+    boolean checkedInOn(LocalDate day) { return rewardSlotCountOn(day) > 0; }
 
     boolean checkedInPointOn(String pointId, LocalDate day, ZoneId zone) {
         if (pointId == null || pointId.isEmpty() || day == null) return false;
@@ -196,18 +229,33 @@ final class AreaCheckIn {
         if (match == Match.OUTSIDE) return Result.OUTSIDE;
         if (match != Match.INSIDE) return Result.UNCERTAIN;
         arrivals.add(new Arrival(point.id(), point.name(), now));
+        List<Reward> dayRewards = rewards.computeIfAbsent(day, ignored -> new ArrayList<>());
+        if (dayRewards.size() >= MAX_REWARDED_POINTS_PER_DAY) return Result.RECORDED;
         Reward added = layFlat ? Reward.FROZEN : Reward.PENDING;
-        if (rewards.putIfAbsent(day, added) != null) return Result.RECORDED;
-        return layFlat ? Result.FROZEN : Result.FIRST_REWARD;
+        dayRewards.add(added);
+        if (layFlat) return Result.FROZEN;
+        return dayRewards.size() == 1 ? Result.FIRST_REWARD : Result.REWARDED;
     }
 
     long pendingMs() {
-        return rewards.values().stream().filter(r -> r == Reward.PENDING).count() * REWARD_MINUTES * FocusState.MINUTE;
+        long count = 0L;
+        for (List<Reward> list : rewards.values()) {
+            for (Reward r : list) {
+                if (r == Reward.PENDING) count++;
+            }
+        }
+        return count * REWARD_MINUTES * FocusState.MINUTE;
     }
 
     long claim() {
         long reward = pendingMs();
-        if (reward > 0L) rewards.replaceAll((day, state) -> state == Reward.PENDING ? Reward.CLAIMED : state);
+        if (reward > 0L) {
+            for (List<Reward> list : rewards.values()) {
+                for (int i = 0; i < list.size(); i++) {
+                    if (list.get(i) == Reward.PENDING) list.set(i, Reward.CLAIMED);
+                }
+            }
+        }
         return reward;
     }
 
@@ -224,7 +272,21 @@ final class AreaCheckIn {
     }
 
     void restore(LocalDate day, Reward reward) {
-        rewards.putIfAbsent(day, reward);
+        if (day == null || reward == null) return;
+        rewards.computeIfAbsent(day, ignored -> {
+            List<Reward> list = new ArrayList<>();
+            list.add(reward);
+            return list;
+        });
+    }
+
+    void restore(LocalDate day, List<Reward> entries) {
+        if (day == null || entries == null || entries.isEmpty()) return;
+        List<Reward> cleaned = new ArrayList<>();
+        for (Reward r : entries) {
+            if (r != null) cleaned.add(r);
+        }
+        if (!cleaned.isEmpty()) rewards.put(day, cleaned);
     }
 
     static boolean fresh(Fix fix, long nowElapsed) {

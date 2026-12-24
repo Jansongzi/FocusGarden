@@ -34,6 +34,7 @@ final class UpdatePanel {
     }
 
     void checkAutomatically() {
+        if (activity.getPackageName().endsWith(".preview")) return;
         if (deferredRelease != null || hasPanel() || BUSY.get()) return;
         GitHubUpdates.cleanupObsoletePending(activity, GitHubUpdates.installed(activity));
         if (resumeInstallAfterSettings) return;
@@ -86,6 +87,11 @@ final class UpdatePanel {
     }
 
     void open(Runnable onClosed) {
+        if (activity.getPackageName().endsWith(".preview")) {
+            GardenUi.infoDialog(activity, R.drawable.ic_info, GardenUi.BLUE_SOFT, GardenUi.BLUE,
+                    "独立预览版", "预览版不会下载安装正式版更新。原版松时及其数据保持独立。", "知道了");
+            return;
+        }
         returnAfterClose = onClosed;
         deferredRelease = null;
         PackageInfo current = GitHubUpdates.installed(activity);

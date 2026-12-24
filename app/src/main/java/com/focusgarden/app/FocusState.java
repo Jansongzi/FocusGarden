@@ -76,6 +76,7 @@ final class FocusState {
 
     static final String GUIDE_DISCLAIMER = "usage_notice_v1";
     static final String GUIDE_PERMS = "perm_setup";
+    static final String GUIDE_QUICK = "quick_start";
     static final String GUIDE_HOME = "home";
     static final String GUIDE_REDEEM = "redeem";
     static final String GUIDE_ABSTINENCE = "abstinence";
@@ -83,7 +84,7 @@ final class FocusState {
     static final String GUIDE_RULES = "rules";
     static final String GUIDE_SHOP = "shop";
     static final List<String> ALL_GUIDE_KEYS = List.of(
-            GUIDE_DISCLAIMER, GUIDE_PERMS, GUIDE_HOME, GUIDE_REDEEM,
+            GUIDE_DISCLAIMER, GUIDE_PERMS, GUIDE_QUICK, GUIDE_HOME, GUIDE_REDEEM,
             GUIDE_ABSTINENCE, GUIDE_INSIGHTS, GUIDE_RULES, GUIDE_SHOP);
 
     static final String PKG_GEMINI = "com.google.android.apps.bard";
@@ -104,7 +105,7 @@ final class FocusState {
         MODERATE("适中模式", "3:1", "每自律 / 学习 3 分钟兑换 1 分钟", 1, 3, 33),
         SCHOLAR("学霸模式", "4:1", "每自律 / 学习 4 分钟兑换 1 分钟", 1, 4, 25),
         INDULGENT("放纵模式", "1:2", "每自律 / 学习 1 分钟兑换 2 分钟 · 3 个达标日可领取放纵卡", 2, 1, 200),
-        LAY_FLAT("躺平模式", "免限", "受限额度放开 · 次日 04:00 自动恢复", 1, 1, 100);
+        LAY_FLAT("躺平模式", "免限", "受限额度放开 · 下一个 04:00 自动恢复", 1, 1, 100);
 
         final String label;
         final String ratioText;
@@ -351,7 +352,10 @@ final class FocusState {
     record DisciplineReport(long totalMs, long learningMs, long earnedMs, int activeDays,
                             Map<DisciplineCategory, Long> categoryMs) {}
 
+    final ScreenRest screenRest = new ScreenRest();
+
     static final class Day {
+        final ScreenRest.Daily rest = new ScreenRest.Daily();
         final Map<String, Long> usage = new LinkedHashMap<>();
         final Map<String, Long> disciplineCategoryMs = new LinkedHashMap<>();
         boolean signedIn;
@@ -497,6 +501,8 @@ final class FocusState {
     long stepLastWallMs;
 
     long firstSeenMs;
+    long setupStartedMs;
+    final Map<String, Long> learningByMode = new LinkedHashMap<>();
     boolean floatingBall;
     boolean persistentNotification = true;
     boolean excludeFromRecents;
@@ -838,6 +844,29 @@ final class FocusState {
         return logicDay.atTime(RESET_HOUR, 0).atZone(zone).toInstant().toEpochMilli();
     }
 
+    static String resetLabel() {
+        return resetLabel(System.currentTimeMillis(), ZoneId.systemDefault());
+    }
+
+    static String resetLabel(long now, ZoneId zone) {
+        long reset = nextResetMs(now, zone);
+        long remaining = (reset - now + MINUTE - 1) / MINUTE;
+        if (remaining <= 15) return remaining + " 分钟后";
+        boolean same = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                .equals(java.time.Instant.ofEpochMilli(reset).atZone(zone).toLocalDate());
+        return same ? "今日 04:00" : "明日 04:00";
+    }
+
+    boolean setupGrace(String key, long now, ZoneId zone) {
+        if (setupStartedMs <= 0 || now < setupStartedMs || now - setupStartedMs >= 10 * MINUTE
+                || isRuleLockActive(now) || active() || offlineRunning() || soberActive(now)
+                || isSleepLocked(now, zone) || !rateMode.isNormal()) return false;
+        if (!("step_config".equals(key) || "cap_todo".equals(key) || "cap_habit".equals(key)
+                || "cap_step".equals(key))) return false;
+        Day d = days.get(date(now, zone));
+        return d == null || (d.todoEarnedMs == 0 && d.habitEarnedMs == 0 && d.stepsEarnedMs == 0);
+    }
+
     static long nextResetMs(long now, ZoneId zone) {
         return logicDayStartMs(logicDate(now, zone).plusDays(1), zone);
     }
@@ -850,6 +879,10 @@ final class FocusState {
         }
         if (todayStr.equals(lastResetDate)) {
             return restoreTemporaryModeIfExpired(todayStr, now);
+        }
+        if (todayStr.compareTo(lastResetDate) > 0) {
+            Day previous = days.get(lastResetDate);
+            if (previous != null && previous.rest.effective > 0) previous.rest.expire();
         }
         long clearedCredit = creditMs;
         creditMs = 0L;
@@ -889,7 +922,7 @@ final class FocusState {
         creditRemainder = 0;
         syncLegacyPercents();
         logEvent(dateStr, now, "CONFIG", title,
-                "次日 04:00 自动恢复为" + restore.label, 0L);
+                "本次 04:00 重置后恢复为" + restore.label, 0L);
     }
 
     void seedDefaultRewardsIfNeeded() {
@@ -1214,7 +1247,8 @@ final class FocusState {
         stats.spentMs += costMs;
         if ("REWARD".equals(eventType)) stats.rewardSpentMs += costMs;
         else if ("CONFIG".equals(eventType)) stats.configSpentMs += costMs;
-        logEvent(d, now, eventType, title, detail, -costMs);
+        logEvent(d, now, eventType, title, detail + "\n可用时长扣除 " + timeLabel(fromCredit)
+                + " · 储蓄扣除 " + timeLabel(rem), -costMs);
         return true;
     }
 
@@ -1638,7 +1672,7 @@ final class FocusState {
         creditRemainder = 0;
         syncLegacyPercents();
         logEvent(indulgentActiveDate, now, "CONFIG", "开启放纵模式",
-                "明日凌晨 04:00 自动恢复为" + previousMode.label, 0L);
+                logicDate(now, zone).plusDays(1) + " 04:00 自动恢复为" + previousMode.label, 0L);
         return true;
     }
 
@@ -1676,7 +1710,7 @@ final class FocusState {
         creditRemainder = 0;
         syncLegacyPercents();
         logEvent(layFlatActiveDate, now, "CONFIG", "开启躺平模式",
-                "受限额度放开 · 明日凌晨 04:00 恢复为" + previousMode.label, 0L);
+                "受限额度放开 · " + logicDate(now, zone).plusDays(1) + " 04:00 恢复为" + previousMode.label, 0L);
         return true;
     }
 
@@ -1700,7 +1734,7 @@ final class FocusState {
 
     private boolean spendForShop(long costMs, String title, String detail, long now, ZoneId zone) {
         syncResetDay(now, zone);
-        return spendTime(costMs, "REWARD", title, isLayFlat() ? "躺平模式 · 仅消耗储蓄时间 · " + detail : detail, now, zone);
+        return spendTime(costMs, "REWARD", title, isLayFlat() ? "躺平模式 · 仅消耗储蓄时长 · " + detail : detail, now, zone);
     }
 
     int vaultCapacityMinutes() {
@@ -2154,7 +2188,7 @@ final class FocusState {
         stats.offlineEarnedMs += granted;
         grant(stats, granted, d, now);
         logEvent(d, now, "OFFLINE", "兑换自律模式奖励",
-                "结算 " + (consumed / MINUTE) + " 分钟自律", granted);
+                "结算自律 " + timeLabel(consumed), granted);
         recordDisciplineStatsDay(now, zone);
         return granted;
     }
@@ -2228,6 +2262,7 @@ final class FocusState {
                 if (isSoberAllowed(pkg)) duration -= Math.min(duration, purposeMs);
                 stats.learningMs += duration;
                 pendingLearningMs += rewardByMode(duration);
+                if (duration > 0 && !isLayFlat()) learningByMode.merge(rateMode.name(), duration, Long::sum);
                 if (stats.learningMs >= 10 * MINUTE) recordDisciplineStatsDay(sliceEnd - 1, zone);
             } else {
                 long purposeCharge = isSoberAllowed(pkg) ? Math.min(duration, purposeMs) : 0L;
@@ -2239,6 +2274,20 @@ final class FocusState {
                 creditMs -= fromCredit;
                 vaultMs -= purposeDebit - fromCredit;
                 stats.spentMs += normalDebit + purposeDebit;
+                long chargeMs = normalDebit + purposeDebit;
+                if (chargeMs > 0) {
+                    String title = "使用受限应用 · " + rule.label();
+                    int last = stats.events.size() - 1;
+                    if (last >= 0) {
+                        Event prior = stats.events.get(last);
+                        if ("USAGE".equals(prior.type()) && prior.title().equals(title)
+                                && sliceEnd >= prior.timeMs() && cursor <= prior.timeMs() + MINUTE) {
+                            stats.events.remove(last);
+                            chargeMs -= prior.deltaMs();
+                        }
+                    }
+                    logEvent(dayStr, sliceEnd, "USAGE", title, "本段累计消耗 " + timeLabel(chargeMs), -chargeMs);
+                }
                 duration -= charge - normalDebit + purposeCharge - purposeDebit;
                 stats.limitedMs += duration;
             }
@@ -2262,12 +2311,24 @@ final class FocusState {
         syncResetDay(now, zone);
         long granted = claimableLearningMs();
         if (granted <= 0L) return 0L;
+        StringBuilder calculation = new StringBuilder();
+        double accounted = 0;
+        for (var entry : learningByMode.entrySet()) {
+            RateMode mode = RateMode.fromName(entry.getKey());
+            long elapsed = entry.getValue();
+            accounted += (double) elapsed * mode.rewardNum / mode.rewardDen;
+            calculation.append(mode.label).append(" · ").append(mode.ratioText).append(" · 学习 ")
+                    .append(timeLabel(elapsed)).append("\n");
+        }
+        long carried = pendingLearningMs - Math.round(accounted);
+        if (carried > 1) calculation.append("此前待兑换 ").append(timeLabel(carried)).append("\n");
+        learningByMode.clear();
         pendingLearningMs -= granted;
         String date = date(now, zone);
         Day stats = day(date);
         stats.learningEarnedMs += granted;
         grant(stats, granted, date, now);
-        logEvent(date, now, "LEARNING", "兑换正向学习时长", "", granted);
+        logEvent(date, now, "LEARNING", "兑换正向学习时长", calculation + "整分钟到账，剩余待兑换 " + timeLabel(pendingLearningMs), granted);
         return granted;
     }
 
@@ -2318,7 +2379,7 @@ final class FocusState {
         if (moved <= 0L) return 0L;
         vaultMs -= moved;
         creditMs += moved;
-        logEvent(date(now, zone), now, "VAULT", "从储蓄罐提取时长", "充入今日可用时间", moved);
+        logEvent(date(now, zone), now, "VAULT", "从储蓄罐提取时长", "充入今日可用时长", moved);
         return moved;
     }
 
@@ -2919,6 +2980,7 @@ final class FocusState {
     }
 
     long pendingEarlyWakeMs(long now, ZoneId zone) {
+        earlyWake.ensureMaterialized(now, zone);
         LocalDate day = EarlyWakeChallenge.date(now, zone);
         return wakeReward(earlyWake.on(day.minusDays(1)), now) + wakeReward(earlyWake.on(day), now);
     }
@@ -2926,6 +2988,7 @@ final class FocusState {
     long claimEarlyWake(long now, ZoneId zone) {
         if (isLayFlat() || isSleepLocked(now, zone)) return 0L;
         syncResetDay(now, zone);
+        earlyWake.ensureMaterialized(now, zone);
         LocalDate day = EarlyWakeChallenge.date(now, zone);
         long previous = claimEarlyWakePlan(earlyWake.on(day.minusDays(1)), now, zone);
         return previous + claimEarlyWakePlan(earlyWake.on(day), now, zone);
@@ -2959,8 +3022,10 @@ final class FocusState {
         LocalDate day = logicDate(now, zone);
         var result = areaCheckIn.arrive(point, fix, elapsed, now, day, zone, isLayFlat());
         switch (result) {
-            case FIRST_REWARD, RECORDED, FROZEN -> logEvent(day.toString(), now, "AREA", "到达打卡 · " + point.name(),
-                    result == AreaCheckIn.Result.FIRST_REWARD ? "获得 15 分钟待兑换时长" : "", 0L);
+            case FIRST_REWARD, REWARDED, RECORDED, FROZEN -> logEvent(day.toString(), now, "AREA",
+                    "到达打卡 · " + point.name(),
+                    result == AreaCheckIn.Result.FIRST_REWARD || result == AreaCheckIn.Result.REWARDED
+                            ? "获得 " + AreaCheckIn.REWARD_MINUTES + " 分钟待兑换时长" : "", 0L);
             default -> { }
         }
         return result;
@@ -2980,15 +3045,41 @@ final class FocusState {
         return reward;
     }
 
+    long pendingRest(long now, ZoneId zone) {
+        Day d = days.get(date(now, zone));
+        return d == null || isLayFlat() ? 0L : d.rest.pending();
+    }
+
+    synchronized long claimRest(long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        long gain = pendingRest(now, zone);
+        if (gain <= 0) return 0;
+        String key = date(now, zone);
+        Day d = day(key);
+        d.rest.claimed = d.rest.earned();
+        // Passive income must not advance the discipline chest or streak.
+        creditMs += gain;
+        d.earnedMs += gain;
+        logEvent(key, now, "SCREEN_REST", "兑换息屏奖励",
+                "今日有效息屏 " + timeLabel(d.rest.effective) + " · 已领取 " + d.rest.claimed + " 分钟", gain);
+        return gain;
+    }
+
+    boolean canSetRest(ScreenRest.Config next, long now) {
+        return next.valid() && (!next.raises(screenRest.config())
+                || (!isRuleLocked(RuleLock.Item.SCREEN_REST, now)
+                && !isRuleLocked(RuleLock.Item.DAILY_CAPS, now)));
+    }
+
     record RedeemSummary(long totalMs, long timerMs, long sleepMs, long todoMs,
-                         long abstinenceMs, long stepMs, long learningMs, long wakeMs, long areaMs, int readySourceCount) {}
+                         long abstinenceMs, long stepMs, long learningMs, long wakeMs, long areaMs, long restMs, int readySourceCount) {}
 
     record ClaimAllResult(long totalMs, long timerMs, long sleepMs, long todoMs,
-                          long abstinenceMs, long stepMs, long learningMs, long wakeMs, long areaMs, int claimedSources) {}
+                          long abstinenceMs, long stepMs, long learningMs, long wakeMs, long areaMs, long restMs, int claimedSources) {}
 
     RedeemSummary redeemSummary(long now, ZoneId zone) {
         if (rateMode == RateMode.LAY_FLAT) {
-            return new RedeemSummary(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0);
+            return new RedeemSummary(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0);
         }
         LocalDate today = logicDate(now, zone);
         long timerMs = (!hiddenCards.contains("timer") && canClaimOffline(now, zone))
@@ -3004,17 +3095,18 @@ final class FocusState {
         long learningMs = !hiddenCards.contains("apps") ? claimableLearningMs() : 0L;
         long wakeMs = !hiddenCards.contains("wake") ? pendingEarlyWakeMs(now, zone) : 0L;
         long areaMs = !hiddenCards.contains(AreaCheckIn.CARD_KEY) ? areaCheckIn.pendingMs() : 0L;
-        long total = timerMs + sleepMs + todoMs + abstinenceMs + stepMs + learningMs + wakeMs + areaMs;
+        long restMs = !hiddenCards.contains(ScreenRest.KEY) ? pendingRest(now, zone) : 0L;
+        long total = timerMs + sleepMs + todoMs + abstinenceMs + stepMs + learningMs + wakeMs + areaMs + restMs;
         int ready = (timerMs > 0L ? 1 : 0) + (sleepMs > 0L ? 1 : 0) + (todoMs > 0L ? 1 : 0)
                 + (abstinenceMs > 0L ? 1 : 0) + (stepMs > 0L ? 1 : 0) + (learningMs > 0L ? 1 : 0)
-                + (wakeMs > 0L ? 1 : 0) + (areaMs > 0L ? 1 : 0);
-        return new RedeemSummary(total, timerMs, sleepMs, todoMs, abstinenceMs, stepMs, learningMs, wakeMs, areaMs, ready);
+                + (wakeMs > 0L ? 1 : 0) + (areaMs > 0L ? 1 : 0) + (restMs > 0L ? 1 : 0);
+        return new RedeemSummary(total, timerMs, sleepMs, todoMs, abstinenceMs, stepMs, learningMs, wakeMs, areaMs, restMs, ready);
     }
 
     ClaimAllResult claimAllRedeemable(long now, ZoneId zone) {
         syncResetDay(now, zone);
         if (rateMode == RateMode.LAY_FLAT) {
-            return new ClaimAllResult(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0);
+            return new ClaimAllResult(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0);
         }
         long timerMs = !hiddenCards.contains("timer") ? claimOffline(now, zone) : 0L;
         long sleepMs = !hiddenCards.contains("sleep") ? claimPendingEarlySleep(now, zone) : 0L;
@@ -3024,11 +3116,12 @@ final class FocusState {
         long learningMs = !hiddenCards.contains("apps") ? claimLearning(now, zone) : 0L;
         long wakeMs = !hiddenCards.contains("wake") ? claimEarlyWake(now, zone) : 0L;
         long areaMs = !hiddenCards.contains(AreaCheckIn.CARD_KEY) ? claimAreaCheckIn(now, zone) : 0L;
-        long total = timerMs + sleepMs + todoMs + abstinenceMs + stepMs + learningMs + wakeMs + areaMs;
+        long restMs = !hiddenCards.contains(ScreenRest.KEY) ? claimRest(now, zone) : 0L;
+        long total = timerMs + sleepMs + todoMs + abstinenceMs + stepMs + learningMs + wakeMs + areaMs + restMs;
         int claimed = (timerMs > 0L ? 1 : 0) + (sleepMs > 0L ? 1 : 0) + (todoMs > 0L ? 1 : 0)
                 + (abstinenceMs > 0L ? 1 : 0) + (stepMs > 0L ? 1 : 0) + (learningMs > 0L ? 1 : 0)
-                + (wakeMs > 0L ? 1 : 0) + (areaMs > 0L ? 1 : 0);
-        return new ClaimAllResult(total, timerMs, sleepMs, todoMs, abstinenceMs, stepMs, learningMs, wakeMs, areaMs, claimed);
+                + (wakeMs > 0L ? 1 : 0) + (areaMs > 0L ? 1 : 0) + (restMs > 0L ? 1 : 0);
+        return new ClaimAllResult(total, timerMs, sleepMs, todoMs, abstinenceMs, stepMs, learningMs, wakeMs, areaMs, restMs, claimed);
     }
 
     private void addAbstinenceRun(Abstinence a, AbstinenceRun run) {
@@ -3737,9 +3830,29 @@ final class FocusState {
         return out;
     }
 
+    static String timeLabel(long ms) {
+        long seconds = Math.abs(ms) / 1000;
+        if (seconds == 0 && ms != 0) return "不足 1 秒";
+        return seconds % 60 == 0 ? seconds / 60 + " 分钟" :
+                (seconds >= 60 ? seconds / 60 + " 分 " : "") + seconds % 60 + " 秒";
+    }
+
     void logEvent(String date, long timeMs, String type, String title, String detail, long deltaMs) {
         Day day = day(date);
-        day.events.add(new Event(timeMs, type, title, detail == null ? "" : detail, deltaMs));
+        String note = detail == null ? "" : detail;
+        if (deltaMs != 0) {
+            if ("FOCUS".equals(type) || "OFFLINE".equals(type)) {
+                note += "\n" + rateMode.label + " · " + rateMode.ratioText;
+            }
+            if (!note.isEmpty()) note += "\n";
+            if ((deltaMs > 0 && !"SOBER".equals(type) && !"INFO".equals(type)) || "VAULT".equals(type) || "RESET".equals(type)) {
+                note += "可用时长 " + timeLabel(creditMs - deltaMs) + " → " + timeLabel(creditMs);
+            } else {
+                note += "可用时长 " + timeLabel(creditMs);
+            }
+            note += "\n储蓄时长 " + ("VAULT".equals(type) ? timeLabel(vaultMs + deltaMs) + " → " : "") + timeLabel(vaultMs);
+        }
+        day.events.add(new Event(timeMs, type, title, note, deltaMs));
         if (day.events.size() > 60) day.events.remove(0);
     }
 

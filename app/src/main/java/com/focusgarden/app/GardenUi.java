@@ -1129,23 +1129,37 @@ final class GardenUi {
     }
 
     static Dialog rightSheet(Activity activity, String title, View body, long enterDurationMs) {
-        return edgeSheet(activity, title, null, body, true, null, null, null, true, enterDurationMs);
+        return edgeSheet(activity, title, null, body, true, null, null, null, true, enterDurationMs, false, false);
     }
 
     private static Dialog edgeSheet(Activity activity, String title, String subtitle, View body, boolean scrollBody,
                                     String infoTitle, String infoMsg, View leadingAction, boolean fromRight) {
         return edgeSheet(activity, title, subtitle, body, scrollBody, infoTitle, infoMsg, leadingAction,
-                fromRight, fromRight ? 240L : 340L);
+                fromRight, fromRight ? 240L : 340L, false, false);
+    }
+
+    static Dialog compactBottomSheet(Activity activity, String title, View body) {
+        return edgeSheet(activity, title, null, body, true, null, null, null, false, 220L, true, true);
+    }
+
+    static Dialog settingsPage(Activity activity, String title, View body, String infoTitle, String infoMsg) {
+        return edgeSheet(activity, title, null, body, true, infoTitle, infoMsg, null, true, 220L, false, true);
+    }
+
+    static Dialog settingsBottomSheet(Activity activity, String title, View body) {
+        return edgeSheet(activity, title, null, body, true, null, null, null, false, 220L, false, true);
     }
 
     private static Dialog edgeSheet(Activity activity, String title, String subtitle, View body, boolean scrollBody,
                                     String infoTitle, String infoMsg, View leadingAction, boolean fromRight,
-                                    long enterDurationMs) {
+                                    long enterDurationMs, boolean fitContent, boolean nested) {
+        boolean page = fromRight && nested;
         LinearLayout sheet = fromRight ? new RightSheetDragLayout(activity) : column(activity);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(fromRight ? PAPER : CARD);
         float r = dp(activity, 24);
-        if (fromRight) bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
+        if (page) bg.setCornerRadius(0);
+        else if (fromRight) bg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
         else bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(bg);
         FrameLayout grip = null;
@@ -1155,6 +1169,18 @@ final class GardenUi {
         LinearLayout head = row(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(activity, 20), dp(activity, fromRight ? 16 : 2), dp(activity, 20), dp(activity, 12));
+        FrameLayout backBtn = null;
+        if (page) {
+            head.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 16), dp(activity, 8));
+            backBtn = new FrameLayout(activity);
+            backBtn.setContentDescription("返回");
+            backBtn.setBackground(touch(activity, 0, 24));
+            View arrow = iconView(activity, R.drawable.ic_chevron_right, 22, INK);
+            arrow.setRotation(180);
+            backBtn.addView(arrow, new FrameLayout.LayoutParams(dp(activity, 22), dp(activity, 22), Gravity.CENTER));
+            head.addView(backBtn, dp(activity, 48), dp(activity, 48));
+            space(head, 4);
+        }
         if (leadingAction != null) {
             head.addView(leadingAction);
             space(head, 10);
@@ -1175,8 +1201,8 @@ final class GardenUi {
         }
         weight(head, titles);
 
-        FrameLayout closeBtn = null;
-        if (fromRight) {
+        FrameLayout closeBtn = backBtn;
+        if (fromRight && !page) {
             space(head, 8);
             closeBtn = new FrameLayout(activity);
             closeBtn.setBackground(touchCard(activity, CARD, BORDER, 17));
@@ -1210,8 +1236,29 @@ final class GardenUi {
         sheet.setFocusableInTouchMode(true);
         sheet.requestFocus();
 
+        float heightRatio = fromRight ? 1f : 0.8f;
+        if (fitContent) {
+            View viewport = activity.findViewById(android.R.id.content);
+            if (viewport != null && viewport.getWidth() > 0 && viewport.getHeight() > 0) {
+                sheet.measure(View.MeasureSpec.makeMeasureSpec(viewport.getWidth(), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                heightRatio = Math.min(heightRatio, (float) sheet.getMeasuredHeight() / viewport.getHeight());
+            }
+        }
         AnimatedSheetDialog dialog = new AnimatedSheetDialog(
-                activity, sheet, fromRight, fromRight ? 1f : 0.8f, darkTheme ? 0.62f : 0.42f);
+                activity, sheet, fromRight, heightRatio, nested ? (darkTheme ? 0.32f : 0.22f) : (darkTheme ? 0.62f : 0.42f), page);
+        if (nested) dialog.setExitDurationMs(180L);
+        if (fromRight && !page && infoTitle == null) {
+            FrameLayout close = closeBtn;
+            dialog.refreshPalette = () -> {
+                bg.setColor(PAPER);
+                ((TextView) titles.getChildAt(0)).setTextColor(INK);
+                sep.setBackgroundColor(LINE);
+                close.setBackground(touchCard(activity, CARD, BORDER, 17));
+                ((ImageView) close.getChildAt(0)).setColorFilter(INK_SUB);
+                applySystemBars(dialog.getWindow(), darkTheme);
+            };
+        }
         dialog.setEnterDurationMs(enterDurationMs);
         if (closeBtn != null) {
             closeBtn.setOnClickListener(v -> {
@@ -1336,6 +1383,11 @@ final class GardenUi {
         private long enterDurationMs;
         private long exitDurationMs = 250L;
         private Runnable onDismissStart;
+        private Runnable refreshPalette;
+
+        void refreshPalette() {
+            if (refreshPalette != null) refreshPalette.run();
+        }
         private boolean dismissStartFired;
         private boolean cancelableFlag = true;
         private boolean canceledOnTouchOutsideFlag = true;
@@ -1344,6 +1396,11 @@ final class GardenUi {
 
         AnimatedSheetDialog(Activity activity, View sheetView, boolean fromRight,
                             float heightRatio, float dimAlpha) {
+            this(activity, sheetView, fromRight, heightRatio, dimAlpha, false);
+        }
+
+        AnimatedSheetDialog(Activity activity, View sheetView, boolean fromRight,
+                            float heightRatio, float dimAlpha, boolean fullWidth) {
             super(activity);
             this.activity = activity;
             this.sheetView = sheetView;
@@ -1376,7 +1433,7 @@ final class GardenUi {
             int viewH = viewport != null ? viewport.getHeight() : 0;
             if (viewH <= 0) viewH = activity.getResources().getDisplayMetrics().heightPixels;
 
-            final int desiredW = Math.min(dp(activity, 420), Math.round(viewW * 0.88f));
+            final int desiredW = fullWidth ? FrameLayout.LayoutParams.MATCH_PARENT : Math.min(dp(activity, 420), Math.round(viewW * 0.88f));
             final int desiredH = Math.round(viewH * heightRatio);
             final int baseLeft = sheetView.getPaddingLeft();
             final int baseTop = sheetView.getPaddingTop();
@@ -1553,7 +1610,7 @@ final class GardenUi {
                     }
                     float startOffset = fromRight
                             ? Math.max(sheetView.getWidth(), dp(activity, 320))
-                            : Math.max(sheetView.getHeight(), dp(activity, 420));
+                            : sheetView.getHeight();
                     if (fromRight) sheetView.setTranslationX(startOffset);
                     else sheetView.setTranslationY(startOffset);
                     sheetView.setVisibility(View.VISIBLE);

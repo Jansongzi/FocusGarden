@@ -1,6 +1,7 @@
 package com.focusgarden.app;
 
 import android.Manifest;
+import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -28,7 +29,6 @@ import static com.focusgarden.app.GardenUi.*;
 final class EarlyWakeUi {
     static final int PERMISSION_REQUEST = 41;
     static final String OPEN_ACTION = "com.focusgarden.app.OPEN_EARLY_WAKE";
-    private static final int[] MARGINS = {5, 10, 15, 20, 30};
     private static final String[] WEEK_DAYS = {"一", "二", "三", "四", "五", "六", "日"};
 
     private final MainActivity activity;
@@ -44,10 +44,16 @@ final class EarlyWakeUi {
     private CapsuleBar taskProgressBar;
     private TextView taskButton;
     private TextView statusBanner;
+    private LinearLayout fixedCard;
+    private TextView fixedBadge;
+    private TextView fixedDesc;
+    private TextView fixedButton;
     private LinearLayout tomorrowCard;
     private TextView tomorrowBadge;
     private TextView tomorrowDesc;
+    private LinearLayout overrideList;
     private TextView planButton;
+    private TextView pickDateButton;
     private LinearLayout weekSection;
     private LinearLayout weekWrap;
     private LinearLayout historySection;
@@ -100,8 +106,12 @@ final class EarlyWakeUi {
     static String caption(FocusState state, long now, ZoneId zone) {
         var plan = state.earlyWake.forAction(now, zone);
         if (plan == null) {
-            var tomorrow = state.earlyWake.on(EarlyWakeChallenge.date(now, zone).plusDays(1));
-            return tomorrow == null ? "前一天设置次日挑战" : "明日 " + clock(tomorrow.targetMinute) + " · 已锁定";
+            var tomorrow = state.earlyWake.effectivePlan(EarlyWakeChallenge.date(now, zone).plusDays(1));
+            if (tomorrow != null) {
+                boolean overridden = state.earlyWake.isOverridden(tomorrow.day);
+                return "明日 " + clock(tomorrow.targetMinute) + (overridden ? " · 已单独设置" : " · 固定时间");
+            }
+            return "设置固定早起或单日计划（" + EarlyWakeChallenge.targetRangeLabel() + "）";
         }
         return switch (plan.status(now)) {
             case WAITING -> time(plan.opensAt, plan.zone) + " 开始打卡";
@@ -133,7 +143,7 @@ final class EarlyWakeUi {
         if (status != null && isFailedStatus(status)) {
             return "今日挑战未达标 · 连续 " + streak + " 天";
         }
-        var tomorrow = state.earlyWake.on(today.plusDays(1));
+        var tomorrow = state.earlyWake.effectivePlan(today.plusDays(1));
         return "连续早起 " + streak + " 天" + (tomorrow != null ? " · 明日 " + clock(tomorrow.targetMinute) : "");
     }
 
@@ -146,9 +156,9 @@ final class EarlyWakeUi {
             int rew = EarlyWakeChallenge.rewardMinutes(todayPlan.marginMinutes);
             return todayPlan.status(now) == CLAIMED ? "已领 +" + rew + "分" : "达标 +" + rew + "分";
         }
-        var tomorrow = state.earlyWake.on(today.plusDays(1));
+        var tomorrow = state.earlyWake.effectivePlan(today.plusDays(1));
         if (tomorrow != null) return "明日 +" + EarlyWakeChallenge.rewardMinutes(tomorrow.marginMinutes) + "分";
-        return "最高 +30分";
+        return "奖励 +" + EarlyWakeChallenge.REWARD_MINUTES + "分";
     }
 
     static String cardScheduleLabel(FocusState state, long now, ZoneId zone) {
@@ -165,11 +175,12 @@ final class EarlyWakeUi {
                     break;
             }
         }
-        var tomorrow = state.earlyWake.on(EarlyWakeChallenge.date(now, zone).plusDays(1));
+        var tomorrow = state.earlyWake.effectivePlan(EarlyWakeChallenge.date(now, zone).plusDays(1));
         if (tomorrow != null) {
-            return "明日 " + clock(tomorrow.targetMinute) + " · ±" + tomorrow.marginMinutes + "分 · " + tomorrow.task.label;
+            String tag = state.earlyWake.isOverridden(tomorrow.day) ? "单独" : "固定";
+            return "明日 " + clock(tomorrow.targetMinute) + "（" + tag + "）· " + tomorrow.task.label;
         }
-        return "设置明日挑战 · 赢 10–30 分钟";
+        return "设置固定/明日早起 · 赢 " + EarlyWakeChallenge.REWARD_MINUTES + " 分钟";
     }
 
     static LinearLayout weekWakeStrip(Context context, FocusState state, LocalDate today, long now) {
@@ -177,7 +188,7 @@ final class EarlyWakeUi {
         LinearLayout strip = row(context);
         for (int i = 0; i < 7; i++) {
             LocalDate d = monday.plusDays(i);
-            var plan = state.earlyWake.on(d);
+            var plan = d.isAfter(today) ? state.earlyWake.effectivePlan(d) : state.earlyWake.on(d);
             var st = plan == null ? null : plan.status(now);
             boolean done = st != null && isSuccessStatus(st);
             boolean failed = st != null && isFailedStatus(st);
@@ -208,14 +219,12 @@ final class EarlyWakeUi {
         lastVisualKey = null;
         LinearLayout body = column(activity);
 
-        // 1. Sunrise hero matching Early Sleep hero proportions
+        // 1. Theme-harmonized morning hero matching Early Sleep hero proportions
         FrameLayout hero = new FrameLayout(activity);
-        hero.setBackground(cardBg(activity, AMBER_SOFT, BORDER, 18));
+        int heroStart = blendColor(BLUE, isDark() ? 0xFF161D17 : 0xFF2D3C2F, isDark() ? 0.55f : 0.14f);
+        int heroEnd = blendColor(BLUE, isDark() ? 0xFF2C3A2E : 0xFFF3F6EE, isDark() ? 0.20f : 0.24f);
+        hero.setBackground(gradientBg(activity, heroStart, heroEnd, 18));
         hero.setClipToOutline(true);
-        ImageView sunrise = new ImageView(activity);
-        sunrise.setImageResource(R.drawable.bg_wake_sunrise);
-        sunrise.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.addView(sunrise, -1, -1);
 
         LinearLayout heroContent = row(activity);
         heroContent.setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 14));
@@ -223,7 +232,7 @@ final class EarlyWakeUi {
         heroTitle = text(activity, "连续早起 0 天", 18, ON_ACCENT, true);
         heroText.addView(heroTitle);
         gap(heroText, 4);
-        heroSub = text(activity, "", 12, 0xFFFFF3DE, false);
+        heroSub = text(activity, "", 12, 0xE8F3F5EC, false);
         heroSub.setSingleLine(true);
         heroSub.setEllipsize(TextUtils.TruncateAt.END);
         heroText.addView(heroSub);
@@ -276,12 +285,37 @@ final class EarlyWakeUi {
         body.addView(activeCard, -1, -2);
         gap(body, 12);
 
-        // 3. Tomorrow plan card
+        // 3. Fixed daily early wake rule card
+        fixedCard = column(activity);
+        fixedCard.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
+        fixedCard.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
+        LinearLayout fixedHead = row(activity);
+        weight(fixedHead, text(activity, "固定早起时间", 14, INK, true));
+        fixedBadge = buildBadge(activity);
+        fixedHead.addView(fixedBadge);
+        fixedCard.addView(fixedHead);
+        gap(fixedCard, 6);
+
+        fixedDesc = text(activity, "", 12, INK_SUB, false);
+        fixedDesc.setLineSpacing(dp(activity, 3), 1.16f);
+        fixedCard.addView(fixedDesc, -1, -2);
+        gap(fixedCard, 12);
+
+        fixedButton = secondaryButton(activity, "设置固定时间");
+        fixedButton.setOnClickListener(v -> {
+            tapHaptic(v);
+            showFixedEditor();
+        });
+        fixedCard.addView(fixedButton, -1, -2);
+        body.addView(fixedCard, -1, -2);
+        gap(body, 12);
+
+        // 4. Tomorrow & per-day override card
         tomorrowCard = column(activity);
         tomorrowCard.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 16));
         tomorrowCard.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
         LinearLayout tomorrowHead = row(activity);
-        weight(tomorrowHead, text(activity, "明日早起计划", 14, INK, true));
+        weight(tomorrowHead, text(activity, "单日时间设置", 14, INK, true));
         tomorrowBadge = buildBadge(activity);
         tomorrowHead.addView(tomorrowBadge);
         tomorrowCard.addView(tomorrowHead);
@@ -290,18 +324,34 @@ final class EarlyWakeUi {
         tomorrowDesc = text(activity, "", 12, INK_SUB, false);
         tomorrowDesc.setLineSpacing(dp(activity, 3), 1.16f);
         tomorrowCard.addView(tomorrowDesc, -1, -2);
+
+        overrideList = column(activity);
+        overrideList.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(-1, -2);
+        ovLp.topMargin = dp(activity, 10);
+        tomorrowCard.addView(overrideList, ovLp);
         gap(tomorrowCard, 12);
 
-        planButton = secondaryButton(activity, "设置明日挑战");
+        LinearLayout dayActions = row(activity);
+        planButton = secondaryButton(activity, "设置明天");
         planButton.setOnClickListener(v -> {
             tapHaptic(v);
-            showPlanEditor();
+            ZoneId z = ZoneId.systemDefault();
+            showDayEditor(EarlyWakeChallenge.date(System.currentTimeMillis(), z).plusDays(1));
         });
-        tomorrowCard.addView(planButton, -1, -2);
+        weight(dayActions, planButton);
+        space(dayActions, 8);
+        pickDateButton = secondaryButton(activity, "选择日期");
+        pickDateButton.setOnClickListener(v -> {
+            tapHaptic(v);
+            pickFutureDate();
+        });
+        weight(dayActions, pickDateButton);
+        tomorrowCard.addView(dayActions, -1, -2);
         body.addView(tomorrowCard, -1, -2);
         gap(body, 14);
 
-        // 4. Week check-in strip
+        // 5. Week check-in strip
         weekSection = column(activity);
         weekSection.addView(text(activity, "本周打卡", 13, INK_SUB, true));
         gap(weekSection, 8);
@@ -322,7 +372,10 @@ final class EarlyWakeUi {
 
         panel = bottomSheet(activity, "早起挑战", null, body, true,
                 "早起挑战",
-                "前一天锁定次日起床时间、打卡窗口与清醒任务；次日在窗口内打卡并于 15 分钟内完成任务，即可手动领取 10–30 分钟自由时间。");
+                "可固定每日早起时间（" + EarlyWakeChallenge.targetRangeLabel()
+                        + "），也可单独调整未来某一天；次日在 ±" + EarlyWakeChallenge.DEFAULT_MARGIN
+                        + " 分钟窗口内打卡并于 15 分钟内完成任务，即可手动领取 "
+                        + EarlyWakeChallenge.REWARD_MINUTES + " 分钟可用时长。");
         refresh(System.currentTimeMillis());
     }
 
@@ -346,14 +399,18 @@ final class EarlyWakeUi {
         boolean layFlat = state.isLayFlat();
         long pendingMs = state.pendingEarlyWakeMs(now, zone);
         int streak = wakeStreak(state, today, now);
-        var tomorrow = state.earlyWake.on(today.plusDays(1));
+        var fixed = state.earlyWake.fixedRule();
+        LocalDate tomorrowDay = today.plusDays(1);
+        var tomorrow = state.earlyWake.effectivePlan(tomorrowDay);
+        boolean tomorrowOverridden = state.earlyWake.isOverridden(tomorrowDay);
 
         MainActivity.setTextIfChanged(heroTitle, "连续早起 " + streak + " 天");
         String heroLine = plan != null
                 ? time(plan.opensAt, plan.zone) + "–" + time(plan.closesAt, plan.zone) + " · " + plan.task.label
                 : tomorrow != null
-                ? "明日 " + clock(tomorrow.targetMinute) + "（±" + tomorrow.marginMinutes + "分）· 已锁定"
-                : "前一天锁定次日计划 · 最高 +30 分";
+                ? "明日 " + clock(tomorrow.targetMinute) + (tomorrowOverridden ? "（单独）" : "（固定）") + " · " + tomorrow.task.label
+                : "早起范围 " + EarlyWakeChallenge.targetRangeLabel() + " · ±"
+                        + EarlyWakeChallenge.DEFAULT_MARGIN + "分 · +" + EarlyWakeChallenge.REWARD_MINUTES + " 分";
         MainActivity.setTextIfChanged(heroSub, heroLine);
 
         String badgeText;
@@ -389,8 +446,6 @@ final class EarlyWakeUi {
             taskProgressBar.setVisibility(View.VISIBLE);
             float progress = switch (plan.task) {
                 case WALK -> Math.max(0.06f, (float) plan.steps / EarlyWakeChallenge.GOAL_STEPS);
-                case CONFIRM -> Math.max(0.06f, Math.min(1f,
-                        (float) (now - plan.checkedInAt) / EarlyWakeChallenge.CONFIRM_DELAY));
                 case SCAN -> Math.max(0.06f, Math.min(1f,
                         (float) (plan.deadline() - now) / EarlyWakeChallenge.TASK_DURATION));
             };
@@ -399,11 +454,6 @@ final class EarlyWakeUi {
             switch (plan.task) {
                 case WALK -> detail += "\n从打卡后开始走动，系统会记录步数。";
                 case SCAN -> action = "扫描绑定的二维码";
-                case CONFIRM -> {
-                    enabled = now >= plan.checkedInAt + EarlyWakeChallenge.CONFIRM_DELAY;
-                    action = enabled ? "我已起床"
-                            : countdown(plan.checkedInAt + EarlyWakeChallenge.CONFIRM_DELAY - now) + " 后再确认";
-                }
             }
             detail += "\n任务剩余 " + countdown(plan.deadline() - now);
         } else {
@@ -461,38 +511,119 @@ final class EarlyWakeUi {
             MainActivity.setTextIfChanged(statusBanner, bTxt);
         }
 
+        fixedCard.setVisibility(locked ? View.GONE : View.VISIBLE);
         tomorrowCard.setVisibility(locked ? View.GONE : View.VISIBLE);
         weekSection.setVisibility(locked ? View.GONE : View.VISIBLE);
         historySection.setVisibility(locked ? View.GONE : View.VISIBLE);
 
         if (!locked) {
-            if (tomorrow != null) {
-                styleBadge(activity, tomorrowBadge, "已锁定", GREEN_SOFT, GREEN);
+            if (fixed != null) {
+                boolean pendingEffective = fixed.effectiveFrom.isAfter(today);
+                styleBadge(activity, fixedBadge,
+                        pendingEffective ? "明日起生效" : "每日 " + clock(fixed.targetMinute),
+                        GREEN_SOFT, GREEN);
+                var sample = fixed.planFor(tomorrowDay);
+                MainActivity.setTextIfChanged(fixedDesc,
+                        "每日 " + clock(fixed.targetMinute) + "（" + time(sample.opensAt, sample.zone) + "–"
+                                + time(sample.closesAt, sample.zone) + "）· " + fixed.task.label
+                                + "\n自 " + fixed.effectiveFrom.getMonthValue() + "月" + fixed.effectiveFrom.getDayOfMonth()
+                                + "日 起自动生效，可在下方单独调整某一天。");
+                MainActivity.setTextIfChanged(fixedButton, "修改固定时间");
+                fixedButton.setBackground(touchCard(activity, CARD, BORDER, 14));
+                fixedButton.setTextColor(INK);
+            } else {
+                styleBadge(activity, fixedBadge, "未设置", AMBER_SOFT, AMBER);
+                MainActivity.setTextIfChanged(fixedDesc,
+                        "设定固定时间后，明日起每日自动按该时间生成挑战（范围 "
+                                + EarlyWakeChallenge.targetRangeLabel() + "）。");
+                MainActivity.setTextIfChanged(fixedButton, "设置固定时间");
+                fixedButton.setBackground(touch(activity, BLUE, 14));
+                fixedButton.setTextColor(ON_ACCENT);
+            }
+
+            if (tomorrowOverridden && tomorrow != null) {
+                styleBadge(activity, tomorrowBadge, "明日已单独设", BLUE_SOFT, BLUE);
                 MainActivity.setTextIfChanged(tomorrowDesc,
-                        clock(tomorrow.targetMinute) + " 起床（" + time(tomorrow.opensAt, tomorrow.zone) + "–"
-                                + time(tomorrow.closesAt, tomorrow.zone) + "）\n"
-                                + tomorrow.task.label + " · 奖励 +" + EarlyWakeChallenge.rewardMinutes(tomorrow.marginMinutes) + " 分钟");
-                MainActivity.setTextIfChanged(planButton, "查看锁定详情");
+                        "明日 " + clock(tomorrow.targetMinute) + "（" + time(tomorrow.opensAt, tomorrow.zone) + "–"
+                                + time(tomorrow.closesAt, tomorrow.zone) + "）· " + tomorrow.task.label
+                                + " · +" + EarlyWakeChallenge.rewardMinutes(tomorrow.marginMinutes) + " 分钟");
+                MainActivity.setTextIfChanged(planButton, "修改明天");
+                planButton.setBackground(touchCard(activity, CARD, BORDER, 14));
+                planButton.setTextColor(INK);
+            } else if (tomorrow != null) {
+                styleBadge(activity, tomorrowBadge, "明日跟随固定", GREEN_SOFT, GREEN);
+                MainActivity.setTextIfChanged(tomorrowDesc,
+                        "明日将按固定时间 " + clock(tomorrow.targetMinute) + "（"
+                                + time(tomorrow.opensAt, tomorrow.zone) + "–"
+                                + time(tomorrow.closesAt, tomorrow.zone) + "）执行，也可单独调整。");
+                MainActivity.setTextIfChanged(planButton, "单独改明天");
                 planButton.setBackground(touchCard(activity, CARD, BORDER, 14));
                 planButton.setTextColor(INK);
             } else {
                 styleBadge(activity, tomorrowBadge, "待设置", AMBER_SOFT, AMBER);
                 MainActivity.setTextIfChanged(tomorrowDesc,
-                        "前一天锁定次日起床计划，次日按时打卡完成清醒任务即可领奖（10–30 分钟）。");
-                MainActivity.setTextIfChanged(planButton, "设置明日挑战");
+                        "暂未设置明日挑战。可单独设置明天或选择任意未来日期（"
+                                + EarlyWakeChallenge.targetRangeLabel() + "）。");
+                MainActivity.setTextIfChanged(planButton, "设置明天");
                 planButton.setBackground(touch(activity, BLUE, 14));
                 planButton.setTextColor(ON_ACCENT);
             }
 
+            var overrides = state.earlyWake.upcomingOverrides(today);
+            StringBuilder ovKey = new StringBuilder();
+            for (var o : overrides) {
+                ovKey.append(o.day).append(':').append(o.targetMinute).append(':').append(o.task.name()).append(';');
+            }
             String visualKey = today + "|" + (status == null ? "NONE" : status.name())
+                    + "|" + (fixed == null ? -1 : fixed.targetMinute)
+                    + "|" + (fixed == null ? "" : fixed.effectiveFrom)
                     + "|" + (tomorrow == null ? 0 : tomorrow.targetMinute)
+                    + "|" + tomorrowOverridden
+                    + "|" + ovKey
                     + "|" + pendingMs + "|" + streak + "|" + layFlat;
             if (!visualKey.equals(lastVisualKey)) {
                 lastVisualKey = visualKey;
+                rebuildOverrideList(overrides);
                 weekWrap.removeAllViews();
                 weekWrap.addView(weekWakeStrip(activity, state, today, now));
                 rebuildHistoryCard(today, now);
             }
+        }
+    }
+
+    private void rebuildOverrideList(java.util.List<EarlyWakeChallenge.Plan> overrides) {
+        overrideList.removeAllViews();
+        if (overrides.isEmpty()) {
+            overrideList.setVisibility(View.GONE);
+            return;
+        }
+        overrideList.setVisibility(View.VISIBLE);
+        overrideList.addView(text(activity, "已单独设置的未来日期", 11, MUTED, true));
+        gap(overrideList, 6);
+        int limit = Math.min(overrides.size(), 5);
+        for (int i = 0; i < limit; i++) {
+            var ov = overrides.get(i);
+            LinearLayout item = row(activity);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setBackground(touchCard(activity, CARD, BORDER, 12));
+            item.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9));
+            String dayStr = ov.day.getMonthValue() + "月" + ov.day.getDayOfMonth()
+                    + "日（周" + WEEK_DAYS[ov.day.getDayOfWeek().getValue() - 1] + "）";
+            LinearLayout left = column(activity);
+            left.addView(text(activity, dayStr + " · " + clock(ov.targetMinute), 13, INK, true));
+            gap(left, 2);
+            left.addView(text(activity, time(ov.opensAt, ov.zone) + "–" + time(ov.closesAt, ov.zone)
+                    + " · " + ov.task.label, 11, MUTED, false));
+            weight(item, left);
+            TextView editPill = buildBadge(activity);
+            styleBadge(activity, editPill, "调整", BLUE_SOFT, BLUE);
+            item.addView(editPill);
+            item.setOnClickListener(v -> {
+                tapHaptic(v);
+                showDayEditor(ov.day);
+            });
+            overrideList.addView(item, -1, -2);
+            if (i < limit - 1) gap(overrideList, 6);
         }
     }
 
@@ -561,9 +692,7 @@ final class EarlyWakeUi {
             return;
         }
         if (plan != null && plan.status(now) == WORKING) {
-            if (plan.task == EarlyWakeChallenge.Task.CONFIRM && plan.confirm(now, state.isLayFlat())) {
-                onChanged.run();
-            } else if (plan.task == EarlyWakeChallenge.Task.SCAN) {
+            if (plan.task == EarlyWakeChallenge.Task.SCAN) {
                 withTaskPermission(plan.task, () -> {
                     if (!activePanel() || plan.status(System.currentTimeMillis()) != WORKING) return;
                     scan("扫描绑定的二维码", plan, payload -> {
@@ -591,22 +720,70 @@ final class EarlyWakeUi {
         return activePanel() || (editor != null && editor.isShowing());
     }
 
-    private void showPlanEditor() {
+    private void pickFutureDate() {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         if (state.isSleepLocked(now, zone)) return;
-        LocalDate day = EarlyWakeChallenge.date(now, zone).plusDays(1);
-        var locked = state.earlyWake.on(day);
-        if (locked != null) {
-            infoDialog(activity, R.drawable.ic_clock, BLUE_SOFT, BLUE, "明日计划已锁定",
-                    planDetail(locked), "知道了");
+        LocalDate tomorrow = EarlyWakeChallenge.date(now, zone).plusDays(1);
+        DatePickerDialog picker = new DatePickerDialog(activity, (view, year, month, dayOfMonth) -> {
+            LocalDate picked = LocalDate.of(year, month + 1, dayOfMonth);
+            if (!picked.isAfter(EarlyWakeChallenge.date(System.currentTimeMillis(), zone))) {
+                toast("仅支持单独设置未开始的未来日期");
+                return;
+            }
+            showDayEditor(picked);
+        }, tomorrow.getYear(), tomorrow.getMonthValue() - 1, tomorrow.getDayOfMonth());
+        picker.getDatePicker().setMinDate(tomorrow.atStartOfDay(zone).toInstant().toEpochMilli());
+        picker.show();
+    }
+
+    private void showFixedEditor() {
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        if (state.isSleepLocked(now, zone)) return;
+        var current = state.earlyWake.fixedRule();
+        LocalDate previewDay = EarlyWakeChallenge.date(now, zone).plusDays(1);
+        int defaultTarget = current != null
+                ? current.targetMinute
+                : EarlyWakeChallenge.clampTargetMinute(state.sleepEnd);
+        EarlyWakeChallenge.Task defaultTask = current != null ? current.task : EarlyWakeChallenge.Task.WALK;
+        String defaultDigest = current != null ? current.qrDigest : "";
+        showScheduleEditor(true, previewDay, defaultTarget, defaultTask, defaultDigest, current != null);
+    }
+
+    private void showDayEditor(LocalDate day) {
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        if (state.isSleepLocked(now, zone)) return;
+        if (day == null || !day.isAfter(EarlyWakeChallenge.date(now, zone))) {
+            toast("仅支持单独设置未开始的未来日期");
             return;
         }
+        var existing = state.earlyWake.on(day);
+        var effective = state.earlyWake.effectivePlan(day);
         var previous = state.earlyWake.lastBefore(day);
-        int[] target = {previous == null ? FocusState.clampSleepEnd(state.sleepEnd) : previous.targetMinute};
-        int[] margin = {previous == null ? EarlyWakeChallenge.DEFAULT_MARGIN : previous.marginMinutes};
-        EarlyWakeChallenge.Task[] task = {previous == null ? EarlyWakeChallenge.Task.CONFIRM : previous.task};
-        String[] digest = {previous == null ? "" : previous.qrDigest};
+        int defaultTarget = effective != null
+                ? EarlyWakeChallenge.clampTargetMinute(effective.targetMinute)
+                : previous != null
+                ? EarlyWakeChallenge.clampTargetMinute(previous.targetMinute)
+                : EarlyWakeChallenge.clampTargetMinute(state.sleepEnd);
+        EarlyWakeChallenge.Task defaultTask = effective != null
+                ? effective.task
+                : previous != null ? previous.task : EarlyWakeChallenge.Task.WALK;
+        String defaultDigest = effective != null
+                ? effective.qrDigest
+                : previous != null ? previous.qrDigest : "";
+        showScheduleEditor(false, day, defaultTarget, defaultTask, defaultDigest, existing != null);
+    }
+
+    private void showScheduleEditor(boolean isFixed, LocalDate day, int initialTarget,
+                                    EarlyWakeChallenge.Task initialTask, String initialDigest,
+                                    boolean hasExisting) {
+        ZoneId zone = ZoneId.systemDefault();
+        int margin = EarlyWakeChallenge.DEFAULT_MARGIN;
+        int[] target = {EarlyWakeChallenge.clampTargetMinute(initialTarget)};
+        EarlyWakeChallenge.Task[] task = {initialTask};
+        String[] digest = {initialDigest == null ? "" : initialDigest};
 
         LinearLayout body = column(activity);
 
@@ -615,9 +792,17 @@ final class EarlyWakeUi {
         clockCard.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 16));
         clockCard.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
         LinearLayout clockHead = row(activity);
-        weight(clockHead, text(activity, "明日目标起床", 13, INK_SUB, true));
+        String dayTitle = isFixed
+                ? "固定每日早起（" + EarlyWakeChallenge.targetRangeLabel() + "）"
+                : day.getMonthValue() + "月" + day.getDayOfMonth() + "日（周"
+                        + WEEK_DAYS[day.getDayOfWeek().getValue() - 1] + "）· "
+                        + EarlyWakeChallenge.targetRangeLabel();
+        weight(clockHead, text(activity, dayTitle, 13, INK_SUB, true));
         TextView useWakeTime = buildBadge(activity);
-        styleBadge(activity, useWakeTime, "沿用作息 " + clock(state.sleepEnd), BLUE_SOFT, BLUE);
+        boolean sleepEndAllowed = EarlyWakeChallenge.isValidTargetMinute(state.sleepEnd);
+        styleBadge(activity, useWakeTime,
+                sleepEndAllowed ? "沿用作息 " + clock(state.sleepEnd) : "限制 " + EarlyWakeChallenge.targetRangeLabel(),
+                BLUE_SOFT, BLUE);
         clockHead.addView(useWakeTime);
         clockCard.addView(clockHead);
         gap(clockCard, 6);
@@ -634,14 +819,7 @@ final class EarlyWakeUi {
         body.addView(clockCard, -1, -2);
         gap(body, 14);
 
-        // 2. Check-in window & reward cards
-        body.addView(text(activity, "打卡窗口与对应奖励", 13, INK_SUB, true));
-        gap(body, 8);
-        LinearLayout marginRow = column(activity);
-        body.addView(marginRow, -1, -2);
-        gap(body, 14);
-
-        // 3. Awake task cards
+        // 2. Awake task cards
         body.addView(text(activity, "清醒任务", 13, INK_SUB, true));
         gap(body, 8);
         LinearLayout tasks = column(activity);
@@ -650,7 +828,7 @@ final class EarlyWakeUi {
         body.addView(bindCode, -1, -2);
         gap(body, 12);
 
-        // 4. Summary preview box
+        // 3. Summary preview box
         LinearLayout summaryBox = column(activity);
         summaryBox.setBackground(cardBg(activity, BLUE_SOFT, blueStroke(), 14));
         summaryBox.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
@@ -660,42 +838,31 @@ final class EarlyWakeUi {
         body.addView(summaryBox, -1, -2);
         gap(body, 12);
 
-        TextView save = primaryButton(activity, "确认并锁定");
+        TextView save = primaryButton(activity, isFixed ? "保存固定时间" : "保存此日设置");
         body.addView(save, -1, -2);
+
+        TextView removeBtn = null;
+        if (hasExisting) {
+            gap(body, 8);
+            String removeLabel = isFixed ? "关闭固定早起时间"
+                    : state.earlyWake.fixedRule() != null && state.earlyWake.fixedRule().appliesTo(day)
+                    ? "恢复跟随固定时间" : "取消此日计划";
+            removeBtn = secondaryButton(activity, removeLabel);
+            removeBtn.setTextColor(RED);
+            body.addView(removeBtn, -1, -2);
+        }
 
         Runnable[] render = new Runnable[1];
         render[0] = () -> {
             MainActivity.setTextIfChanged(bigClock, clock(target[0]));
-            var draft = new EarlyWakeChallenge.Plan(day, zone, target[0], margin[0], task[0], digest[0]);
-            summary.setText(planDetail(draft));
-
-            marginRow.removeAllViews();
-            LinearLayout options = row(activity);
-            for (int m : MARGINS) {
-                boolean active = m == margin[0];
-                LinearLayout cell = column(activity);
-                cell.setGravity(Gravity.CENTER);
-                cell.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 8));
-                cell.setBackground(active
-                        ? cardBg(activity, BLUE_SOFT, BLUE, 12)
-                        : touchCard(activity, SURFACE_SUBTLE, BORDER, 12));
-                TextView winTxt = text(activity, "±" + m + "分", 12, active ? BLUE : INK, true);
-                winTxt.setGravity(Gravity.CENTER);
-                TextView rewTxt = text(activity, "+" + EarlyWakeChallenge.rewardMinutes(m) + "分",
-                        10, active ? BLUE : MUTED, active);
-                rewTxt.setGravity(Gravity.CENTER);
-                cell.addView(winTxt);
-                gap(cell, 2);
-                cell.addView(rewTxt);
-                cell.setOnClickListener(v -> {
-                    tapHaptic(v);
-                    margin[0] = m;
-                    render[0].run();
-                });
-                if (options.getChildCount() > 0) space(options, 6);
-                weight(options, cell);
-            }
-            marginRow.addView(options);
+            var draft = new EarlyWakeChallenge.Plan(day, zone, target[0], margin, task[0], digest[0]);
+            String header = isFixed
+                    ? "自明日起每日生效 · 目标 " + clock(target[0])
+                            + "\n" + time(draft.opensAt, zone) + "–" + time(draft.closesAt, zone) + " 打卡"
+                            + "\n" + task[0].label + " · 奖励 " + EarlyWakeChallenge.REWARD_MINUTES + " 分钟"
+                            + "\n可随时单独调整某一天的时间"
+                    : planDetail(draft);
+            summary.setText(header);
 
             tasks.removeAllViews();
             for (var option : EarlyWakeChallenge.Task.values()) {
@@ -739,6 +906,10 @@ final class EarlyWakeUi {
         View.OnClickListener pickTime = v -> {
             tapHaptic(v);
             FocusSheets.pickSleepEndClock(activity, target[0], minute -> {
+                if (!EarlyWakeChallenge.isValidTargetMinute(minute)) {
+                    toast("早起时间需在 " + EarlyWakeChallenge.targetRangeLabel() + " 之间");
+                    return;
+                }
                 target[0] = minute;
                 render[0].run();
             });
@@ -747,7 +918,11 @@ final class EarlyWakeUi {
         editClockPill.setOnClickListener(pickTime);
         useWakeTime.setOnClickListener(v -> {
             tapHaptic(v);
-            target[0] = FocusState.clampSleepEnd(state.sleepEnd);
+            if (!EarlyWakeChallenge.isValidTargetMinute(state.sleepEnd)) {
+                toast("当前作息起床时间超出早起规则（" + EarlyWakeChallenge.targetRangeLabel() + "）");
+                return;
+            }
+            target[0] = state.sleepEnd;
             render[0].run();
         });
         bindCode.setOnClickListener(v -> withTaskPermission(EarlyWakeChallenge.Task.SCAN, () -> {
@@ -760,29 +935,56 @@ final class EarlyWakeUi {
             });
         }));
         render[0].run();
-        editor = bottomSheet(activity, "设置明日挑战", null, body, true,
-                "早起规则", "确认后锁定，明日按此计划执行。");
+        String sheetTitle = isFixed ? "固定早起时间" : "单独设置 · " + day.getMonthValue() + "月" + day.getDayOfMonth() + "日";
+        editor = bottomSheet(activity, sheetTitle, null, body, true,
+                "早起规则", "仅支持 " + EarlyWakeChallenge.targetRangeLabel() + " 内的时间；固定时间自明日起生效，未开始的未来日期可单独调整。");
+        if (removeBtn != null) {
+            removeBtn.setOnClickListener(v -> {
+                tapHaptic(v);
+                long now = System.currentTimeMillis();
+                if (isFixed) {
+                    state.earlyWake.clearFixedRule();
+                    toast("已关闭固定早起时间");
+                } else if (!state.earlyWake.clearDayPlan(day, now, ZoneId.systemDefault())) {
+                    toast("当天已开始或无单独设置");
+                    return;
+                } else {
+                    toast(state.earlyWake.fixedRule() != null ? "已恢复跟随固定时间" : "已取消该日早起计划");
+                }
+                editor.dismiss();
+                onChanged.run();
+                refresh(now);
+            });
+        }
         save.setOnClickListener(v -> {
-            if (!EarlyWakeChallenge.validSettings(target[0], margin[0], task[0], digest[0])) {
+            if (!EarlyWakeChallenge.isValidTargetMinute(target[0])) {
+                toast("早起时间需在 " + EarlyWakeChallenge.targetRangeLabel() + " 之间");
+                return;
+            }
+            if (!EarlyWakeChallenge.validSettings(target[0], margin, task[0], digest[0])) {
                 toast("请先绑定二维码");
                 return;
             }
             withTaskPermission(task[0], () -> {
                 if (editor == null || !editor.isShowing()) return;
-                confirmDialog(activity, R.drawable.ic_clock, BLUE_SOFT, BLUE, "锁定明日早起计划？",
-                        summary.getText().toString(), "再想想", "确认锁定", false, () -> {
-                            long confirmedAt = System.currentTimeMillis();
-                            if (state.isSleepLocked(confirmedAt, ZoneId.systemDefault())
-                                    || !state.earlyWake.lockPlan(day, target[0], margin[0], task[0],
-                                    task[0] == EarlyWakeChallenge.Task.SCAN ? digest[0] : "",
-                                    confirmedAt, ZoneId.systemDefault())) {
-                                toast("当前无法锁定这个日期的计划");
-                                return;
-                            }
-                            editor.dismiss();
-                            onChanged.run();
-                            refresh(confirmedAt);
-                        });
+                long confirmedAt = System.currentTimeMillis();
+                ZoneId z = ZoneId.systemDefault();
+                if (state.isSleepLocked(confirmedAt, z)) {
+                    toast("早睡锁机期间暂不可修改");
+                    return;
+                }
+                String qr = task[0] == EarlyWakeChallenge.Task.SCAN ? digest[0] : "";
+                boolean ok = isFixed
+                        ? state.earlyWake.setFixedRule(target[0], task[0], qr, confirmedAt, z)
+                        : state.earlyWake.setDayPlan(day, target[0], task[0], qr, confirmedAt, z);
+                if (!ok) {
+                    toast(isFixed ? "无法保存固定时间" : "仅支持单独设置未开始的未来日期");
+                    return;
+                }
+                editor.dismiss();
+                onChanged.run();
+                refresh(confirmedAt);
+                toast(isFixed ? "已保存固定早起时间（明日起生效）" : "已保存 " + day.getMonthValue() + "月" + day.getDayOfMonth() + "日早起时间");
             });
         });
     }
@@ -857,7 +1059,6 @@ final class EarlyWakeUi {
         return switch (task) {
             case WALK -> R.drawable.ic_steps;
             case SCAN -> R.drawable.ic_target;
-            case CONFIRM -> R.drawable.ic_check_circle;
         };
     }
 
@@ -865,7 +1066,6 @@ final class EarlyWakeUi {
         return switch (task) {
             case WALK -> "打卡后 15 分钟内走满 40 步自动完成";
             case SCAN -> "扫描提前绑定的远离床铺二维码";
-            case CONFIRM -> "打卡满 5 分钟后再次确认已起床";
         };
     }
 
@@ -878,6 +1078,14 @@ final class EarlyWakeUi {
     private static String time(long millis, ZoneId zone) {
         var t = Instant.ofEpochMilli(millis).atZone(zone);
         return clock(t.getHour() * 60 + t.getMinute());
+    }
+
+    private static int blendColor(int c1, int c2, float t) {
+        int a = Math.round(((c1 >>> 24) & 0xff) * (1f - t) + ((c2 >>> 24) & 0xff) * t);
+        int r = Math.round(((c1 >>> 16) & 0xff) * (1f - t) + ((c2 >>> 16) & 0xff) * t);
+        int g = Math.round(((c1 >>> 8) & 0xff) * (1f - t) + ((c2 >>> 8) & 0xff) * t);
+        int b = Math.round((c1 & 0xff) * (1f - t) + (c2 & 0xff) * t);
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private void toast(String message) {

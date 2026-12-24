@@ -196,6 +196,8 @@ final class AreaCheckInCheck {
         var valid = fix(0, 10, ELAPSED);
         var library = area.savePoint(null, "图书馆", 85, valid, ELAPSED);
         var gym = area.savePoint(null, "运动场", 160, valid, ELAPSED);
+        var cafe = area.savePoint(null, "咖啡馆", 120, valid, ELAPSED);
+        var dorm = area.savePoint(null, "宿舍", 100, valid, ELAPSED);
         equal(AreaCheckIn.Result.UNCERTAIN,
                 state.checkInArea(library, fix(70, 15, ELAPSED), ELAPSED, cutoff - 3000, ZONE));
         equal(AreaCheckIn.Result.OUTSIDE,
@@ -205,34 +207,39 @@ final class AreaCheckInCheck {
 
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(library, valid, ELAPSED, cutoff - 1000, ZONE));
         equal(AreaCheckIn.Result.ALREADY_CHECKED_IN, state.checkInArea(library, valid, ELAPSED, cutoff - 500, ZONE));
-        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(gym, valid, ELAPSED, cutoff - 1, ZONE));
-        equal(15 * MINUTE, state.redeemSummary(cutoff - 1, ZONE).areaMs());
+        equal(AreaCheckIn.Result.REWARDED, state.checkInArea(gym, valid, ELAPSED, cutoff - 1, ZONE));
+        equal(30 * MINUTE, state.redeemSummary(cutoff - 1, ZONE).areaMs());
         equal(0L, state.creditMs);
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(gym, valid, ELAPSED, cutoff, ZONE));
         equal(AreaCheckIn.Result.ALREADY_CHECKED_IN, state.checkInArea(gym, valid, ELAPSED, cutoff + 1, ZONE));
-        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(library, valid, ELAPSED, cutoff + 2, ZONE));
-        equal(30 * MINUTE, area.pendingMs());
-        equal(4, area.recent(5).size());
+        equal(AreaCheckIn.Result.REWARDED, state.checkInArea(library, valid, ELAPSED, cutoff + 2, ZONE));
+        equal(AreaCheckIn.Result.REWARDED, state.checkInArea(cafe, valid, ELAPSED, cutoff + 3, ZONE));
+        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(dorm, valid, ELAPSED, cutoff + 4, ZONE));
+        equal(75 * MINUTE, area.pendingMs());
+        equal(5, area.recent(5).size());
         equal(2, area.rewards().size());
+        equal(3, area.rewardSlotCountOn(FocusState.logicDate(cutoff, ZONE)));
 
         state.hiddenCards.add(AreaCheckIn.CARD_KEY);
-        equal(0L, state.claimAllRedeemable(cutoff + 2, ZONE).areaMs());
+        equal(0L, state.claimAllRedeemable(cutoff + 4, ZONE).areaMs());
         state.hiddenCards.remove(AreaCheckIn.CARD_KEY);
-        equal(30 * MINUTE, state.claimAllRedeemable(cutoff + 2, ZONE).areaMs());
-        equal(0L, state.claimAreaCheckIn(cutoff + 3, ZONE));
-        equal(30 * MINUTE, state.creditMs);
+        equal(75 * MINUTE, state.claimAllRedeemable(cutoff + 4, ZONE).areaMs());
+        equal(0L, state.claimAreaCheckIn(cutoff + 5, ZONE));
+        equal(75 * MINUTE, state.creditMs);
         equal(0L, area.pendingMs());
 
         equal(true, area.removePoint(gym));
         var replacement = area.savePoint(null, "重新建点", 200, valid, ELAPSED);
-        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(replacement, valid, ELAPSED, cutoff + 4, ZONE));
-        equal(0L, state.claimAllRedeemable(cutoff + 5, ZONE).areaMs());
+        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(replacement, valid, ELAPSED, cutoff + 6, ZONE));
+        equal(0L, state.claimAllRedeemable(cutoff + 7, ZONE).areaMs());
 
         long next = cutoff + 24 * 60 * MINUTE;
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(replacement, valid, ELAPSED, next, ZONE));
         equal(15 * MINUTE, state.claimAreaCheckIn(next + 1, ZONE));
-        equal(0L, state.claimAllRedeemable(next + 2, ZONE).areaMs());
-        equal(15 * MINUTE, state.creditMs);
+        equal(AreaCheckIn.Result.REWARDED, state.checkInArea(library, valid, ELAPSED, next + 2, ZONE));
+        equal(15 * MINUTE, state.claimAllRedeemable(next + 3, ZONE).areaMs());
+        equal(0L, state.claimAllRedeemable(next + 4, ZONE).areaMs());
+        equal(30 * MINUTE, state.creditMs);
     }
 
     private static void checkLayFlat() {

@@ -559,7 +559,10 @@ final class OrchardDoro {
             xRatio = clamp(targetXRatio, MIN_X, MAX_X);
             yRatio = clamp(targetYRatio, MIN_Y, MAX_Y);
             currentSpeed = 0f;
-            if (arriveWater) {
+            if (restOnArrival) {
+                restOnArrival = false;
+                nap();
+            } else if (arriveWater) {
                 faceTargetSpot(trees);
                 startWatering(3.4f + nextFloat() * 1.2f);
             } else if (arriveAdmire) {
@@ -641,6 +644,7 @@ final class OrchardDoro {
     }
 
     private void startHappy(float duration) {
+        restOnArrival = false;
         stopPour();
         action = Action.HAPPY;
         stateTimer = 0f;
@@ -851,11 +855,51 @@ final class OrchardDoro {
         return dx * dx + dy * dy <= r * r;
     }
 
+    private boolean restOnArrival;
+
+    void welcomeBack(List<TreeSpot> trees) {
+        if (action == Action.CARRIED) return;
+        stopPour();
+        if (trees.isEmpty()) {
+            nap();
+            return;
+        }
+        TreeSpot spot = trees.get(0);
+        planStandBesideSpot(0, spot.xRatio(), spot.groundYRatio(), false, false, false);
+        restOnArrival = true;
+        enterWalking();
+    }
+
+    private void nap() {
+        action = Action.RESTING;
+        stateTimer = 0f;
+        stateDuration = 5.5f;
+        restEmoteTimer = 0.8f;
+        currentSpeed = 0f;
+    }
+
+    void greetAt(float x, float y) {
+        stopPour();
+        targetXRatio = clamp(x, MIN_X, MAX_X);
+        targetYRatio = clamp(y, MIN_Y, MAX_Y);
+        targetTreeIndex = -1;
+        arriveWater = arriveAdmire = restOnArrival = false;
+        arriveHappy = true;
+        enterWalking();
+    }
+
+    void celebrateStreak() {
+        if (action == Action.CARRIED) return;
+        startHappy(2.8f);
+        burstEmotes(5);
+    }
+
     void triggerHappy() {
         startHappy(1.6f);
     }
 
     void startDrag() {
+        restOnArrival = false;
         stopPour();
         action = Action.CARRIED;
         targetTreeIndex = -1;
@@ -921,6 +965,7 @@ final class OrchardDoro {
     void commandGoTo(float px, float py, float viewW, float viewH,
                      List<TreeSpot> trees, boolean reducedMotion) {
         if (viewW <= 0f || viewH <= 0f) return;
+        restOnArrival = false;
         float tx = clamp(px / viewW, MIN_X, MAX_X);
         float ty = clamp(py / viewH, MIN_Y, MAX_Y);
         float rawX = px / viewW;
@@ -960,7 +1005,10 @@ final class OrchardDoro {
             yRatio = clamp(targetYRatio, MIN_Y, MAX_Y);
             facingScale = facingRight ? 1f : -1f;
             tapRippleActive = false;
-            if (arriveWater) {
+            if (restOnArrival) {
+                restOnArrival = false;
+                nap();
+            } else if (arriveWater) {
                 faceTargetSpot(safeTrees);
                 startWatering(3.6f);
             } else {

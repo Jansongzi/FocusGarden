@@ -67,7 +67,7 @@ public final class RuleLockCheck {
                 STEP_CONFIG, EARLY_SLEEP, ABSTINENCE, DEVICE_ADMIN), RuleLock.Preset.SPRINT.defaultItems);
         equal(14, RuleLock.Preset.STRICT.defaultDays);
         equal(EnumSet.allOf(RuleLock.Item.class), RuleLock.Preset.STRICT.defaultItems);
-        equal(20, RuleLock.Preset.STRICT.defaultItems.size());
+        equal(21, RuleLock.Preset.STRICT.defaultItems.size());
     }
 
     private static void checkStrengtheningAndExpiry() {

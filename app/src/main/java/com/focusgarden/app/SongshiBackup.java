@@ -43,7 +43,21 @@ public final class SongshiBackup {
     private static final String MIME = "application/octet-stream";
 
     record Restore(FocusState state, long capturedAt, File images) {}
-    private record BackupDocument(Uri uri, String name) {}
+    record BackupDocument(Uri uri, String name, long size) {
+        long createdAt() {
+            return Long.parseLong(name.substring(BACKUP_PREFIX.length(), BACKUP_PREFIX.length() + 13));
+        }
+    }
+
+    static String failureHint(Context context) {
+        return settings(context).getString("failureHint", "请检查目录权限、可用空间和网盘连接。");
+    }
+
+    static java.util.List<BackupDocument> recent(Context context, Uri tree) throws IOException {
+        var documents = listBackups(context.getContentResolver(), tree, DocumentsContract.getTreeDocumentId(tree), false);
+        documents.sort(Comparator.comparing(BackupDocument::name).reversed());
+        return documents.subList(0, Math.min(KEEP_COUNT, documents.size()));
+    }
 
     private SongshiBackup() {}
 
@@ -118,7 +132,7 @@ public final class SongshiBackup {
             SongshiBackupArchive.write(local, metadata, saved.imageDirectory());
             String treeId = DocumentsContract.getTreeDocumentId(tree);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId);
-            var existing = listBackups(resolver, tree, treeId);
+            var existing = listBackups(resolver, tree, treeId, true);
             String name = BACKUP_PREFIX + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 8);
             pending = DocumentsContract.createDocument(resolver, parent, MIME, name + ".pending");
             if (pending == null) throw new IOException("Cannot create backup file");
@@ -152,7 +166,13 @@ public final class SongshiBackup {
         } catch (IOException | JSONException | RuntimeException e) {
             Log.w(TAG, "Could not write backup", e);
             if (!Thread.currentThread().isInterrupted() && tree.equals(directory(context))) {
-                settings(context).edit().putBoolean("failed", true).apply();
+                String message = String.valueOf(e.getMessage());
+                String hint = e instanceof SecurityException ? "无法访问原目录，请重新选择备份目录。"
+                        : message.contains("ENOSPC") ? "可用空间不足，请腾出空间后重试。"
+                        : message.contains("publish") || message.contains("rotate")
+                        ? "目录不支持重命名或清理旧文件，请换用本机目录。"
+                        : "写入失败，请检查目录权限、剩余空间和网盘连接。";
+                settings(context).edit().putBoolean("failed", true).putString("failureHint", hint).apply();
             }
             return false;
         } finally {
@@ -161,24 +181,24 @@ public final class SongshiBackup {
         }
     }
 
-    private static ArrayList<BackupDocument> listBackups(ContentResolver resolver, Uri tree, String treeId)
+    private static ArrayList<BackupDocument> listBackups(ContentResolver resolver, Uri tree, String treeId, boolean cleanPending)
             throws IOException {
         var children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId);
         var backups = new ArrayList<BackupDocument>();
         var abandoned = new ArrayList<Uri>();
         String[] projection = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
         try (var cursor = resolver.query(children, projection, null, null, null)) {
             if (cursor == null) throw new IOException("Cannot list backup directory");
             while (cursor.moveToNext()) {
                 String name = cursor.getString(1);
                 if (name == null || DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) continue;
                 Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
-                if (BACKUP_NAME.matcher(name).matches()) backups.add(new BackupDocument(uri, name));
+                if (BACKUP_NAME.matcher(name).matches()) backups.add(new BackupDocument(uri, name, cursor.getColumnCount() < 4 || cursor.isNull(3) ? -1L : cursor.getLong(3)));
                 else if (TEMP_NAME.matcher(name).matches()) abandoned.add(uri);
             }
         }
-        for (Uri pending : abandoned) deleteDocument(resolver, pending);
+        if (cleanPending) for (Uri pending : abandoned) deleteDocument(resolver, pending);
         return backups;
     }
 

@@ -125,6 +125,81 @@ final class OrchardSceneView extends View {
     private boolean draggingDoro;
     private final int touchSlop;
 
+    private OrchardDoro guest;
+    private float guestAge;
+    private boolean met;
+    private boolean duetUnlocked;
+    private long nextSkyCheck;
+    private int hour;
+    private static long nextVisitMs;
+
+    private void beginVisit(long now) {
+        if (!useSharedGardener || RedeemUi.reducedMotion(getContext())) return;
+        var state = FocusStore.get(getContext()).state;
+        var prefs = getContext().getSharedPreferences("orchard_visits", Context.MODE_PRIVATE);
+        long prior = prefs.getLong("last", now);
+        duetUnlocked = state.bestDisciplinedStreak() >= 3;
+        boolean finished = state.totalDisciplineSessions > prefs.getInt("sessions", 0);
+        if (now < nextVisitMs && !finished) return;
+        var today = java.time.LocalDate.now();
+        boolean slept = state.earlySleepWakeDates.contains(today.toString())
+                && !today.toString().equals(prefs.getString("morning", ""));
+        var save = prefs.edit().putLong("last", now).putInt("sessions", state.totalDisciplineSessions);
+        if (slept) save.putString("morning", today.toString());
+        save.apply();
+        nextVisitMs = now + 30000;
+        if (finished) doro.triggerHappy();
+        else if (now - prior > 6 * 3600000L && !slept) {
+            doro.welcomeBack(doroTreeSpots);
+            return;
+        }
+        if (slept || (finished && duetUnlocked)) {
+            inviteFriend(slept);
+            nextFriendlyVisit = sceneTimeSec + 95f;
+        }
+    }
+
+    private void inviteFriend(boolean morning) {
+        guest = new OrchardDoro();
+        guest.gardener = OrchardDoro.Gardener.values()[(doro.gardener.ordinal() + (morning ? 1 : 2)) % 3];
+        guest.setSceneSize(getWidth(), getHeight());
+        float side = doro.xRatio < 0.5f ? 1f : -1f;
+        guest.xRatio = side > 0 ? OrchardDoro.MAX_X : OrchardDoro.MIN_X;
+        guest.yRatio = doro.yRatio;
+        guest.greetAt(doro.xRatio + side * 0.24f, doro.yRatio);
+        guestAge = 0;
+        met = false;
+    }
+
+    private void updateFriend(float dt, boolean reduced) {
+        if (reduced || draggingDoro) {
+            guest = null;
+            return;
+        }
+        if (guest == null) {
+            if (useSharedGardener && sceneTimeSec > 5f && sceneTimeSec >= nextFriendlyVisit
+                    && doro.action == OrchardDoro.Action.IDLE) {
+                nextFriendlyVisit = sceneTimeSec + 95f;
+                inviteFriend(((int)sceneTimeSec & 1) == 0);
+            }
+            return;
+        }
+        guestAge += dt;
+        guest.update(dt, java.util.Collections.emptyList(), false);
+        if (!met && guest.action == OrchardDoro.Action.HAPPY) {
+            met = true;
+            doro.facingRight = guest.xRatio > doro.xRatio;
+            guest.facingRight = !doro.facingRight;
+            if (duetUnlocked) {
+                guest.celebrateStreak();
+                doro.celebrateStreak();
+            } else doro.triggerHappy();
+            guestAge = duetUnlocked ? 4f : 5f;
+        }
+        if (guestAge > 7f) guest = null;
+    }
+
+    private static float nextFriendlyVisit = 45f;
     private boolean frameScheduled;
     private long lastTickMs;
     private float sceneTimeSec;
@@ -143,7 +218,10 @@ final class OrchardSceneView extends View {
         float motionDt = doro.frontFacing() ? Math.min(0.15f, elapsed) : dt;
         int steps = (int) Math.ceil(motionDt / 0.05f);
         boolean reduced = RedeemUi.reducedMotion(getContext());
-        for (int i = 0; i < steps; i++) doro.update(motionDt / steps, doroTreeSpots, reduced);
+        for (int i = 0; i < steps; i++) {
+            doro.update(motionDt / steps, doroTreeSpots, reduced);
+            updateFriend(motionDt / steps, reduced);
+        }
         invalidate();
         syncAnimationLoop();
     };
@@ -304,6 +382,9 @@ final class OrchardSceneView extends View {
             doro.setSceneSize(getWidth(), getHeight());
         }
         lastTickMs = System.currentTimeMillis();
+        post(() -> {
+            if (isAttachedToWindow()) beginVisit(System.currentTimeMillis());
+        });
         syncAnimationLoop();
     }
 
@@ -352,11 +433,20 @@ final class OrchardSceneView extends View {
         float h = getHeight();
         if (w <= 0f || h <= 0f) return;
 
-        boolean dark = isDark();
+        long wallNow = System.currentTimeMillis();
+        if (wallNow >= nextSkyCheck || wallNow < nextSkyCheck - 60000) {
+            nextSkyCheck = wallNow + 60000;
+            hour = java.time.LocalTime.now().getHour();
+        }
+        boolean dark = hour < 6 || hour >= 19;
         boolean reduced = RedeemUi.reducedMotion(getContext());
 
         // 1. Japanese journal flat-outline meadow backdrop
         JournalOrchardArt.drawOrchardBackdrop(canvas, w, h, dark, sceneTimeSec, reduced);
+
+        if (hour >= 6 && hour < 9) canvas.drawColor(0x19ffce81);
+        else if (hour >= 17 && hour < 19) canvas.drawColor(0x35ff9363);
+        else if (isDark() && !dark) canvas.drawColor(0x35203440);
 
         // 2. Empty seed plot vignette when no active abstinence exists
         if (placed.isEmpty()) {
@@ -380,6 +470,13 @@ final class OrchardSceneView extends View {
         }
         if (!doroDrawn) {
             OrchardDoroArt.drawDoro(getContext(), canvas, doro, w, h, dark);
+        }
+
+        if (guest != null && !reduced) {
+            int alpha = (int) (255 * Math.min(1f, Math.max(0f, Math.min(guestAge, 7f - guestAge) * 3)));
+            int saved = alpha == 255 ? -1 : canvas.saveLayerAlpha(0, 0, w, h, alpha);
+            OrchardDoroArt.drawDoro(getContext(), canvas, guest, w, h, dark);
+            if (saved >= 0) canvas.restoreToCount(saved);
         }
 
         // 4. Subtle drifting pollen dots (day) / twinkling stars (night) & breeze leaves

@@ -80,7 +80,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private final Handler main = new Handler(Looper.getMainLooper());
     private int tab;
     private int rulesParentTab;
-    private boolean rulesFromSettings;
+    private FocusSheets.SettingsMenu settingsMenu;
+    private LinearLayout settingsRules;
+    private Dialog settingsRulesDialog;
     private UpdatePanel updatePanel;
     private int pendingSubTabDir;
     private int ruleCategory;
@@ -137,6 +139,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private FrameLayout homeFloatingSettings;
     private TextView homeVaultBig;
     private TextView homeCreditBig;
+    private TextView pendingHint, resetHint, backupHint;
+    private Dialog quickSetup;
+    private String guardState = "";
+    private long nextGuardCheck;
+    private long nextBalanceCheck;
     private TextView homeCreditUnit;
     private ImageView homeCreditEditIcon;
     private TextView homeLimitedSub;
@@ -172,6 +179,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private TextView redeemToggleAllBtn;
     private final List<RedeemUi.AccordionHandle> redeemAccordions = new ArrayList<>();
     private final Map<String, RedeemUi.Pressable3DButton> redeemCardBtns = new LinkedHashMap<>();
+    private ScreenRestUi restCard;
     private final Map<String, TextView> redeemCardSubs = new LinkedHashMap<>();
     private boolean redeemClaimInFlight;
     private Runnable redeemSettleRunnable;
@@ -244,6 +252,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
         @Override public void run() {
             long now = System.currentTimeMillis();
             TimerReceiver.advance(MainActivity.this, now);
+            if ((tab == 0 || settingsMenu != null || settingsRules != null || livePermissionWizard != null || liveKeepAliveSheet != null)
+                    && android.os.SystemClock.elapsedRealtime() >= nextGuardCheck) {
+                nextGuardCheck = android.os.SystemClock.elapsedRealtime() + 5000;
+                KeepAliveManager.refreshStatusAsync(MainActivity.this, snap -> {
+                    if (!resumed || isDestroyed() || isFinishing() || snap.guardLabel().equals(guardState)) return;
+                    if (livePermissionWizard != null && livePermissionWizard.isShowing()) livePermissionWizard.refresh();
+                    if (liveKeepAliveSheet != null && liveKeepAliveSheet.isShowing()) liveKeepAliveSheet.refresh();
+                    refreshSettings();
+                    if (activeSpotlight == null) redraw();
+                });
+            }
             String logicToday = FocusState.date(now, ZoneId.systemDefault());
             if (applyTheme(MainActivity.this, state.themeMode, state.effectiveColorTheme())) {
                 render();
@@ -268,6 +287,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     void applyThemeNow() {
         applyTheme(this, state.themeMode, state.effectiveColorTheme());
         render();
+        refreshSettings();
     }
 
     int getTimerTabMode() {
@@ -295,7 +315,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (saved != null) {
             tab = saved.getInt("tab", 0);
             rulesParentTab = saved.getInt("rulesParentTab", 0);
-            rulesFromSettings = saved.getBoolean("rulesFromSettings");
             ruleCategory = saved.getInt("ruleCategory");
             dayOffset = saved.getInt("dayOffset");
             insightsMode = saved.getInt("insightsMode");
@@ -344,7 +363,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         backupUi.saveInstance(out);
         out.putInt("tab", tab);
         out.putInt("rulesParentTab", rulesParentTab);
-        out.putBoolean("rulesFromSettings", rulesFromSettings);
         out.putInt("ruleCategory", ruleCategory);
         out.putInt("dayOffset", dayOffset);
         out.putInt("insightsMode", insightsMode);
@@ -399,7 +417,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (livePermissionWizard != null && livePermissionWizard.isShowing()) {
                 livePermissionWizard.refresh();
             }
-            if (resumed && tab <= 1 && snap.accOk() != lastAccessibilityEnabled) redraw();
+            if (resumed && !snap.guardLabel().equals(guardState)) redraw();
         });
         updateDisciplineTimer(now);
         updateSleepLock(now);
@@ -466,6 +484,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     @Override protected void onDestroy() {
+        closeSettings();
+        if (quickSetup != null) {
+            quickSetup.setOnDismissListener(null);
+            quickSetup.dismiss();
+        }
         main.removeCallbacks(onboardingTrigger);
         if (activeSpotlight != null) {
             activeSpotlight.dismissWithoutFinish();
@@ -514,10 +537,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private void backToParent() {
         if (tab == RULES_PAGE) {
-            boolean reopenSettings = rulesFromSettings;
-            rulesFromSettings = false;
             switchTab(rulesParentTab);
-            if (reopenSettings) main.postDelayed(() -> openSettings(true), 50);
         } else {
             switchTab(0);
         }
@@ -750,6 +770,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         homeRuleLockCountdown = null;
         homeContentRoot = null;
         homeVaultBig = null;
+        pendingHint = resetHint = backupHint = null;
+        nextBalanceCheck = 0;
         homeCreditBig = null;
         homeCreditUnit = null;
         homeCreditEditIcon = null;
@@ -794,6 +816,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         wakeScheduleLabel = null;
         wakeWeekWrap = null;
         lastWakeWeekKey = null;
+        restCard = null;
         redeemCardSubs.clear();
         displayedVoucherClaimableMin = -1L;
         displayedVoucherEarnedMin = -1L;
@@ -1491,7 +1514,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         lastLogicDate = FocusState.today().toString();
         lastDisciplineSessions = state.totalDisciplineSessions;
-        lastAccessibilityEnabled = KeepAliveManager.cachedStatus(this).accOk();
+        var guard = KeepAliveManager.cachedStatus(this);
+        guardState = KeepAliveManager.hasSnapshot() ? guard.guardLabel() : "正在检测";
+        lastAccessibilityEnabled = guard.monitoring();
+        if (settingsRules != null) {
+            settingsRules.removeAllViews();
+            renderRules(settingsRules, true);
+        }
         switch (tab) {
             case RULES_PAGE -> rules();
             case REDEEM_PAGE -> redeem();
@@ -1543,10 +1572,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
         scheduleOnboardingCheck(340L);
     }
 
-    private void openRules(boolean fromSettings) {
-        rulesParentTab = tab;
-        rulesFromSettings = fromSettings;
-        switchTab(RULES_PAGE);
+    private void openRules() {
+        showSettingsRules();
     }
 
     // =========================================================================
@@ -1659,7 +1686,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         depositBtn.setActionListener(() -> {
             if (state.isLayFlat()) {
                 haptic(depositBtn, state.hapticFeedback, HapticKind.REJECT);
-                toast("躺平模式期间储蓄罐时长保持不变，明日 04:00 后恢复");
+                toast("躺平模式期间储蓄罐时长保持不变，" + FocusState.resetLabel() + "恢复");
                 return;
             }
             long nowClick = System.currentTimeMillis();
@@ -1712,7 +1739,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (RuleLockUi.rejectIfLocked(this, state, RuleLock.Item.VAULT_WITHDRAW)) return;
             if (state.isLayFlat()) {
                 haptic(withdrawBtn, state.hapticFeedback, HapticKind.REJECT);
-                toast("躺平模式期间储蓄罐时长保持不变，明日 04:00 后恢复");
+                toast("躺平模式期间储蓄罐时长保持不变，" + FocusState.resetLabel() + "恢复");
                 return;
             }
             long moved = state.withdrawFromVault(state.vaultStepMinutes * FocusState.MINUTE,
@@ -1758,7 +1785,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             homeCreditBig.setFontFeatureSettings("tnum");
             homeCreditUnit = text(this, "后重置恢复", 12, INK_SUB, false);
         } else {
-            homeCreditBig = text(this, shortMinutes(state.creditMs), 28, INK, true);
+            homeCreditBig = text(this, shortMinutes(state.creditMs), 32, BLUE, true);
             homeCreditBig.setFontFeatureSettings("tnum");
             homeCreditUnit = text(this, "分钟可用", 13, INK_SUB, false);
         }
@@ -1773,7 +1800,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             tapHaptic(v);
             FocusSheets.showBudgetDetailSheet(this, state, this::changed, () -> {
                 ruleCategory = 1;
-                openRules(false);
+                openRules();
             });
         });
         budgetTop.addView(creditTap);
@@ -1784,7 +1811,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         List<String> limitedPkgs = packagesForCategory(FocusState.Category.LIMITED);
         LinearLayout stripWrap = row(this);
         if (limitedPkgs.isEmpty()) {
-            TextView addHint = text(this, "+ 添加限制应用", 12, BLUE, true);
+            TextView addHint = text(this, "＋ 添加受限应用", 12, BLUE, true);
             addHint.setBackground(shape(this, BLUE_SOFT, 10));
             addHint.setPadding(dp(this, 10), dp(this, 5), dp(this, 10), dp(this, 5));
             stripWrap.addView(addHint);
@@ -1802,7 +1829,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         stripWrap.setOnClickListener(v -> {
             tapHaptic(v);
             ruleCategory = 1;
-            openRules(false);
+            openRules();
         });
         budgetTop.addView(stripWrap);
         budgetCard.addView(budgetTop);
@@ -1813,19 +1840,51 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 ? "躺平模式 · 受限额度放开，今日暂停兑换"
                 : "今日已使用 " + duration(day.limitedMs), 12, MUTED, false);
         weight(budgetSub, homeLimitedSub);
-        budgetSub.addView(text(this, layFlat ? "明日 04:00 恢复" : "共限制 " + limitedPkgs.size() + " 个应用",
-                12, layFlat ? PURPLE : MUTED, layFlat));
+        resetHint = text(this, layFlat ? FocusState.resetLabel() + "恢复"
+                : limitedPkgs.isEmpty() ? "尚未设置限制" : "共限制 " + limitedPkgs.size() + " 个应用",
+                12, layFlat ? PURPLE : MUTED, layFlat);
+        budgetSub.addView(resetHint);
         budgetCard.addView(budgetSub);
         budgetCard.setOnClickListener(v -> {
             tapHaptic(v);
             FocusSheets.showBudgetDetailSheet(this, state, this::changed, () -> {
                 ruleCategory = 1;
-                openRules(false);
+                openRules();
             });
         });
+        pendingHint = text(this, "", 13, BLUE, true);
+        pendingHint.setMinimumHeight(dp(this, 42));
+        pendingHint.setGravity(Gravity.CENTER_VERTICAL);
+        pendingHint.setOnClickListener(v -> {
+            tapHaptic(v);
+            if (state.redeemSummary(System.currentTimeMillis(), ZoneId.systemDefault()).totalMs() > 0)
+                switchTab(REDEEM_PAGE);
+            else confirmDisciplineStart(0, this::openStartedTimer);
+        });
+        budgetCard.addView(pendingHint);
         homeBudgetCard = budgetCard;
         content.addView(budgetCard);
         gap(content, 10);
+
+        if (!guardState.equals("守护正常")) {
+            LinearLayout warning = row(this);
+            warning.setMinimumHeight(dp(this, 46));
+            warning.setPadding(dp(this, 14), 0, dp(this, 14), 0);
+            warning.setBackground(touch(this, AMBER_SOFT, 15));
+            warning.addView(iconView(this, R.drawable.ic_shield, 18, AMBER));
+            space(warning, 8);
+            weight(warning, text(this, guardState, 13, INK, true));
+            warning.addView(text(this, "检查守护 ›", 13, AMBER, true));
+            warning.setOnClickListener(v -> openGuard());
+            content.addView(warning);
+            gap(content, 10);
+        }
+        backupHint = text(this, "上次备份失败，查看原因并重试 ›", 13, RED, true);
+        backupHint.setMinimumHeight(dp(this, 46));
+        backupHint.setGravity(Gravity.CENTER);
+        backupHint.setVisibility(View.GONE);
+        backupHint.setOnClickListener(v -> backupUi.showSettings(this::refreshSettings));
+        content.addView(backupHint);
 
         // 4. 目的模式卡 (Purpose Mode)
         LinearLayout soberCard = surfaceCard();
@@ -1867,32 +1926,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         homeDisciplineCardView = homeDisciplineCard();
         content.addView(homeDisciplineCardView);
         gap(content, 12);
-
-        if (!lastAccessibilityEnabled) {
-            LinearLayout perm = column(this);
-            perm.setBackground(cardBg(this, AMBER_SOFT, amberStroke(), 18));
-            perm.setPadding(dp(this, 15), dp(this, 14), dp(this, 15), dp(this, 14));
-            LinearLayout permRow = row(this);
-            permRow.addView(iconBadge(this, R.drawable.ic_shield, CARD, AMBER, 40, 20, 12));
-            space(permRow, 12);
-            LinearLayout permCopy = column(this);
-            permCopy.addView(titleWithInfo(this, "启用应用监测", 15, INK,
-                    "无障碍监测",
-                    "授权无障碍服务后，才可统计使用时长并执行锁定拦截。"));
-            weight(permRow, permCopy);
-            space(permRow, 10);
-            TextView openBtn = primaryButton(this, "去启用");
-            openBtn.setMinHeight(dp(this, 38));
-            openBtn.setContentDescription("打开无障碍设置");
-            openBtn.setOnClickListener(v -> {
-                tapHaptic(v);
-                accessibilityNotice();
-            });
-            permRow.addView(openBtn);
-            perm.addView(permRow);
-            content.addView(perm);
-            gap(content, 12);
-        }
 
         updateHomeLive();
     }
@@ -2158,6 +2191,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         wakeScheduleLabel = null;
         wakeWeekWrap = null;
         lastWakeWeekKey = null;
+        restCard = null;
         redeemCardSubs.clear();
 
         if (!state.hiddenCards.contains("apps")) {
@@ -2170,6 +2204,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
             View c = homeTimerCard(now, day);
             if (redeemCardsGuideTarget == null) redeemCardsGuideTarget = c;
             pages.addView(c);
+            gap(pages, 10);
+        }
+        if (!state.hiddenCards.contains(ScreenRest.KEY)) {
+            restCard = new ScreenRestUi(this, state, this::openGuard, this::changed);
+            var button = buildRedeemActionBtn(ScreenRest.KEY, () ->
+                    handleSingleRedeemClaim(ScreenRest.KEY, redeemCardBtns.get(ScreenRest.KEY), state::claimRest, null));
+            View card = wrapRedeemAccordionCard(ScreenRest.KEY, R.drawable.ic_moon, PURPLE_SOFT, PURPLE,
+                    "息屏奖励", restCard.subtitle, button, restCard.body, null);
+            if (redeemCardsGuideTarget == null) redeemCardsGuideTarget = card;
+            pages.addView(card);
             gap(pages, 10);
         }
         if (!state.hiddenCards.contains("sleep")) {
@@ -2212,7 +2256,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         manageBtn.setMinimumHeight(dp(this, 48));
         manageBtn.addView(iconView(this, R.drawable.ic_settings, 16, INK_SUB));
         space(manageBtn, 7);
-        manageBtn.addView(text(this, "添加和编辑卡片", 14, INK, true));
+        manageBtn.addView(text(this, "兑换页管理", 14, INK, true));
         manageBtn.setOnClickListener(v -> {
             tapHaptic(v);
             FocusSheets.showCardManager(this, state, this::changed);
@@ -2271,7 +2315,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (redeemClaimInFlight) return;
         if (state.isLayFlat()) {
             haptic(redeemOneClickBtn, state.hapticFeedback, HapticKind.REJECT);
-            toast("躺平模式当日无法兑换时间，明日 04:00 后恢复");
+            toast("躺平模式当日无法兑换时间，" + FocusState.resetLabel() + "恢复");
             return;
         }
         long now = System.currentTimeMillis();
@@ -2290,6 +2334,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         List<RedeemUi.Pressable3DButton> hitBtns = new ArrayList<>();
         if (result.learningMs() > 0L && redeemCardBtns.containsKey("apps")) hitBtns.add(redeemCardBtns.get("apps"));
         if (result.timerMs() > 0L && redeemCardBtns.containsKey("timer")) hitBtns.add(redeemCardBtns.get("timer"));
+        if (result.restMs() > 0L && redeemCardBtns.containsKey(ScreenRest.KEY)) hitBtns.add(redeemCardBtns.get(ScreenRest.KEY));
         if (result.sleepMs() > 0L && redeemCardBtns.containsKey("sleep")) hitBtns.add(redeemCardBtns.get("sleep"));
         if (result.wakeMs() > 0L && redeemCardBtns.containsKey("wake")) hitBtns.add(redeemCardBtns.get("wake"));
         if (result.areaMs() > 0L && redeemCardBtns.containsKey(AreaCheckIn.CARD_KEY)) {
@@ -2311,7 +2356,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (redeemClaimInFlight) return;
         if (state.isLayFlat()) {
             haptic(btn, state.hapticFeedback, HapticKind.REJECT);
-            toast("躺平模式当日无法兑换时间，明日 04:00 后恢复");
+            toast("躺平模式当日无法兑换时间，" + FocusState.resetLabel() + "恢复");
             return;
         }
         long now = System.currentTimeMillis();
@@ -2354,7 +2399,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (redeemVoucherCaptionTv != null) {
             setTextIfChanged(redeemVoucherCaptionTv, after.readySourceCount() > 0
                     ? after.readySourceCount() + " 项正向行为已产生奖励"
-                    : "奖励已存入今日可用时间 ✓");
+                    : "奖励已存入今日可用时长 ✓");
         }
 
         boolean reduced = RedeemUi.reducedMotion(this);
@@ -2519,7 +2564,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         iconsRow.addView(addApp);
         if (learning.isEmpty()) {
             space(iconsRow, 8);
-            iconsRow.addView(text(this, "添加学习应用", 12, MUTED, false));
+            TextView choose = text(this, "选择学习应用，积累时长", 12, BLUE, false);
+            choose.setOnClickListener(v -> addApp.performClick());
+            iconsRow.addView(choose);
         }
         iconsScroll.addView(iconsRow);
         weight(bottom, iconsScroll);
@@ -2530,7 +2577,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         manageApps.setOnClickListener(v -> {
             tapHaptic(v);
             ruleCategory = 0;
-            openRules(false);
+            openRules();
         });
         bottom.addView(manageApps);
         body.addView(bottom);
@@ -3009,7 +3056,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LinearLayout body = column(this);
         LinearLayout topInfo = row(this);
         weight(topInfo, titleWithInfo(this, "早起打卡与任务", 14, INK,
-                "早起挑战", "前一天锁定次日起床时间与清醒任务；次日在窗口内打卡并 15 分钟内完成任务，即可手动领取 10–30 分钟奖励。"));
+                "早起挑战", "可固定每日早起时间（" + EarlyWakeChallenge.targetRangeLabel()
+                        + "），也可单独修改未来某一天；次日在 ±" + EarlyWakeChallenge.DEFAULT_MARGIN
+                        + " 分钟窗口内打卡并 15 分钟内完成任务，即可手动领取 "
+                        + EarlyWakeChallenge.REWARD_MINUTES + " 分钟奖励。"));
         boolean hasReward = state.pendingEarlyWakeMs(now, zone) > 0L;
         TextView wakeTopSt = text(this, EarlyWakeUi.cardRewardBadge(state, now, zone),
                 12, hasReward ? GREEN : MUTED, hasReward);
@@ -3271,7 +3321,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         boolean ruleLockActive = state.isRuleLockActive(now);
         long lockFp = state.ruleLock.stateFingerprint(now);
         if ((homeRuleLockBanner != null && !ruleLockActive)
-                || (tab == RULES_PAGE && (rulesLockUntil != (ruleLockActive ? state.ruleLock.untilMs : 0L)
+                || ((tab == RULES_PAGE || settingsRules != null) && (rulesLockUntil != (ruleLockActive ? state.ruleLock.untilMs : 0L)
                         || rulesLockFingerprint != lockFp))) {
             redraw();
             return;
@@ -3306,6 +3356,16 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 setTextIfChanged(homeCreditBig, shortMinutes(state.creditMs));
                 setTextIfChanged(homeLimitedSub, "今日已使用 " + duration(day == null ? 0 : day.limitedMs));
             }
+        }
+
+        if (pendingHint != null && (now >= nextBalanceCheck || nextBalanceCheck - now > 2500)) {
+            nextBalanceCheck = now + 2500;
+            long pending = state.redeemSummary(now, zone).totalMs();
+            boolean showStart = state.creditMs == 0 && !layFlat && !state.active() && !state.offlineActive() && !sober;
+            pendingHint.setVisibility(pending > 0 || showStart ? View.VISIBLE : View.GONE);
+            setTextIfChanged(pendingHint, pending > 0 ? duration(pending) + " 待兑换    去领取 ›" : "开始自律正计时，赚取可用时长 ›");
+            if (layFlat) setTextIfChanged(resetHint, FocusState.resetLabel(now, zone) + "恢复");
+            backupHint.setVisibility(SongshiBackup.lastFailed(this) ? View.VISIBLE : View.GONE);
         }
 
         if (homeSoberBadge != null) {
@@ -3513,6 +3573,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     + " · 已兑 " + shortMinutes(todayStats.learningEarnedMs) + " 分");
             if (learningRedeemedLabel != null) setTextIfChanged(learningRedeemedLabel,
                     "已兑换 " + duration(todayStats.learningEarnedMs));
+            if (restCard != null) {
+                restCard.refresh(now, zone);
+                syncRedeemCardButton(ScreenRest.KEY, s.restMs(), layFlat);
+            }
             syncRedeemCardButton("timer", s.timerMs(), layFlat && state.offlineUnredeemedMs >= FocusState.MIN_OFFLINE_CLAIM_MS);
             syncRedeemCardButton("sleep", s.sleepMs(), layFlat && state.hasPendingEarlySleepReward(now, zone));
             TextView areaSub = redeemCardSubs.get(AreaCheckIn.CARD_KEY);
@@ -3604,25 +3668,49 @@ public final class MainActivity extends Activity implements SensorEventListener 
     // =========================================================================
     // TAB 1: 规则 (Apps & Rules)
     // =========================================================================
+    private void showSettingsRules() {
+        if (settingsRulesDialog != null && settingsRulesDialog.isShowing()) return;
+        settingsRules = column(this);
+        renderRules(settingsRules, true);
+        settingsRulesDialog = settingsPage(this, "应用规则", settingsRules, "应用规则",
+                "学习应用积累待兑换时长，所有受限应用共用今日可用时长。");
+        settingsRulesDialog.setOnDismissListener(d -> {
+            if (d != settingsRulesDialog) return;
+            settingsRulesDialog = null;
+            settingsRules = null;
+            refreshSettings();
+        });
+    }
+
     private void rules() {
+        renderRules(pages, false);
+    }
+
+    private void renderRules(LinearLayout pages, boolean nested) {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         rulesLockUntil = state.isRuleLockActive(now) ? state.ruleLock.untilMs : 0L;
         rulesLockFingerprint = state.ruleLock.stateFingerprint(now);
         boolean enabled = lastAccessibilityEnabled;
-        LinearLayout head = row(this);
-        FrameLayout back = topBarBtn(R.drawable.ic_chevron_right, INK,
-                rulesFromSettings ? "返回设置" : "返回首页", this::backToParent);
-        back.setScaleX(-1f);
-        head.addView(back);
-        space(head, 12);
         LinearLayout titleBox = column(this);
-        LinearLayout hRow = titleWithInfo(this, "应用规则", 26, INK,
-                "应用规则",
-                "学习应用积累待兑换时长，所有受限应用共用今日可用时长。");
-        if (Build.VERSION.SDK_INT >= 28) hRow.getChildAt(0).setAccessibilityHeading(true);
-        titleBox.addView(hRow);
-        gap(titleBox, 4);
+        if (nested) {
+            pages.addView(titleBox);
+        } else {
+            LinearLayout head = row(this);
+            FrameLayout back = topBarBtn(R.drawable.ic_chevron_right, INK,
+                    "返回首页", this::backToParent);
+            back.setScaleX(-1f);
+            head.addView(back);
+            space(head, 12);
+            LinearLayout hRow = titleWithInfo(this, "应用规则", 26, INK,
+                    "应用规则",
+                    "学习应用积累待兑换时长，所有受限应用共用今日可用时长。");
+            if (Build.VERSION.SDK_INT >= 28) hRow.getChildAt(0).setAccessibilityHeading(true);
+            titleBox.addView(hRow);
+            gap(titleBox, 4);
+            weight(head, titleBox);
+            pages.addView(head);
+        }
         LinearLayout statusPill = row(this);
         statusPill.setBackground(shape(this, enabled ? GREEN_SOFT : AMBER_SOFT, 10));
         statusPill.setPadding(dp(this, 10), dp(this, 4), dp(this, 10), dp(this, 4));
@@ -3630,15 +3718,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
         dot.setBackground(shape(this, enabled ? GREEN : AMBER, 4));
         statusPill.addView(dot, dp(this, 6), dp(this, 6));
         space(statusPill, 6);
-        statusPill.addView(text(this, enabled ? "应用监测已开启" : "未开启无障碍监测 · 点击授权", 11,
+        statusPill.addView(text(this, enabled ? "应用监测已开启" : guardState + " · 检查", 11,
                 enabled ? GREEN : AMBER, true));
         if (!enabled) statusPill.setOnClickListener(v -> {
             tapHaptic(v);
             accessibilityNotice();
         });
         titleBox.addView(statusPill, -2, -2);
-        weight(head, titleBox);
-        pages.addView(head);
         gap(pages, 16);
 
         int learningCount = 0;
@@ -3672,7 +3758,24 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     ruleCategory = idx;
                     redraw();
                 });
-        rulesGuideTarget = ruleTabs;
+        if (!nested) rulesGuideTarget = ruleTabs;
+        if (nested && !state.isGuideCompleted(FocusState.GUIDE_RULES)) {
+            LinearLayout tip = column(this);
+            tip.setBackground(shape(this, BLUE_SOFT, 14));
+            tip.setPadding(dp(this, 14), dp(this, 12), dp(this, 14), dp(this, 8));
+            tip.addView(text(this, "学习应用按使用时的比例累积待兑换时长。受限应用共用今日可用时长，用完后会被拦截。", 13, INK, false));
+            TextView done = text(this, "我知道了", 14, BLUE, true);
+            done.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            done.setMinimumHeight(dp(this, 40));
+            done.setOnClickListener(v -> {
+                state.markGuideCompleted(FocusState.GUIDE_RULES);
+                FocusStore.get(this).save();
+                tip.setVisibility(View.GONE);
+            });
+            tip.addView(done);
+            pages.addView(tip);
+            gap(pages, 8);
+        }
         pages.addView(ruleTabs);
         gap(pages, 12);
 
@@ -3689,7 +3792,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (!found) {
             LinearLayout empty = surfaceCard();
             empty.setGravity(Gravity.CENTER_HORIZONTAL);
-            empty.addView(text(this, ruleCategory == 0 ? "暂无学习应用" : "暂无受限应用", 16, INK, true));
+            empty.addView(text(this, ruleCategory == 0 ? "添加学习应用，积累待兑换时长" : "选一个想少用的应用，从这里开始", 14, INK, true));
             listSection.addView(empty);
             gap(listSection, 12);
         }
@@ -3770,7 +3873,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
         LinearLayout rates = surfaceCard();
         LinearLayout rateHead = row(this);
-        weight(rateHead, text(this, "模式切换", 16, INK, true));
+        weight(rateHead, text(this, "时间获取模式", 16, INK, true));
         int chipColor = layFlatMode ? PURPLE : indulgentMode ? AMBER : BLUE;
         int chipBg = layFlatMode ? PURPLE_SOFT : indulgentMode ? AMBER_SOFT : BLUE_SOFT;
         TextView modeChip = text(this, state.rateMode.label, 12, chipColor, true);
@@ -3780,7 +3883,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         rateHead.addView(modeChip);
         rates.addView(rateHead);
         gap(rates, 12);
-        TextView switchBtn = secondaryButton(this, "进入模式切换");
+        TextView switchBtn = secondaryButton(this, "切换获取模式");
         switchBtn.setSingleLine(true);
         switchBtn.setOnClickListener(v -> {
             tapHaptic(v);
@@ -3802,8 +3905,8 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 32, 15, 11));
         space(banner, 9);
         LinearLayout copy = column(this);
-        copy.addView(text(this, active ? "锁定模式生效中 · 已锁 " + state.ruleLock.lockedCount(now) + " 项"
-                : "锁定模式", 13, INK, true));
+        copy.addView(text(this, active ? "规则锁定生效中 · 已锁 " + state.ruleLock.lockedCount(now) + " 项"
+                : "规则锁定", 13, INK, true));
         gap(copy, 2);
         copy.addView(text(this, active ? "解锁于 " + RuleLockUi.formatUnlockTime(state.ruleLock.untilMs, zone)
                 : "选择到期前要锁定的规则", 11, MUTED, false));
@@ -4403,7 +4506,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     case "FOCUS", "OFFLINE" -> BLUE;
                     case "SIGN_IN" -> GREEN;
                     case "HABIT" -> GREEN;
-                    case "SLEEP", "DEBUG" -> PURPLE;
+                    case "SLEEP", "SCREEN_REST", "DEBUG" -> PURPLE;
                     case "SOBER", "RESET" -> CYAN;
                     case "REWARD" -> AMBER;
                     case "VAULT", "CONFIG" -> INK_SUB;
@@ -4413,7 +4516,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                     case "FOCUS", "OFFLINE" -> BLUE_SOFT;
                     case "SIGN_IN" -> GREEN_SOFT;
                     case "HABIT" -> GREEN_SOFT;
-                    case "SLEEP", "DEBUG" -> PURPLE_SOFT;
+                    case "SLEEP", "SCREEN_REST", "DEBUG" -> PURPLE_SOFT;
                     case "SOBER", "RESET" -> CYAN_SOFT;
                     case "REWARD" -> AMBER_SOFT;
                     case "VAULT", "CONFIG" -> SURFACE_SUBTLE;
@@ -4435,7 +4538,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
                 LinearLayout copy = column(this);
                 copy.addView(text(this, ev.title(), 14, INK, true));
-                if (!ev.detail().isEmpty()) copy.addView(text(this, ev.detail(), 11, MUTED, false));
+                if (!ev.detail().isEmpty()) {
+                    TextView detail = text(this, ev.detail(), 12, INK_SUB, false);
+                    detail.setMaxLines(1);
+                    detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    copy.addView(detail);
+                    row.setMinimumHeight(dp(this, 50));
+                    row.setOnClickListener(v -> infoDialog(this, R.drawable.ic_timeline, soft, accent, ev.title(),
+                            Instant.ofEpochMilli(ev.timeMs()).atZone(ZoneId.systemDefault()).toLocalDate() + "  " + hm + (ev.deltaMs() == 0 ? "" : "\n" +
+                            ("VAULT".equals(ev.type()) ? "可用时长变动 " : ev.deltaMs() > 0 ? "时间收入 " : "时间支出 ")
+                            + (ev.deltaMs() > 0 ? "+" : "−") + FocusState.timeLabel(ev.deltaMs())) + "\n\n" + ev.detail(), "知道了"));
+                }
                 weight(row, copy);
 
                 if (ev.deltaMs() != 0) {
@@ -4579,32 +4692,39 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    private void openSettings() {
-        openSettings(false);
+    private void refreshSettings() {
+        if (settingsMenu != null && !isFinishing() && !isDestroyed()) settingsMenu.refresh().run();
     }
 
-    private void openSettings(boolean fastEnter) {
-        Runnable reopenSettings = () -> {
-            if (!isFinishing() && !isDestroyed()) openSettings(true);
-        };
-        FocusSheets.showSettings(this, state, KeepAliveManager.cachedStatus(this), fastEnter,
-                () -> openRules(true),
-                () -> RuleLockUi.showLockModeSheet(this, state, this::changed, reopenSettings),
-                () -> liveKeepAliveSheet = FocusSheets.showKeepAliveSheet(
-                        this, state, this::changed, this::launchWallpaperPicker,
-                        this::pinWidget, this::addQuickTile, () -> {
-                            liveKeepAliveSheet = null;
-                            reopenSettings.run();
-                        }),
-                () -> FocusSheets.showGeneralSettings(this, state,
-                        () -> FocusSheets.showCardManager(this, state, this::changed),
-                        this::changed, reopenSettings),
-                () -> FocusSheets.showRateSettings(this, state, this::changed, reopenSettings),
-                () -> TimeShopUi.showTimeShopSheet(this, state, this::changed, reopenSettings),
-                () -> backupUi.showSettings(reopenSettings),
-                () -> FocusSheets.showDebugSheet(this, state, this::changed, reopenSettings),
-                () -> FocusSheets.showFeedbackSheet(this, reopenSettings),
-                () -> updatePanel.open(reopenSettings));
+    private void closeSettings() {
+        if (settingsRulesDialog != null) settingsRulesDialog.dismiss();
+        if (settingsMenu != null) settingsMenu.dialog().dismiss();
+    }
+
+    private void openGuard() {
+        if (liveKeepAliveSheet != null && liveKeepAliveSheet.isShowing()) return;
+        liveKeepAliveSheet = FocusSheets.showKeepAliveSheet(this, state, this::changed, this::launchWallpaperPicker, back -> {
+            liveKeepAliveSheet = null;
+            if (back) refreshSettings();
+        });
+    }
+
+    private void openSettings() {
+        if (settingsMenu != null && settingsMenu.dialog().isShowing()) return;
+        settingsMenu = FocusSheets.showSettings(this, state,
+                this::showSettingsRules,
+                () -> RuleLockUi.showLockModeSheet(this, state, this::changed, this::refreshSettings),
+                this::openGuard,
+                this::changed,
+                () -> FocusSheets.showRateSettings(this, state, this::changed, this::refreshSettings),
+                this::pinWidget, this::addQuickTile,
+                () -> backupUi.showSettings(this::refreshSettings),
+                () -> FocusSheets.showDebugSheet(this, state, this::changed, this::refreshSettings),
+                () -> FocusSheets.showFeedbackSheet(this, this::refreshSettings),
+                () -> updatePanel.open(this::refreshSettings), this::refreshSettings);
+        settingsMenu.dialog().setOnDismissListener(d -> {
+            if (settingsMenu != null && settingsMenu.dialog() == d) settingsMenu = null;
+        });
     }
 
     private void pinWidget() {
@@ -4771,7 +4891,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     private boolean isOnboardingActive() {
-        return (liveDisclaimerDialog != null && liveDisclaimerDialog.isShowing())
+        return (quickSetup != null && quickSetup.isShowing()) || (liveDisclaimerDialog != null && liveDisclaimerDialog.isShowing())
                 || (livePermissionWizard != null && livePermissionWizard.isShowing())
                 || activeSpotlight != null;
     }
@@ -4789,7 +4909,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private boolean hasPendingOnboardingForCurrentScreen() {
         if (state == null) return false;
         if (!state.isGuideCompleted(FocusState.GUIDE_DISCLAIMER)) return true;
-        if (!state.isGuideCompleted(FocusState.GUIDE_PERMS)) return true;
+        if (!state.isGuideCompleted(FocusState.GUIDE_PERMS) || !state.isGuideCompleted(FocusState.GUIDE_QUICK)) return true;
         return !state.isGuideCompleted(currentPageGuideKey());
     }
 
@@ -4811,7 +4931,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     void returnToHome() {
-        rulesFromSettings = false;
+        closeSettings();
         if (tab != 0) {
             activeSpotlightKey = null;
             activeSpotlightStep = 0;
@@ -4828,6 +4948,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     void openOnboardingPermissionWizard() {
+        closeSettings();
         if (state == null || isFinishing() || isDestroyed()) return;
         state.completedGuides.remove(FocusState.GUIDE_PERMS);
         FocusStore.get(this).save();
@@ -4841,6 +4962,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     void replayOnboardingFromStart() {
+        closeSettings();
         if (state == null || isFinishing() || isDestroyed()) return;
         state.resetAllGuides();
         state.markGuideCompleted(FocusState.GUIDE_DISCLAIMER);
@@ -4857,6 +4979,45 @@ public final class MainActivity extends Activity implements SensorEventListener 
             render();
         }
         scheduleOnboardingCheck(140L);
+    }
+
+    private void showQuickSetup() {
+        LinearLayout options = column(this);
+        String[] goals = {"少刷一会儿", "把学习换成休息时间", "规律作息", "戒掉一个习惯"};
+        String[] next = {"选择受限应用", "选择学习应用", "查看早睡设置", "去树园看看"};
+        int[] chosen = {-1};
+        for (int i = 0; i < goals.length; i++) {
+            int index = i;
+            LinearLayout line = row(this);
+            line.setMinimumHeight(dp(this, 58));
+            line.setBackground(touch(this, SURFACE_SUBTLE, 14));
+            line.setPadding(dp(this, 12), dp(this, 8), dp(this, 12), dp(this, 8));
+            weight(line, text(this, goals[i], 14, INK, true));
+            line.addView(text(this, next[i] + " ›", 12, BLUE, false));
+            line.setOnClickListener(v -> { chosen[0] = index; quickSetup.dismiss(); });
+            if (i > 0) gap(options, 8);
+            options.addView(line);
+        }
+        quickSetup = cardDialog(this, R.drawable.ic_target, BLUE_SOFT, BLUE, "想先从哪里开始？",
+                "选择一个目标，下一步由你确认。之后也可以在设置里重看引导。", options,
+                "跳过，自由探索", null, false, true, null);
+        quickSetup.setOnDismissListener(d -> {
+            quickSetup = null;
+            if (isFinishing() || isDestroyed() || isChangingConfigurations()) return;
+            state.markGuideCompleted(FocusState.GUIDE_QUICK);
+            if (state.setupStartedMs == 0 && !state.isGuideCompleted(FocusState.GUIDE_HOME)) state.setupStartedMs = System.currentTimeMillis();
+            if (chosen[0] >= 0) state.markGuideCompleted(FocusState.GUIDE_HOME);
+            FocusStore.get(this).save();
+            switch (chosen[0]) {
+                case 0, 1 -> {
+                    ruleCategory = chosen[0] == 1 ? 0 : 1;
+                    openRules();
+                }
+                case 2 -> FocusSheets.showEarlySleep(this, state, this::changed);
+                case 3 -> switchTab(ABSTINENCE_PAGE);
+                default -> scheduleOnboardingCheck(180);
+            }
+        });
     }
 
     private void maybeTriggerOnboarding() {
@@ -4894,6 +5055,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
 
+        if (!state.isGuideCompleted(FocusState.GUIDE_QUICK)) {
+            if (!state.isGuideCompleted(FocusState.GUIDE_HOME)) {
+                showQuickSetup();
+                return;
+            }
+            state.markGuideCompleted(FocusState.GUIDE_QUICK);
+            FocusStore.get(this).save();
+        }
         String pageKey = currentPageGuideKey();
         if (state.isGuideCompleted(pageKey)) return;
 
@@ -5065,7 +5234,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             }
             case "rules" -> {
                 openedAbstinenceDetailId = null;
-                if (tab != RULES_PAGE) openRules(false);
+                if (tab != RULES_PAGE) openRules();
             }
             default -> {}
         }

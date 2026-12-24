@@ -11,6 +11,7 @@ final class FocusBackupRestore {
         for (var entry : current.days.entrySet()) {
             var local = entry.getValue();
             var saved = restored.days.get(entry.getKey());
+            if (local.rest.claimed > (saved == null ? 0 : saved.rest.claimed)) return true;
             if (local.signedIn && (saved == null || !saved.signedIn)) return true;
             if (local.earnedMs > (saved == null ? 0L : saved.earnedMs)
                     || local.spentMs > (saved == null ? 0L : saved.spentMs)) return true;
@@ -21,10 +22,12 @@ final class FocusBackupRestore {
                 if (saved == null || !saved.events.contains(event)) return true;
             }
         }
-        for (var claim : current.areaCheckIn.rewards().entrySet()) {
-            var saved = restored.areaCheckIn.rewards().get(claim.getKey());
-            if (claim.getValue() == AreaCheckIn.Reward.CLAIMED && saved != AreaCheckIn.Reward.CLAIMED) return true;
-            if (claim.getValue() == AreaCheckIn.Reward.FROZEN && saved != AreaCheckIn.Reward.FROZEN) return true;
+        for (var entry : current.areaCheckIn.rewardEntries().entrySet()) {
+            var day = entry.getKey();
+            if (current.areaCheckIn.countOn(day, AreaCheckIn.Reward.CLAIMED)
+                    > restored.areaCheckIn.countOn(day, AreaCheckIn.Reward.CLAIMED)) return true;
+            if (current.areaCheckIn.countOn(day, AreaCheckIn.Reward.FROZEN)
+                    > restored.areaCheckIn.countOn(day, AreaCheckIn.Reward.FROZEN)) return true;
         }
         for (var plan : current.earlyWake.all()) {
             if (!plan.claimed) continue;

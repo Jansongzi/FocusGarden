@@ -293,19 +293,19 @@ final class AbstinenceUi {
         } else {
             if (state.isLayFlat()) {
                 haptic(hView, state.hapticFeedback, HapticKind.REJECT);
-                Toast.makeText(activity, "躺平模式当日无法兑换时间，明日 04:00 恢复",
+                Toast.makeText(activity, "躺平模式当日无法兑换时间，" + FocusState.resetLabel() + " 恢复",
                         Toast.LENGTH_SHORT).show();
                 return false;
             }
             if (state.remainingHabitCapMs(FocusState.logicDate(curNow, zone)) <= 0L) {
                 haptic(hView, state.hapticFeedback, HapticKind.REJECT);
-                Toast.makeText(activity, "今日戒断额度已满，明日 04:00 后可采摘",
+                Toast.makeText(activity, "今日戒断额度已满，" + FocusState.resetLabel() + "可采摘",
                         Toast.LENGTH_SHORT).show();
                 return false;
             }
             long gained = state.claimAbstinence(item.id, curNow, zone);
             if (gained <= 0L) return false;
-            rewardText = "+" + (gained / FocusState.MINUTE) + " 分钟可用时间";
+            rewardText = "+" + (gained / FocusState.MINUTE) + " 分钟可用时长";
         }
         FocusStore.get(activity).save();
         haptic(hView, state.hapticFeedback, HapticKind.CONFIRM);
@@ -1503,7 +1503,7 @@ final class AbstinenceUi {
         } else if (canClaim) {
             boolean blocked = state.isLayFlat() || capLeft <= 0L;
             String btnText = state.isLayFlat() ? "躺平模式今日暂停"
-                    : capLeft <= 0L ? "今日戒断额度已满（明日 04:00 后可领）"
+                    : capLeft <= 0L ? "今日戒断额度已满（" + FocusState.resetLabel() + "可领）"
                     : "立即领取 +" + Math.min(item.rewardMinutes, (int) (capLeft / FocusState.MINUTE)) + " 分钟";
             LinearLayout claimBtn = nookTactileButton(activity, btnText, R.drawable.ic_gift,
                     blocked ? nookSubtleColor() : GREEN,

@@ -55,8 +55,8 @@ final class FocusBackupCheck {
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(point, fix, 30000, RESET, ZONE));
         var pendingArea = FocusStore.encode(state);
         equal(15 * MINUTE, state.claimAreaCheckIn(RESET + 1, ZONE));
-        var plan = new EarlyWakeChallenge.Plan(LocalDate.of(2026, 11, 27), ZONE, 240, 15,
-                EarlyWakeChallenge.Task.WALK, "");
+        var plan = new EarlyWakeChallenge.Plan(LocalDate.of(2026, 11, 27), ZONE, 240,
+                EarlyWakeChallenge.DEFAULT_MARGIN, EarlyWakeChallenge.Task.WALK, "");
         plan.checkedInAt = RESET;
         plan.completedAt = RESET + 1;
         plan.steps = 40;
@@ -126,8 +126,12 @@ final class FocusBackupCheck {
         equal(AreaCheckIn.Result.ALREADY_CHECKED_IN,
                 restored.checkInArea(restored.areaCheckIn.point(point.id()), fix, 30000, RESET + 7, ZONE));
         var secondPoint = restored.areaCheckIn.savePoint(null, "自习室", 100, fix, 30000);
-        equal(AreaCheckIn.Result.RECORDED,
+        equal(AreaCheckIn.Result.REWARDED,
                 restored.checkInArea(secondPoint, fix, 30000, RESET + 8, ZONE));
+        equal(15 * MINUTE, restored.claimAreaCheckIn(RESET + 9, ZONE));
+        equal(true, FocusBackupRestore.rollsBackRewards(restored,
+                FocusStore.decodeBackup(new JSONObject(json).getJSONObject("state"), restoredImages.toFile()),
+                RESET + 5, 0));
         equal(false, restored.isDisciplineLocked(RESET + 7));
         equal(false, restored.soberActive(RESET + 7));
         equal(false, restored.isSleepLocked(RESET + 7, ZONE));

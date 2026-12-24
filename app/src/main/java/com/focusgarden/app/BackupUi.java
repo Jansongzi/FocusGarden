@@ -76,13 +76,32 @@ final class BackupUi {
             body.addView(text(activity, "上次成功备份 " + formatTime(lastSuccess), 13, MUTED, false));
         }
         gap(body, 12);
-        var folder = primaryButton(activity, directory == null ? "选择目录并开启" : "更换备份目录");
+        var history = column(activity);
+        var saveNow = primaryButton(activity, SongshiBackup.lastFailed(activity) ? "重试备份" : "立即备份");
+        if (directory != null) {
+            body.addView(text(activity, "保存位置 · " + DocumentsContract.getTreeDocumentId(directory), 13, INK_SUB, false));
+            gap(body, 6);
+            body.addView(text(activity, "约每小时自动保存，具体时间由系统调度。保留最近 3 份。", 12, MUTED, false));
+            if (SongshiBackup.lastFailed(activity)) {
+                gap(body, 8);
+                body.addView(text(activity, SongshiBackup.failureHint(activity), 13, RED, true));
+            }
+            gap(body, 14);
+            body.addView(saveNow);
+            gap(body, 8);
+        } else {
+            body.addView(text(activity, "选择一个本机文件夹，松时会定期保存规则、余额、挑战和自定义图片。", 14, INK_SUB, false));
+            gap(body, 12);
+        }
+        body.addView(text(activity, "备份未加密，可能包含打卡坐标。请避免使用公开或共享目录。", 12, INK_SUB, false));
+        gap(body, 12);
+        var folder = directory == null ? primaryButton(activity, "选择目录并开启") : secondaryButton(activity, "更换备份目录");
         var restore = secondaryButton(activity, store.state.isRuleLockActive(System.currentTimeMillis())
                 ? "锁定期间暂不可恢复" : "选择备份文件恢复");
         body.addView(folder);
         gap(body, 8);
         body.addView(restore);
-        Dialog sheet = bottomSheet(activity, "备份与恢复", null, body, true,
+        Dialog sheet = settingsPage(activity, "备份与恢复", body,
                 "备份说明", "最多保留最近 3 份自动备份。备份文件未加密，可能包含打卡点坐标、习惯记录和自定义图片，请妥善保管。");
         boolean[] suppressBack = {false};
         FocusSheets.attachReturn(sheet, activity, onBack, () -> suppressBack[0] || picking != 0);
@@ -93,6 +112,55 @@ final class BackupUi {
             if (pick(PICK_FILE)) sheet.dismiss();
         });
         if (directory != null) {
+            gap(body, 22);
+            body.addView(text(activity, "最近的备份", 16, INK, true));
+            gap(body, 8);
+            body.addView(history);
+            history.addView(text(activity, "正在读取目录…", 13, MUTED, false));
+            var app = activity.getApplicationContext();
+            SongshiBackup.IO.execute(() -> {
+                try {
+                    var docs = SongshiBackup.recent(app, directory);
+                    activity.runOnUiThread(() -> {
+                        if (!usable() || !sheet.isShowing()) return;
+                        history.removeAllViews();
+                        if (docs.isEmpty()) history.addView(text(activity, "这个目录里还没有松时备份", 13, MUTED, false));
+                        for (var doc : docs) {
+                            var item = row(activity);
+                            item.setMinimumHeight(dp(activity, 48));
+                            weight(item, text(activity, formatTime(doc.createdAt()), 13, INK, false));
+                            item.addView(text(activity, doc.size() < 0 ? "大小未知" :
+                                    android.text.format.Formatter.formatFileSize(activity, doc.size()), 13, INK_SUB, false));
+                            history.addView(item);
+                        }
+                    });
+                } catch (Exception e) {
+                    activity.runOnUiThread(() -> {
+                        if (!usable() || !sheet.isShowing()) return;
+                        history.removeAllViews();
+                        history.addView(text(activity, "无法读取备份列表，请检查目录是否仍可访问。", 13, RED, false));
+                    });
+                }
+            });
+            saveNow.setOnClickListener(v -> {
+                if (activity.imageImportInProgress()) {
+                    toast("图片仍在载入，请稍后备份");
+                    return;
+                }
+                saveNow.setEnabled(false);
+                saveNow.setText("正在保存…");
+                store.save();
+                SongshiBackup.IO.execute(() -> {
+                    boolean success = directory.equals(SongshiBackup.directory(app)) && SongshiBackup.backUp(app);
+                    activity.runOnUiThread(() -> {
+                        if (!usable() || !sheet.isShowing()) return;
+                        toast(success ? "备份已保存" : SongshiBackup.failureHint(activity));
+                        suppressBack[0] = true;
+                        sheet.dismiss();
+                        showSettings(onBack);
+                    });
+                });
+            });
             var turnOff = secondaryButton(activity, "关闭自动备份");
             gap(body, 8);
             body.addView(turnOff);
@@ -200,7 +268,10 @@ final class BackupUi {
     private void confirm(SongshiBackup.Restore backup) {
         staged = backup;
         prompt = confirmDialog(activity, R.drawable.ic_info, BLUE_SOFT, BLUE, "恢复这份备份？",
-                "备份于 " + formatTime(backup.capturedAt()) + "。恢复将替换当前数据。",
+                "备份于 " + formatTime(backup.capturedAt()) + "\n应用规则 " + backup.state().rules.size()
+                        + " 个 · 戒断挑战 " + backup.state().abstinences.size() + " 个"
+                        + "\n可用时长 " + duration(backup.state().creditMs) + " · 储蓄时长 " + duration(backup.state().vaultMs)
+                        + "\n\n恢复将替换当前数据。跨过 04:00 的可用时长会按规则重置。",
                 "取消", "恢复", false, () -> restore(backup));
         prompt.setOnDismissListener(d -> {
             if (staged != backup) return;

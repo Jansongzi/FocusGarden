@@ -16,7 +16,7 @@ import static com.focusgarden.app.DisciplineInsights.Range;
 
 final class InsightChart extends View {
     enum Metric {
-        DISCIPLINE("自律"), INCOME("收入"), EXPENSE("支出");
+        DISCIPLINE("自律"), INCOME("收入"), EXPENSE("支出"), SCREEN_REST("有效息屏");
         final String label;
         Metric(String label) { this.label = label; }
 
@@ -25,6 +25,7 @@ final class InsightChart extends View {
                 case DISCIPLINE -> GardenUi.BLUE;
                 case INCOME -> GardenUi.GREEN;
                 case EXPENSE -> GardenUi.AMBER;
+                case SCREEN_REST -> GardenUi.PURPLE;
             };
         }
 
@@ -33,6 +34,7 @@ final class InsightChart extends View {
                 case DISCIPLINE -> day.focusMs + day.offlineMs;
                 case INCOME -> day.earnedMs;
                 case EXPENSE -> day.spentMs;
+                case SCREEN_REST -> day.rest.effective;
             };
         }
     }
