@@ -147,6 +147,15 @@ final class FocusBackupCheck {
         equal(backgroundId, restored.sleepLockBackgroundId);
         equal(true, restored.enabledBlockAppearances.contains(scene));
 
+        // Backup metadata missing timerRotation must still parse safely and preserve legacy state.
+        JSONObject withoutRotation = new JSONObject(json);
+        withoutRotation.remove("timerRotation");
+        equal(true, withoutRotation.optJSONObject("timerRotation") == null);
+        FocusState noRotRestored = FocusStore.decodeBackup(withoutRotation.getJSONObject("state"), restoredImages.toFile());
+        equal(backgroundId, noRotRestored.focusTimerBackgroundId);
+        equal(backgroundId, noRotRestored.purposeTimerBackgroundId);
+        equal(backgroundId, noRotRestored.sleepLockBackgroundId);
+
         var older = FocusStore.decodeBackup(beforeReset, images.toFile());
         equal(true, older.gardenerCompanion);
         equal(FocusState.INDULGENT_DAILY_GOAL_MS, older.day(previousDate).indulgentEligibleEarnedMs);

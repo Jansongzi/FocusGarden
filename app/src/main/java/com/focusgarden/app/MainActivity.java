@@ -57,9 +57,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
     static final String EXTRA_CONFIRM_STOPWATCH = "com.focusgarden.app.CONFIRM_STOPWATCH";
     private static final int REQ_PICK_WALLPAPER = 31;
     private static final int REQ_PICK_BLOCK_IMAGE = 32;
-    private static final int REQ_PICK_FOCUS_BACKGROUND = 33;
-    private static final int REQ_PICK_PURPOSE_BACKGROUND = 34;
-    private static final int REQ_PICK_SLEEP_BACKGROUND = 35;
     private static final int RULES_PAGE = 1;
     private static final int ABSTINENCE_PAGE = 2;
     private static final int INSIGHTS_PAGE = 3;
@@ -200,8 +197,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private String requestedBlockImage;
     private String loadingBlockImage;
     private Runnable blockImageChanged;
-    private Runnable timerBackgroundChanged;
-    private boolean timerBackgroundBusy;
     private Boolean lastSoberBadgeActive;
     private Boolean lastStopwatchRunning;
     private Boolean lastHomeTimerActive;
@@ -579,38 +574,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (backupUi.handleResult(requestCode, resultCode, data)) return;
-        if (requestCode == REQ_PICK_FOCUS_BACKGROUND
-                || requestCode == REQ_PICK_PURPOSE_BACKGROUND
-                || requestCode == REQ_PICK_SLEEP_BACKGROUND) {
-            Runnable changed = timerBackgroundChanged;
-            timerBackgroundChanged = null;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-                timerBackgroundBusy = false;
-                return;
-            }
-            TimerAppearance.Mode mode = requestCode == REQ_PICK_FOCUS_BACKGROUND
-                    ? TimerAppearance.Mode.FOCUS
-                    : requestCode == REQ_PICK_PURPOSE_BACKGROUND
-                    ? TimerAppearance.Mode.PURPOSE
-                    : TimerAppearance.Mode.SLEEP;
-            var uri = data.getData();
-            var app = getApplicationContext();
-            timerBackgroundBusy = true;
-            new Thread(() -> {
-                String saved = mode.save(app, uri);
-                main.post(() -> {
-                    timerBackgroundBusy = false;
-                    if (isDestroyed() || isFinishing()) return;
-                    if (saved != null) {
-                        mode.useImported(app, state, saved);
-                        FocusStore.get(app).save();
-                        if (changed != null) changed.run();
-                    }
-                    toast(saved != null ? "已添加" + mode.label + "背景" : "无法读取该图片，请换一张重试");
-                });
-            }, "focus-timer-background").start();
-            return;
-        }
         if (requestCode == REQ_PICK_BLOCK_IMAGE) {
             String id = requestedBlockImage;
             requestedBlockImage = null;
@@ -644,28 +607,6 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
-    void pickTimerBackground(TimerAppearance.Mode mode, Runnable onChanged) {
-        if (timerBackgroundBusy) {
-            toast("正在载入图片");
-            return;
-        }
-        int requestCode = switch (mode) {
-            case FOCUS -> REQ_PICK_FOCUS_BACKGROUND;
-            case PURPOSE -> REQ_PICK_PURPOSE_BACKGROUND;
-            case SLEEP -> REQ_PICK_SLEEP_BACKGROUND;
-        };
-        timerBackgroundChanged = onChanged;
-        timerBackgroundBusy = true;
-        try {
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), requestCode);
-        } catch (android.content.ActivityNotFoundException e) {
-            timerBackgroundChanged = null;
-            timerBackgroundBusy = false;
-            toast("无法打开系统图片选择器");
-        }
-    }
-
     boolean pickBlockImage(String id, Runnable onFinished) {
         if (blockImageBusy()) {
             toast("正在载入图片");
@@ -689,7 +630,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     boolean imageImportInProgress() {
-        return timerBackgroundBusy || blockImageBusy();
+        return blockImageBusy();
     }
 
     private void finishBlockImageSelection() {

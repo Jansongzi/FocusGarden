@@ -226,7 +226,7 @@ public final class SongshiBackup {
             if (metadata.getInt("format") != FORMAT || capturedAt <= 0L) throw new IOException("Unsupported backup format");
             verifyImages(staged);
             FocusState restored = FocusStore.decodeBackup(metadata.getJSONObject("state"), staged);
-            TimerAppearance.stageRotation(context, staged, metadata.getJSONObject("timerRotation"));
+            TimerAppearance.stageRotation(context, staged, metadata.optJSONObject("timerRotation"));
             ready = true;
             return new Restore(restored, capturedAt, staged);
         } finally {

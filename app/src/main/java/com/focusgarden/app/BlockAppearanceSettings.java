@@ -106,7 +106,7 @@ final class BlockAppearanceSettings {
 
             if (!fullBuiltIns.isEmpty()) {
                 appendSection(activity, state, list, "全屏素材（系统自带）",
-                        "兼用于专注/自律计时背景及晚睡拦截", fullBuiltIns, grid, selected,
+                        "用于受限应用全屏拦截界面", fullBuiltIns, grid, selected,
                         onChanged, refreshRef[0]);
             }
             if (!squareBuiltIns.isEmpty()) {

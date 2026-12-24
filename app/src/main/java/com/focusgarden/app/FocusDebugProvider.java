@@ -640,6 +640,8 @@ public final class FocusDebugProvider extends ContentProvider {
                 if (cmd.has("vaultCardCollapsed")) state.vaultCardCollapsed = cmd.optBoolean("vaultCardCollapsed", state.vaultCardCollapsed);
                 if (cmd.has("floatingBall")) state.floatingBall = cmd.optBoolean("floatingBall", state.floatingBall);
                 if (cmd.has("guardSettingsDuringFocus")) state.guardSettingsDuringFocus = cmd.optBoolean("guardSettingsDuringFocus", state.guardSettingsDuringFocus);
+                if (cmd.has("gardenerCompanion")) state.gardenerCompanion = cmd.optBoolean("gardenerCompanion", state.gardenerCompanion);
+                if (cmd.has("orchardGardener")) state.setOrchardGardener(cmd.optString("orchardGardener", state.orchardGardener));
                 yield "功能开关已更新";
             }
             case "set_abstinence_progress" -> {
@@ -699,6 +701,14 @@ public final class FocusDebugProvider extends ContentProvider {
                     state.totalUrgeResistedCount = Math.max(0, cmd.optInt("totalUrgeResistedCount", 0));
                 }
                 yield "果园累计收获与抵御冲动次数已更新";
+            }
+            case "set_lock_scene_time" -> {
+                int minuteOfDay = cmd.optInt("minuteOfDay", -1);
+                OrchardLockTime.debugMinuteOfDay = (minuteOfDay >= 0 && minuteOfDay < 1440) ? minuteOfDay : -1;
+                yield OrchardLockTime.debugMinuteOfDay < 0
+                        ? "锁机场景时间已恢复为设备实时时间"
+                        : "锁机场景时间已设为 " + String.format(java.util.Locale.ROOT, "%02d:%02d",
+                                minuteOfDay / 60, minuteOfDay % 60);
             }
             default -> throw new IllegalArgumentException("未知调试指令: " + action);
         };

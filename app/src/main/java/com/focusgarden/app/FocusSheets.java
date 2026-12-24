@@ -110,24 +110,18 @@ final class FocusSheets {
     static FocusTimer showFocusTimer(MainActivity activity, FocusState state, Runnable onChanged) {
         Dialog dialog = new Dialog(activity, R.style.Theme_FocusGarden_Timer);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        TimerScene scene = new TimerScene(activity, TimerAppearance.Mode.FOCUS);
+        TimerScene scene = new TimerScene(activity, state, OrchardLockBackdropView.Mode.FOCUS);
         LinearLayout root = scene.layout;
 
         LinearLayout top = row(activity);
-        weight(top, text(activity, "自律模式", 24, TimerScene.TITLE, true));
-        LinearLayout lockStatus = TimerScene.lockStatus(activity, "锁机中");
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView topTitle = scene.trackPrimary(text(activity, "自律模式", 24, TimerScene.TITLE, true));
+        weight(top, topTitle);
+        LinearLayout lockStatus = scene.lockStatus("锁机中");
         top.addView(lockStatus);
         LinearLayout idleTools = row(activity);
-        FrameLayout appearance = iconBadge(activity, R.drawable.ic_wallpaper, TimerScene.CONTROL,
-                TimerScene.TITLE, 36, 18, 11);
-        TimerScene.markButton(appearance, "计时背景");
-        appearance.setOnClickListener(v -> {
-            tapHaptic(v);
-            TimerAppearance.showSettings(activity, scene::reloadBackground);
-        });
-        idleTools.addView(appearance);
-        space(idleTools, 8);
         FrameLayout close = iconBadge(activity, R.drawable.ic_close, TimerScene.CONTROL, TimerScene.TITLE, 36, 18, 11);
+        ImageView closeIcon = (ImageView) close.getChildAt(0);
         TimerScene.markButton(close, "关闭自律模式页面");
         close.setOnClickListener(v -> {
             if (!state.offlineActive() && !state.active()) dialog.dismiss();
@@ -138,7 +132,6 @@ final class FocusSheets {
 
         int[] mode = {state.offlineActive() ? 0 : state.active() ? 1 : activity.getTimerTabMode()};
         LinearLayout modeRow = row(activity);
-        modeRow.setBackground(cardBg(activity, TimerScene.CONTROL, TimerScene.STROKE, 14));
         modeRow.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
         TextView tabStopwatch = TimerScene.caption(activity, "正计时", 13);
         TextView tabCount = TimerScene.caption(activity, "倒计时", 13);
@@ -147,35 +140,49 @@ final class FocusSheets {
         space(modeRow, 4);
         weight(modeRow, tabCount);
         LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(-1, -2);
-        modeParams.topMargin = dp(activity, 12);
+        modeParams.topMargin = dp(activity, 10);
         root.addView(modeRow, modeParams);
+        scene.attachHeaderAnchor(top, modeRow);
 
-        LinearLayout body = scene.centerBody();
-        GardenerCompanion reader = state.gardenerCompanion
-                ? new GardenerCompanion(activity, state, GardenerCompanion.Scene.STUDY) : null;
-        if (reader != null) body.addView(reader, dp(activity, 126), dp(activity, 84));
-        TextView phase = TimerScene.caption(activity, "", 16);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = column(activity);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(0, dp(activity, 6), 0, dp(activity, 6));
+        scroll.addView(body, -1, -2);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        View topSpring = new View(activity);
+        body.addView(topSpring, new LinearLayout.LayoutParams(1, 0, 0.25f));
+
+        TextView phase = scene.trackSecondary(TimerScene.caption(activity, "", 16));
         body.addView(phase, -1, -2);
-        TextView clock = TimerScene.clock(activity, false);
-        body.addView(clock, -1, dp(activity, 112));
+        TextView clock = scene.trackPrimary(TimerScene.clock(activity, false));
+        body.addView(clock, -1, dp(activity, 92));
 
-        TextView reward = TimerScene.caption(activity, "", 15);
-        TextView detail = TimerScene.caption(activity, "", 13);
-        gap(body, 3);
+        TextView reward = scene.trackSecondary(TimerScene.caption(activity, "", 15));
+        TextView detail = scene.trackSecondary(TimerScene.caption(activity, "", 13));
+        gap(body, 2);
         body.addView(reward, -1, -2);
-        gap(body, 8);
+        gap(body, 4);
         body.addView(detail, -1, -2);
+
+        View sceneSpacer = scene.createSceneSpacer(160);
+        body.addView(sceneSpacer, new LinearLayout.LayoutParams(-1, dp(activity, 160), 1f));
+        scene.attachSceneAnchor(sceneSpacer, scroll);
 
         LinearLayout setupArea = column(activity);
         body.addView(setupArea, -1, -2);
         LinearLayout learningArea = column(activity);
         body.addView(learningArea, -1, -2);
 
+        gap(root, 6);
         int[] quoteOffset = {0};
-        TextView quote = TimerScene.caption(activity, "", 13);
-        quote.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8));
-        quote.setMinHeight(dp(activity, 40));
-        quote.setMaxLines(3);
+        TextView quote = scene.trackSecondary(TimerScene.caption(activity, "", 13));
+        quote.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
+        quote.setMinHeight(dp(activity, 36));
+        quote.setMaxLines(2);
         quote.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Runnable renderQuote = () -> {
             QuoteBank.Quote entry = QuoteBank.quoteForOffset(activity, quoteOffset[0]);
@@ -188,42 +195,67 @@ final class FocusSheets {
             renderQuote.run();
         });
         root.addView(quote, -1, -2);
-        gap(root, 9);
+        gap(root, 6);
 
         LinearLayout idleBtns = column(activity);
-        TextView startBtn = pillButton(activity, "", 0xffe6f1e8, 0xff14332a, 16, 46);
+        TextView startBtn = pillButton(activity, "", 0xFFFAE6C5, 0xFF29251F, 16, 46);
         idleBtns.addView(startBtn, -1, -2);
-        gap(idleBtns, 7);
-        TextView startHint = TimerScene.caption(activity, "", 12);
+        gap(idleBtns, 6);
+        TextView startHint = scene.trackSecondary(TimerScene.caption(activity, "", 12));
         idleBtns.addView(startHint, -1, -2);
         root.addView(idleBtns);
 
         LinearLayout runningCol = column(activity);
         TextView claimOfflineBtn = pillButton(activity, "", TimerScene.CONTROL, TimerScene.TITLE, 13, 40);
-        claimOfflineBtn.setBackground(touchCard(activity, TimerScene.CONTROL, TimerScene.STROKE, 13));
         runningCol.addView(claimOfflineBtn, -1, -2);
 
         LinearLayout runningBtns = row(activity);
         runningBtns.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-        TimerScene.Action pauseBtn = new TimerScene.Action(activity, R.drawable.ic_pause, "暂停", false);
-        TimerScene.Action endBtn = new TimerScene.Action(activity, R.drawable.ic_stop, "停止并结算", true);
-        runningBtns.addView(pauseBtn, dp(activity, 101), -2);
-        space(runningBtns, 24);
-        runningBtns.addView(endBtn, dp(activity, 101), -2);
+        TimerScene.Action pauseBtn = scene.trackAction(new TimerScene.Action(activity, R.drawable.ic_pause, "暂停", false));
+        TimerScene.Action endBtn = scene.trackAction(new TimerScene.Action(activity, R.drawable.ic_stop, "停止并结算", true));
+        runningBtns.addView(pauseBtn, dp(activity, 108), -2);
+        space(runningBtns, 28);
+        runningBtns.addView(endBtn, dp(activity, 108), -2);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
         actionParams.topMargin = dp(activity, 8);
         runningCol.addView(runningBtns, actionParams);
-        TextView countdownLock = TimerScene.caption(activity, "倒计时结束前不可停止", 13);
-        countdownLock.setPadding(0, dp(activity, 9), 0, dp(activity, 9));
+        TextView countdownLock = scene.trackSecondary(TimerScene.caption(activity, "倒计时结束前不可停止", 13));
+        countdownLock.setPadding(0, dp(activity, 10), 0, dp(activity, 10));
         runningCol.addView(countdownLock, -1, -2);
         root.addView(runningCol);
 
         Map<String, String> displayedApps = new LinkedHashMap<>();
         String[] lastLearningLabel = {null};
+        int[] lastAppTitleColor = {0};
         int[] lastModeTab = {-1};
         boolean[] showedActiveTimer = {false};
+
+        Runnable[] rebuildSetup = new Runnable[1];
+        Runnable applyPaletteToControls = () -> {
+            OrchardLockTime.Palette pal = scene.palette();
+            close.setBackground(touchCard(activity, pal.controlFill, pal.controlStroke, 11));
+            closeIcon.setColorFilter(pal.textPrimary);
+            modeRow.setBackground(cardBg(activity, pal.controlFill, pal.controlStroke, 14));
+            int activeTab = lastModeTab[0] >= 0 ? lastModeTab[0] : mode[0];
+            tabStopwatch.setBackground(activeTab == 0 ? shape(activity, pal.tabSelectedFill, 10) : null);
+            tabCount.setBackground(activeTab == 1 ? shape(activity, pal.tabSelectedFill, 10) : null);
+            tabStopwatch.setTextColor(activeTab == 0 ? pal.textPrimary : pal.textSecondary);
+            tabCount.setTextColor(activeTab == 1 ? pal.textPrimary : pal.textSecondary);
+            startBtn.setBackground(touchCard(activity, pal.pebblePause, pal.ink, 18));
+            startBtn.setTextColor(pal.pebbleIcon);
+            claimOfflineBtn.setBackground(touchCard(activity, pal.controlFill, pal.controlStroke, 13));
+            claimOfflineBtn.setTextColor(pal.textPrimary);
+        };
+        scene.setOnPaletteChanged(() -> {
+            applyPaletteToControls.run();
+            if (rebuildSetup[0] != null) rebuildSetup[0].run();
+            lastAppTitleColor[0] = 0; // force re-tint learning apps if phase changed
+        });
+
         Runnable refresh = () -> {
             long now = System.currentTimeMillis();
+            scene.refreshTime();
+            OrchardLockTime.Palette pal = scene.palette();
             boolean activeCountdown = state.active();
             boolean activeOffline = state.offlineActive();
             boolean active = activeCountdown || activeOffline;
@@ -238,14 +270,14 @@ final class FocusSheets {
             boolean locked = state.isDisciplineLocked(now);
             int effectiveMode = activeOffline ? 0 : activeCountdown ? 1 : mode[0];
 
-            if (reader != null) {
-                boolean resting = activeOffline ? state.offlinePaused() : activeCountdown && (state.inBreak || state.paused());
-                long elapsed = activeOffline ? state.offlineElapsed(now)
-                        : activeCountdown ? Math.max(0, state.phaseDuration - state.remaining(now)) : 0;
-                reader.study(active, resting, elapsed);
-            }
+            boolean resting = activeOffline ? state.offlinePaused() : activeCountdown && (state.inBreak || state.paused());
+            long elapsed = activeOffline ? state.offlineElapsed(now)
+                    : activeCountdown ? Math.max(0, state.phaseDuration - state.remaining(now)) : 0;
+            scene.backdrop.setModeState(active, resting, elapsed);
+
             modeRow.setVisibility(active ? View.GONE : View.VISIBLE);
             idleTools.setVisibility(active ? View.GONE : View.VISIBLE);
+            scene.refreshHeaderAnchor();
             idleBtns.setVisibility(active ? View.GONE : View.VISIBLE);
             lockStatus.setVisibility(locked ? View.VISIBLE : View.GONE);
             runningCol.setVisibility(active ? View.VISIBLE : View.GONE);
@@ -263,13 +295,16 @@ final class FocusSheets {
                     }
                 }
                 String label = locked ? "仅可使用学习应用" : "学习应用";
-                if (!label.equals(lastLearningLabel[0]) || !apps.equals(displayedApps)) {
+                if (!label.equals(lastLearningLabel[0]) || !apps.equals(displayedApps)
+                        || lastAppTitleColor[0] != pal.textPrimary) {
                     lastLearningLabel[0] = label;
+                    lastAppTitleColor[0] = pal.textPrimary;
                     displayedApps.clear();
                     displayedApps.putAll(apps);
                     learningArea.removeAllViews();
-                    gap(learningArea, 26);
-                    learningArea.addView(TimerScene.appShortcuts(activity, apps, label, "暂未添加学习应用", pkg -> {
+                    gap(learningArea, 10);
+                    learningArea.addView(TimerScene.appShortcuts(activity, apps, label, "暂未添加学习应用",
+                            pal.textPrimary, pal.textSecondary, pkg -> {
                         Intent launch = activity.getPackageManager().getLaunchIntentForPackage(pkg);
                         if (launch != null) {
                             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -282,18 +317,14 @@ final class FocusSheets {
             }
 
             if (lastModeTab[0] != effectiveMode) {
-                tabStopwatch.setBackground(effectiveMode == 0 ? shape(activity, 0x77d2eadb, 10) : null);
-                tabCount.setBackground(effectiveMode == 1 ? shape(activity, 0x77d2eadb, 10) : null);
-                tabStopwatch.setTextColor(effectiveMode == 0 ? TimerScene.TITLE : TimerScene.SECONDARY);
-                tabCount.setTextColor(effectiveMode == 1 ? TimerScene.TITLE : TimerScene.SECONDARY);
+                lastModeTab[0] = effectiveMode;
+                applyPaletteToControls.run();
                 tabStopwatch.setSelected(effectiveMode == 0);
                 tabCount.setSelected(effectiveMode == 1);
-                lastModeTab[0] = effectiveMode;
             }
 
             MainActivity.setTextIfChanged(startHint, MainActivity.disciplineStopHint(effectiveMode));
             if (effectiveMode == 0) {
-                long elapsed = state.offlineElapsed(now);
                 long claimable = state.claimableOfflineMs(now);
                 boolean paused = state.offlinePaused();
                 boolean canClaim = activeOffline && state.canClaimOffline(now);
@@ -324,7 +355,6 @@ final class FocusSheets {
             }
         };
 
-        Runnable[] rebuildSetup = new Runnable[1];
         IntConsumer setMinutes = minutes -> {
             state.presetWork = minutes;
             onChanged.run();
@@ -334,13 +364,14 @@ final class FocusSheets {
         rebuildSetup[0] = () -> {
             setupArea.removeAllViews();
             if (mode[0] != 1) return;
-            gap(setupArea, 16);
+            OrchardLockTime.Palette pal = scene.palette();
+            gap(setupArea, 10);
             LinearLayout options = row(activity);
             boolean customSelected = true;
             for (int preset : new int[]{15, 25, 45, 60}) {
                 boolean selected = state.presetWork == preset;
                 if (selected) customSelected = false;
-                TextView button = durationOption(activity, preset + "分", selected);
+                TextView button = durationOption(activity, preset + "分", selected, pal);
                 button.setOnClickListener(v -> {
                     tapHaptic(v);
                     setMinutes.accept(preset);
@@ -348,7 +379,7 @@ final class FocusSheets {
                 weight(options, button);
                 space(options, 6);
             }
-            TextView custom = durationOption(activity, customSelected ? state.presetWork + "分" : "自定义", customSelected);
+            TextView custom = durationOption(activity, customSelected ? state.presetWork + "分" : "自定义", customSelected, pal);
             custom.setOnClickListener(v -> askNumberSheet(activity, "自定义自律时长",
                     "请输入 1 到 180 分钟", state.presetWork, 1, 180, setMinutes));
             weight(options, custom);
@@ -414,18 +445,20 @@ final class FocusSheets {
             }
         });
 
+        applyPaletteToControls.run();
         rebuildSetup[0].run();
         refresh.run();
         scene.show(dialog);
         return new FocusTimer(dialog, refresh);
     }
 
-    private static TextView durationOption(Context context, String title, boolean selected) {
-        TextView chip = pillButton(context, title, TimerScene.CONTROL, TimerScene.TITLE, 11, 38);
+    private static TextView durationOption(Context context, String title, boolean selected, OrchardLockTime.Palette pal) {
+        TextView chip = pillButton(context, title, pal.controlFill, pal.textPrimary, 11, 38);
         chip.setTextSize(12);
         chip.setPadding(dp(context, 3), dp(context, 5), dp(context, 3), dp(context, 5));
-        chip.setBackground(touchCard(context, selected ? 0xffe6f1e8 : TimerScene.CONTROL, TimerScene.STROKE, 11));
-        chip.setTextColor(selected ? 0xff17382d : TimerScene.TITLE);
+        chip.setBackground(touchCard(context, selected ? pal.pebblePause : pal.controlFill,
+                selected ? pal.ink : pal.controlStroke, 11));
+        chip.setTextColor(selected ? pal.pebbleIcon : pal.textPrimary);
         chip.setSelected(selected);
         return chip;
     }
@@ -3266,22 +3299,6 @@ final class FocusSheets {
         attachReturn(sheetRef[0], activity, onDismissBack, () -> suppressReturn[0]);
     }
 
-    private static void showMedia(MainActivity activity, FocusState state, Runnable onChanged, Runnable onBack) {
-        LinearLayout body = column(activity);
-        LinearLayout mediaGroup = settingsGroupCard(activity, SURFACE_SUBTLE);
-        mediaGroup.addView(groupedNavRow(activity, R.drawable.ic_wallpaper, BLUE_SOFT, BLUE,
-                "计时与锁机背景", "自律 / 目的 / 早睡锁机背景",
-                null, 0, 0, null,
-                () -> TimerAppearance.showSettings(activity, null)));
-        addGroupDivider(mediaGroup);
-        mediaGroup.addView(groupedNavRow(activity, R.drawable.ic_shield, GREEN_SOFT, GREEN,
-                "拦截素材库", "系统自带全屏/方图与自定义",
-                null, 0, 0, null,
-                () -> BlockAppearanceSettings.show(activity, state, onChanged)));
-        body.addView(mediaGroup);
-        attachReturn(compactBottomSheet(activity, "背景与拦截素材", body), activity, onBack);
-    }
-
     private static void showInteraction(MainActivity activity, FocusState state, Runnable onChanged, Runnable onDismissBack) {
         LinearLayout body = column(activity);
 
@@ -3293,7 +3310,7 @@ final class FocusSheets {
                 }));
         addGroupDivider(motionGroup);
         motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_abstain_heart, BLUE_SOFT, BLUE,
-                "园丁陪伴", "园丁陪伴", "让树园里选择的园丁陪你自律，在时间商店担任店员。关闭后不影响树园。",
+                "园丁陪伴", "园丁陪伴", "让树园里选择的园丁在自律、目的、早睡锁机页陪伴你，并在时间商店担任店员。关闭后不影响树园。",
                 state.gardenerCompanion, on -> {
                     state.gardenerCompanion = on;
                     onChanged.run();
@@ -3684,8 +3701,8 @@ final class FocusSheets {
             LinearLayout personal = settingsGroup(body, "个性化");
             settingsItem(personal, R.drawable.ic_sun, "外观与主题", currentTheme(state),
                     () -> showAppearance(activity, state, onChanged, onBack));
-            settingsItem(personal, R.drawable.ic_wallpaper, "背景与拦截素材", null,
-                    () -> showMedia(activity, state, onChanged, onBack));
+            settingsItem(personal, R.drawable.ic_shield, "拦截素材库", null,
+                    () -> BlockAppearanceSettings.show(activity, state, onChanged));
             settingsItem(personal, R.drawable.ic_settings, "页面与交互", null,
                     () -> showInteraction(activity, state, onChanged, onBack));
 

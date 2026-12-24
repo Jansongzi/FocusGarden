@@ -95,13 +95,6 @@ final class SoberModeUi {
         gap(body, 14);
         TextView start = primaryButton(activity, "开启目的模式");
         body.addView(start, -1, -2);
-        gap(body, 7);
-        TextView appearance = secondaryButton(activity, "计时背景");
-        appearance.setOnClickListener(v -> {
-            tapHaptic(v);
-            TimerAppearance.showSettings(activity, null);
-        });
-        body.addView(appearance, -1, -2);
 
         Dialog sheet = bottomSheet(activity, "开启目的模式", null, body, true,
                 "目的模式",
@@ -378,55 +371,87 @@ final class SoberModeUi {
     }
 
     static final class Timer extends Dialog {
+        private final TimerScene scene;
         private final TextView clock;
+        private final LinearLayout appsHost;
+        private final Map<String, String> apps;
+        private int lastAppTitleColor;
 
         Timer(MainActivity activity, FocusState state, Runnable onPause, Runnable onEnd) {
             super(activity, R.style.Theme_FocusGarden_Timer);
             requestWindowFeature(Window.FEATURE_NO_TITLE);
             setCancelable(false);
-            TimerScene scene = new TimerScene(activity, TimerAppearance.Mode.PURPOSE);
+            scene = new TimerScene(activity, state, OrchardLockBackdropView.Mode.PURPOSE);
 
             LinearLayout header = row(activity);
-            weight(header, text(activity, "目的模式", 24, TimerScene.TITLE, true));
-            header.addView(TimerScene.lockStatus(activity, "锁机中"));
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            weight(header, scene.trackPrimary(text(activity, "目的模式", 24, TimerScene.TITLE, true)));
+            header.addView(scene.lockStatus("锁机中"));
             scene.layout.addView(header);
+            scene.attachHeaderAnchor(header);
 
-            LinearLayout body = scene.centerBody();
-            body.addView(TimerScene.caption(activity, "剩余时间", 16), -1, -2);
-            clock = TimerScene.clock(activity, true);
-            body.addView(clock, -1, dp(activity, 116));
+            ScrollView scroll = new ScrollView(activity);
+            scroll.setFillViewport(true);
+            scroll.setVerticalScrollBarEnabled(false);
+            LinearLayout body = column(activity);
+            body.setGravity(Gravity.CENTER_HORIZONTAL);
+            body.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
+            scroll.addView(body, -1, -2);
+            scene.layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            Map<String, String> apps = new LinkedHashMap<>(state.soberApps);
+            body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, 0.25f));
+            body.addView(scene.trackSecondary(TimerScene.caption(activity, "剩余时间", 16)), -1, -2);
+            clock = scene.trackPrimary(TimerScene.clock(activity, true));
+            body.addView(clock, -1, dp(activity, 94));
+
+            View sceneSpacer = scene.createSceneSpacer(160);
+            body.addView(sceneSpacer, new LinearLayout.LayoutParams(-1, dp(activity, 160), 1f));
+            scene.attachSceneAnchor(sceneSpacer, scroll);
+
+            apps = new LinkedHashMap<>(state.soberApps);
             if (apps.isEmpty() && !state.soberPackage.isEmpty()) {
                 apps.put(state.soberPackage, state.soberApp.isEmpty()
                         ? AppCatalog.labelOf(activity, state.soberPackage) : state.soberApp);
             }
-            gap(body, 22);
-            body.addView(TimerScene.appShortcuts(activity, apps, "目标应用 · " + apps.size() + " 个",
-                    "暂无可打开的目标应用", pkg -> launchPurposeApp(activity, pkg)), -1, -2);
+            appsHost = column(activity);
+            body.addView(appsHost, -1, -2);
 
+            gap(scene.layout, 8);
             LinearLayout control = row(activity);
             control.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-            TimerScene.Action pause = new TimerScene.Action(activity, R.drawable.ic_pause, "暂停", false);
+            TimerScene.Action pause = scene.trackAction(new TimerScene.Action(activity, R.drawable.ic_pause, "暂停", false));
             pause.setOnClickListener(v -> {
                 tapHaptic(v);
                 onPause.run();
             });
-            control.addView(pause, dp(activity, 92), -2);
-            space(control, 25);
-            TimerScene.Action end = new TimerScene.Action(activity, R.drawable.ic_stop, "结束", true);
+            control.addView(pause, dp(activity, 108), -2);
+            space(control, 28);
+            TimerScene.Action end = scene.trackAction(new TimerScene.Action(activity, R.drawable.ic_stop, "结束", true));
             end.setOnClickListener(v -> {
                 tapHaptic(v);
                 onEnd.run();
             });
-            control.addView(end, dp(activity, 92), -2);
+            control.addView(end, dp(activity, 108), -2);
             scene.layout.addView(control, -1, -2);
 
+            Runnable renderApps = () -> {
+                OrchardLockTime.Palette pal = scene.palette();
+                if (lastAppTitleColor == pal.textPrimary && appsHost.getChildCount() > 0) return;
+                lastAppTitleColor = pal.textPrimary;
+                appsHost.removeAllViews();
+                appsHost.addView(TimerScene.appShortcuts(activity, apps, "目标应用 · " + apps.size() + " 个",
+                        "暂无可打开的目标应用", pal.textPrimary, pal.textSecondary,
+                        pkg -> launchPurposeApp(activity, pkg)), -1, -2);
+            };
+            scene.setOnPaletteChanged(renderApps);
+            renderApps.run();
             update(state.soberRemaining(System.currentTimeMillis()));
             scene.show(this);
         }
 
         void update(long remaining) {
+            scene.refreshTime();
+            scene.backdrop.setModeState(true, false, 0L);
             MainActivity.setTextIfChanged(clock, clockText(remaining));
         }
     }

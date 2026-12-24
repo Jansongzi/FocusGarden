@@ -308,6 +308,36 @@ final class TimeShopUi {
                 default -> isDark() ? 0xff3b342c : 0xffdfd8cc;
             };
         }
+        static int storybookInk() {
+            return isDark() ? 0x66120e0a : 0xff3a3128;
+        }
+        static int paperDot() {
+            return isDark() ? 0x10fff3d6 : 0x127b6548;
+        }
+        static int buyFill() {
+            return isDark() ? 0xfffae6c5 : 0xffffebc2;
+        }
+        static int buyInk() {
+            return 0xff29251f;
+        }
+        static int installmentBg() {
+            return isDark() ? 0x26f5b95b : 0xfffef7e6;
+        }
+        static int installmentBorder() {
+            return isDark() ? 0x80d8a24a : 0xffd8ab5b;
+        }
+        static int installmentInk() {
+            return isDark() ? 0xfff6cf84 : 0xff9a6416;
+        }
+        static int deficitBg() {
+            return isDark() ? 0xff24201b : 0xfff6f2ea;
+        }
+        static int deficitBorder() {
+            return isDark() ? 0xff3d352c : 0xffe1d7c6;
+        }
+        static int deficitInk() {
+            return isDark() ? 0xffaba090 : 0xff7b6f5c;
+        }
     }
 
     private static GradientDrawable roundedShape(Context context, int fillColor, int borderColor,
@@ -428,10 +458,15 @@ final class TimeShopUi {
 
     private static final class WoodenShelfPlankView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final Path bracketPath = new Path();
 
         WoodenShelfPlankView(Context context) {
             super(context);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -452,6 +487,24 @@ final class TimeShopUi {
             canvas.drawRoundRect(rect, dp(ctx, 4), dp(ctx, 4), paint);
             paint.setShader(null);
 
+            // Two small triangular wooden wall brackets underneath
+            strokePaint.setColor(ShopColors.storybookInk());
+            strokePaint.setStrokeWidth(dp(ctx, 0.9f));
+            for (float bxFrac : new float[]{0.11f, 0.89f}) {
+                float bx = w * bxFrac;
+                float bw = dp(ctx, 7);
+                float bh = dp(ctx, 6.5f);
+                float by = top + plankH - dp(ctx, 0.8f);
+                bracketPath.reset();
+                bracketPath.moveTo(bx - bw, by);
+                bracketPath.lineTo(bx + bw, by);
+                bracketPath.lineTo(bx, by + bh);
+                bracketPath.close();
+                paint.setColor(ShopColors.woodEdge());
+                canvas.drawPath(bracketPath, paint);
+                canvas.drawPath(bracketPath, strokePaint);
+            }
+
             // Front bevel / thickness lip
             paint.setColor(ShopColors.woodEdge());
             rect.set(inset, top + dp(ctx, 3.5f), w - inset, top + plankH);
@@ -464,6 +517,10 @@ final class TimeShopUi {
             canvas.drawRoundRect(rect, dp(ctx, 3.5f), dp(ctx, 3.5f), paint);
             paint.setShader(null);
 
+            // Soft hand-drawn storybook outline around shelf plank
+            rect.set(inset, top, w - inset, top + plankH);
+            canvas.drawRoundRect(rect, dp(ctx, 3.5f), dp(ctx, 3.5f), strokePaint);
+
             // Delicate wood grain strokes
             paint.setColor(ShopColors.woodGrain());
             paint.setStrokeWidth(dp(ctx, 1));
@@ -471,6 +528,518 @@ final class TimeShopUi {
             float grainY = top + dp(ctx, 4.2f);
             canvas.drawLine(inset + dp(ctx, 18), grainY, w * 0.42f, grainY, paint);
             canvas.drawLine(w * 0.56f, grainY + dp(ctx, 1.5f), w - inset - dp(ctx, 22), grainY + dp(ctx, 1.5f), paint);
+        }
+    }
+
+    /** Unified hand-drawn Little Time Store header: awning, night lamps, hanging signboard, gardener behind counter & bubble. */
+    private static final class ShopStorefrontView extends View {
+        private final FocusState state;
+        private final boolean showClerk;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint spritePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final Path shadowPath = new Path();
+        private final RectF rect = new RectF();
+        private final RectF subRect = new RectF();
+
+        private boolean blink;
+        private boolean visible;
+        private boolean greeted;
+        private long celebrationAt;
+        private int tapQuoteIdx;
+        private String bubbleLine = "慢慢积攒，每一分钟都算数。";
+        private Shader lampShader;
+        private float cachedLampX = -1f, cachedLampY = -1f, cachedLampR = -1f;
+        private int cachedLampColor;
+
+        private final Runnable wake = this::scheduleBlink;
+        private final Runnable closeEyes = () -> {
+            blink = true;
+            invalidate();
+            postDelayed(wake, 140L);
+        };
+
+        private static final String[] TAP_QUOTES = {
+                "慢慢积攒，每一分钟都算数。",
+                "攒够时间，挑件喜欢的吧～",
+                "欢迎常来时光杂货铺逛逛。",
+                "每一份克制都会变成星光呢。"
+        };
+
+        ShopStorefrontView(Context context, FocusState state) {
+            super(context);
+            this.state = state;
+            this.showClerk = state.gardenerCompanion;
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            fill.setStyle(Paint.Style.FILL);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setContentDescription(AppLanguage.t(showClerk ? "时光杂货铺与园丁店员" : "时光杂货铺门头"));
+            if (showClerk) {
+                setOnClickListener(v -> {
+                    tapHaptic(v);
+                    tapQuoteIdx = (tapQuoteIdx + 1) % TAP_QUOTES.length;
+                    bubbleLine = AppLanguage.t(TAP_QUOTES[tapQuoteIdx]);
+                    celebrate(false);
+                });
+            }
+        }
+
+        void refreshStateLine(boolean hasAffordableItem, boolean chestClaimable, boolean layFlat) {
+            if (!showClerk) return;
+            if (celebrationAt > 0L && android.os.SystemClock.uptimeMillis() - celebrationAt < 1800L) return;
+            boolean night = isDark() || OrchardLockTime.isDarkPhase(OrchardLockTime.currentPhase());
+            String line;
+            if (chestClaimable) {
+                line = "宝箱可以打开啦！";
+            } else if (layFlat) {
+                line = "躺平中，逛逛储蓄罐吧～";
+            } else if (night) {
+                line = "夜深了，小灯还为你亮着呢。";
+            } else if (hasAffordableItem) {
+                line = "攒够时间，挑件喜欢的吧～";
+            } else {
+                line = TAP_QUOTES[tapQuoteIdx % TAP_QUOTES.length];
+            }
+            String localized = AppLanguage.t(line);
+            if (!localized.equals(bubbleLine)) {
+                bubbleLine = localized;
+                invalidate();
+            }
+        }
+
+        void celebrate() {
+            celebrate(true);
+        }
+
+        private void celebrate(boolean purchased) {
+            if (!showClerk) return;
+            if (purchased) bubbleLine = AppLanguage.t("包装好啦，收进背包咯～");
+            celebrationAt = android.os.SystemClock.uptimeMillis();
+            invalidate();
+            postInvalidateDelayed(980L);
+        }
+
+        private void scheduleBlink() {
+            removeCallbacks(closeEyes);
+            removeCallbacks(wake);
+            blink = false;
+            invalidate();
+            if (showClerk && visible && hasWindowFocus() && !RedeemUi.reducedMotion(getContext())) {
+                postDelayed(closeEyes, 5000L);
+            }
+        }
+
+        @Override public void onVisibilityAggregated(boolean isVisible) {
+            super.onVisibilityAggregated(isVisible);
+            visible = isVisible;
+            scheduleBlink();
+        }
+
+        @Override public void onWindowFocusChanged(boolean focus) {
+            super.onWindowFocusChanged(focus);
+            scheduleBlink();
+            if (focus && showClerk && !greeted) {
+                greeted = true;
+                celebrate(false);
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            removeCallbacks(closeEyes);
+            removeCallbacks(wake);
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            Context ctx = getContext();
+            float d = ctx.getResources().getDisplayMetrics().density;
+            float inkW = Math.max(1.0f, 1.15f * d);
+            int inkColor = ShopColors.storybookInk();
+            boolean night = isDark() || OrchardLockTime.isDarkPhase(OrchardLockTime.currentPhase());
+
+            // 1. Subtle paper dot pattern background
+            fill.setColor(ShopColors.paperDot());
+            float step = 18f * d;
+            float dotR = 1.0f * d;
+            for (float y = 38f * d; y < h - 18f * d; y += step) {
+                float offset = (Math.round(y / step) & 1) == 0 ? 0f : step * 0.5f;
+                for (float x = offset + 8f * d; x < w; x += step) {
+                    canvas.drawCircle(x, y, dotR, fill);
+                }
+            }
+
+            // 2. Scalloped striped awning at top
+            int stripes = 10;
+            float awningH = 32f * d;
+            float stripeW = w / stripes;
+            float rx = stripeW * 0.5f;
+            float ry = Math.min(rx, awningH * 0.38f);
+            float bodyBottom = awningH - ry - 3f * d;
+
+            shadowPath.reset();
+            shadowPath.moveTo(0f, bodyBottom + 3f * d);
+            for (int i = 0; i < stripes; i++) {
+                float cx = i * stripeW + rx;
+                subRect.set(cx - rx, bodyBottom - ry + 3f * d, cx + rx, bodyBottom + ry + 3f * d);
+                shadowPath.arcTo(subRect, 180f, -180f, i == 0);
+            }
+            shadowPath.lineTo(w, 0f);
+            shadowPath.lineTo(0f, 0f);
+            shadowPath.close();
+            fill.setColor(ShopColors.awningTrim());
+            canvas.drawPath(shadowPath, fill);
+
+            path.reset();
+            path.moveTo(0f, 0f);
+            path.lineTo(w, 0f);
+            path.lineTo(w, bodyBottom);
+            for (int i = stripes - 1; i >= 0; i--) {
+                float cx = i * stripeW + rx;
+                subRect.set(cx - rx, bodyBottom - ry, cx + rx, bodyBottom + ry);
+                path.arcTo(subRect, 0f, 180f, false);
+            }
+            path.close();
+
+            canvas.save();
+            canvas.clipPath(path);
+            int blue = ShopColors.awningBlue();
+            int cream = ShopColors.awningCream();
+            for (int i = 0; i < stripes; i++) {
+                fill.setColor((i % 2 == 0) ? blue : cream);
+                canvas.drawRect(i * stripeW, 0f, (i + 1) * stripeW + 0.5f, awningH + 2f * d, fill);
+            }
+            canvas.restore();
+
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(inkW);
+            canvas.drawPath(path, stroke);
+
+            // Warm fairy-lamp bulbs tucked beneath the awning scallops at night / dark mode
+            if (night) {
+                for (int i = 1; i < stripes; i += 2) {
+                    float bx = i * stripeW;
+                    float by = bodyBottom + ry * 0.85f;
+                    fill.setColor(0x44FCD880);
+                    canvas.drawCircle(bx, by, 7.5f * d, fill);
+                    fill.setColor(0xFFFCE39A);
+                    canvas.drawCircle(bx, by, 2.7f * d, fill);
+                    stroke.setStrokeWidth(0.7f * d);
+                    canvas.drawCircle(bx, by, 2.7f * d, stroke);
+                }
+                stroke.setStrokeWidth(inkW);
+            }
+
+            // Counter baseline coordinates
+            float counterTopY = h - 24f * d;
+            float counterBotY = h - 4f * d;
+
+            // 3. Hanging wooden signboard ("时光杂货铺")
+            float signW = showClerk ? Math.min(w * 0.46f, 156f * d) : Math.min(w * 0.54f, 178f * d);
+            float signH = 39f * d;
+            float signCx = showClerk ? w * 0.67f : w * 0.50f;
+            float signTopY = awningH + 7f * d;
+
+            // Twine hangers
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(1.0f * d);
+            canvas.drawLine(signCx - signW * 0.36f, awningH - 4f * d, signCx - signW * 0.36f, signTopY, stroke);
+            canvas.drawLine(signCx + signW * 0.36f, awningH - 4f * d, signCx + signW * 0.36f, signTopY, stroke);
+
+            // Board drop shadow & wood plate
+            rect.set(signCx - signW * 0.5f, signTopY + 2f * d, signCx + signW * 0.5f, signTopY + signH + 2f * d);
+            fill.setColor(isDark() ? 0x44000000 : 0x1A6B4C28);
+            canvas.drawRoundRect(rect, 10f * d, 10f * d, fill);
+
+            rect.set(signCx - signW * 0.5f, signTopY, signCx + signW * 0.5f, signTopY + signH);
+            fill.setColor(isDark() ? 0xFF2D251C : 0xFFF7EEDB);
+            canvas.drawRoundRect(rect, 10f * d, 10f * d, fill);
+            stroke.setStrokeWidth(inkW);
+            canvas.drawRoundRect(rect, 10f * d, 10f * d, stroke);
+
+            // Tiny corner wooden pegs
+            fill.setColor(ShopColors.woodEdge());
+            canvas.drawCircle(signCx - signW * 0.36f, signTopY + 5f * d, 1.8f * d, fill);
+            canvas.drawCircle(signCx + signW * 0.36f, signTopY + 5f * d, 1.8f * d, fill);
+
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(15.5f * ctx.getResources().getDisplayMetrics().scaledDensity);
+            textPaint.setColor(ShopColors.warmInk());
+            canvas.drawText(AppLanguage.t("时光杂货铺"), signCx, signTopY + 20.5f * d, textPaint);
+
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(8.0f * ctx.getResources().getDisplayMetrics().scaledDensity);
+            textPaint.setColor(ShopColors.muted());
+            canvas.drawText("LITTLE TIME STORE", signCx, signTopY + 32f * d, textPaint);
+
+            // 4. Gardener clerk standing behind the wooden counter (clipped cleanly above counter top!)
+            long now = android.os.SystemClock.uptimeMillis();
+            boolean motion = !RedeemUi.reducedMotion(ctx) && hasWindowFocus();
+            boolean happy = celebrationAt > 0L && now - celebrationAt < 920L;
+            float jump = happy && motion ? (float) Math.sin(Math.PI * Math.min(1f, (now - celebrationAt) / 520f)) : 0f;
+            if (motion && happy) postInvalidateOnAnimation();
+
+            if (showClerk) {
+                float spriteS = Math.min(104f * d, h - awningH - 12f * d);
+                float clerkCx = w * 0.23f;
+                float feetY = counterTopY + 22f * d - jump * 10f * d;
+                Bitmap sprite = OrchardDoroArt.companion(ctx, state.orchardGardener, happy, false, blink);
+                if (sprite != null) {
+                    canvas.save();
+                    canvas.clipRect(0f, 0f, w, counterTopY + 2f * d);
+                    rect.set(clerkCx - spriteS * 0.5f, feetY - spriteS * 0.925f,
+                            clerkCx + spriteS * 0.5f, feetY + spriteS * 0.075f);
+                    canvas.drawBitmap(sprite, null, rect, spritePaint);
+                    canvas.restore();
+                }
+                if (happy) {
+                    drawMiniStar(canvas, clerkCx + spriteS * 0.36f, feetY - spriteS * 0.72f, 5.5f * d, 0xFFFBC048, inkColor);
+                    drawMiniStar(canvas, clerkCx - spriteS * 0.38f, feetY - spriteS * 0.58f, 4.2f * d, 0xFFFBC048, inkColor);
+                }
+
+                // Hand-drawn speech bubble placed cleanly between signboard and desk lamp (zero overlap!)
+                float bubLeft = w * 0.37f;
+                float bubRight = w - 16f * d;
+                float bubTop = signTopY + signH + 10f * d;
+                float bubBot = Math.max(bubTop + 26f * d, counterTopY - 24f * d);
+                float bubCy = (bubTop + bubBot) * 0.5f;
+                rect.set(bubLeft, bubTop, bubRight, bubBot);
+                fill.setColor(isDark() ? 0xFF28221B : 0xFFFFFDF7);
+                canvas.drawRoundRect(rect, 11f * d, 11f * d, fill);
+                stroke.setColor(inkColor);
+                stroke.setStrokeWidth(inkW * 0.88f);
+                canvas.drawRoundRect(rect, 11f * d, 11f * d, stroke);
+
+                // Little bubble pointer pointing toward clerk
+                path.reset();
+                path.moveTo(bubLeft + 1f * d, bubCy - 4f * d);
+                path.lineTo(bubLeft - 7f * d, bubCy + 1f * d);
+                path.lineTo(bubLeft + 1f * d, bubCy + 5f * d);
+                fill.setColor(isDark() ? 0xFF28221B : 0xFFFFFDF7);
+                canvas.drawPath(path, fill);
+                canvas.drawLine(bubLeft, bubCy - 4f * d, bubLeft - 7f * d, bubCy + 1f * d, stroke);
+                canvas.drawLine(bubLeft - 7f * d, bubCy + 1f * d, bubLeft, bubCy + 5f * d, stroke);
+
+                textPaint.setTypeface(Typeface.DEFAULT);
+                textPaint.setTextSize(11f * ctx.getResources().getDisplayMetrics().scaledDensity);
+                textPaint.setColor(ShopColors.warmInk());
+                String clipped = TextUtils.ellipsize(bubbleLine,
+                        new android.text.TextPaint(textPaint), bubRight - bubLeft - 14f * d,
+                        TextUtils.TruncateAt.END).toString();
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                canvas.drawText(clipped, (bubLeft + bubRight) * 0.5f, bubCy - (fm.ascent + fm.descent) * 0.5f, textPaint);
+            }
+
+            // 5. Full-width hand-drawn wooden counter bar (overlaps clerk's lower legs cleanly)
+            float inset = 10f * d;
+            // Counter underside shadow
+            fill.setColor(isDark() ? 0x4A000000 : 0x226B4C28);
+            rect.set(inset + 4f * d, counterBotY - 2f * d, w - inset - 4f * d, h);
+            canvas.drawRoundRect(rect, 4f * d, 4f * d, fill);
+
+            // Counter front face
+            rect.set(inset, counterTopY + 5f * d, w - inset, counterBotY);
+            fill.setColor(ShopColors.woodFace());
+            canvas.drawRoundRect(rect, 4f * d, 4f * d, fill);
+            // Counter top bevel lip
+            rect.set(inset - 2f * d, counterTopY, w - inset + 2f * d, counterTopY + 8f * d);
+            fill.setColor(ShopColors.woodTop());
+            canvas.drawRoundRect(rect, 4f * d, 4f * d, fill);
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(inkW);
+            canvas.drawRoundRect(rect, 4f * d, 4f * d, stroke);
+
+            // Front outline
+            rect.set(inset, counterTopY + 7f * d, w - inset, counterBotY);
+            canvas.drawRoundRect(rect, 3f * d, 3f * d, stroke);
+
+            // Counter props: potted succulent (far right), warm brass desk lamp (night glow!), service bell / gift box
+            drawPottedPlant(canvas, w - 32f * d, counterTopY + 1f * d, d, inkColor, inkW);
+            drawCounterLamp(canvas, showClerk ? w * 0.80f : w * 0.16f, counterTopY + 1f * d, d, inkColor, inkW, night);
+            if (showClerk) {
+                if (happy) {
+                    drawCounterGift(canvas, w * 0.36f, counterTopY + 1f * d, d, inkColor, inkW);
+                } else {
+                    drawServiceBell(canvas, w * 0.36f, counterTopY + 1f * d, d, inkColor, inkW);
+                }
+            }
+        }
+
+        private void drawMiniStar(Canvas c, float x, float y, float r, int color, int ink) {
+            path.reset();
+            path.moveTo(x, y - r);
+            path.quadTo(x + r * 0.18f, y - r * 0.18f, x + r, y);
+            path.quadTo(x + r * 0.18f, y + r * 0.18f, x, y + r);
+            path.quadTo(x - r * 0.18f, y + r * 0.18f, x - r, y);
+            path.quadTo(x - r * 0.18f, y - r * 0.18f, x, y - r);
+            path.close();
+            fill.setColor(color);
+            c.drawPath(path, fill);
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(0.75f * getResources().getDisplayMetrics().density);
+            c.drawPath(path, stroke);
+        }
+
+        private void drawPottedPlant(Canvas c, float cx, float baseY, float d, int ink, float lw) {
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(lw * 0.85f);
+            // Tiny green succulent leaves
+            fill.setColor(isDark() ? 0xFF5F8D62 : 0xFF7CA872);
+            c.drawOval(cx - 7f * d, baseY - 17f * d, cx + 1f * d, baseY - 8f * d, fill);
+            c.drawOval(cx - 7f * d, baseY - 17f * d, cx + 1f * d, baseY - 8f * d, stroke);
+            c.drawOval(cx - 1f * d, baseY - 16f * d, cx + 7f * d, baseY - 8f * d, fill);
+            c.drawOval(cx - 1f * d, baseY - 16f * d, cx + 7f * d, baseY - 8f * d, stroke);
+            fill.setColor(isDark() ? 0xFF7AA772 : 0xFF9AC487);
+            c.drawOval(cx - 3.5f * d, baseY - 20f * d, cx + 3.5f * d, baseY - 9f * d, fill);
+            c.drawOval(cx - 3.5f * d, baseY - 20f * d, cx + 3.5f * d, baseY - 9f * d, stroke);
+            // Terracotta pot
+            path.reset();
+            path.moveTo(cx - 7f * d, baseY - 10f * d);
+            path.lineTo(cx + 7f * d, baseY - 10f * d);
+            path.lineTo(cx + 5f * d, baseY);
+            path.lineTo(cx - 5f * d, baseY);
+            path.close();
+            fill.setColor(0xFFC88264);
+            c.drawPath(path, fill);
+            c.drawPath(path, stroke);
+        }
+
+        private void drawCounterLamp(Canvas c, float cx, float baseY, float d, int ink, float lw, boolean night) {
+            if (night) {
+                float glowR = 26f * d;
+                float gy = baseY - 16f * d;
+                int innerCol = 0x66FBD474;
+                if (Math.abs(cx - cachedLampX) > 1f || Math.abs(gy - cachedLampY) > 1f
+                        || Math.abs(glowR - cachedLampR) > 1f || innerCol != cachedLampColor) {
+                    cachedLampX = cx;
+                    cachedLampY = gy;
+                    cachedLampR = glowR;
+                    cachedLampColor = innerCol;
+                    lampShader = new RadialGradient(cx, gy, glowR,
+                            new int[]{innerCol, 0x00FBD474}, null, Shader.TileMode.CLAMP);
+                }
+                glowPaint.setShader(lampShader);
+                c.drawCircle(cx, gy, glowR, glowPaint);
+                glowPaint.setShader(null);
+            }
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(lw * 0.85f);
+            // Stem & base
+            rect.set(cx - 5f * d, baseY - 3f * d, cx + 5f * d, baseY);
+            fill.setColor(0xFF7B6854);
+            c.drawRoundRect(rect, 1.5f * d, 1.5f * d, fill);
+            c.drawRoundRect(rect, 1.5f * d, 1.5f * d, stroke);
+            c.drawLine(cx, baseY - 3f * d, cx, baseY - 14f * d, stroke);
+            // Shade dome
+            path.reset();
+            path.moveTo(cx - 8f * d, baseY - 12f * d);
+            path.lineTo(cx - 4.5f * d, baseY - 21f * d);
+            path.lineTo(cx + 4.5f * d, baseY - 21f * d);
+            path.lineTo(cx + 8f * d, baseY - 12f * d);
+            path.close();
+            fill.setColor(night ? 0xFFFCE39A : 0xFFEFE4CC);
+            c.drawPath(path, fill);
+            c.drawPath(path, stroke);
+        }
+
+        private void drawServiceBell(Canvas c, float cx, float baseY, float d, int ink, float lw) {
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(lw * 0.85f);
+            c.drawLine(cx, baseY - 10f * d, cx, baseY - 12f * d, stroke);
+            subRect.set(cx - 6.5f * d, baseY - 10f * d, cx + 6.5f * d, baseY + 3f * d);
+            fill.setColor(0xFFF2BE58);
+            c.drawArc(subRect, 180f, 180f, true, fill);
+            c.drawArc(subRect, 180f, 180f, true, stroke);
+            rect.set(cx - 8f * d, baseY - 3f * d, cx + 8f * d, baseY);
+            fill.setColor(0xFF7B5B46);
+            c.drawRoundRect(rect, 1.5f * d, 1.5f * d, fill);
+            c.drawRoundRect(rect, 1.5f * d, 1.5f * d, stroke);
+        }
+
+        private void drawCounterGift(Canvas c, float cx, float baseY, float d, int ink, float lw) {
+            stroke.setColor(ink);
+            stroke.setStrokeWidth(lw * 0.85f);
+            rect.set(cx - 7.5f * d, baseY - 13f * d, cx + 7.5f * d, baseY);
+            fill.setColor(0xFFDF796A);
+            c.drawRoundRect(rect, 2f * d, 2f * d, fill);
+            c.drawRoundRect(rect, 2f * d, 2f * d, stroke);
+            rect.set(cx - 9f * d, baseY - 16f * d, cx + 9f * d, baseY - 11f * d);
+            fill.setColor(0xFFF59684);
+            c.drawRoundRect(rect, 2f * d, 2f * d, fill);
+            c.drawRoundRect(rect, 2f * d, 2f * d, stroke);
+            fill.setColor(0xFFFDE39A);
+            c.drawRect(cx - 1.6f * d, baseY - 16f * d, cx + 1.6f * d, baseY, fill);
+        }
+    }
+
+    /** Clean semantic price button for wide, 2-column, and 3-column shelf items. */
+    private static final class ShopPriceButton extends TextView {
+        ShopPriceButton(Context context, boolean compact) {
+            super(context);
+            setSingleLine(true);
+            setEllipsize(TextUtils.TruncateAt.END);
+            setGravity(Gravity.CENTER);
+            setTypeface(Typeface.DEFAULT_BOLD);
+            setTextSize(compact ? 11f : 12.5f);
+            setMinHeight(dp(context, compact ? 30 : 34));
+            int hPad = dp(context, compact ? 6 : 12);
+            int vPad = dp(context, compact ? 4 : 6);
+            setPadding(hPad, vPad, hPad, vPad);
+            setFocusable(true);
+        }
+
+        void apply(ShelfItem.ActionStyle style, String label) {
+            Context ctx = getContext();
+            setText(AppLanguage.t(label));
+            int fill;
+            int border;
+            int textCol;
+            float strokeDp = 1.0f;
+            switch (style) {
+                case BUY_READY -> {
+                    fill = ShopColors.buyFill();
+                    border = ShopColors.storybookInk();
+                    textCol = ShopColors.buyInk();
+                    strokeDp = 1.3f;
+                }
+                case INSTALLMENT -> {
+                    fill = ShopColors.installmentBg();
+                    border = ShopColors.installmentBorder();
+                    textCol = ShopColors.installmentInk();
+                    strokeDp = 1.1f;
+                }
+                case OWNED -> {
+                    fill = isDark() ? 0xff1e3326 : 0xffe8f6ec;
+                    border = isDark() ? 0xff345c43 : 0xffb7e0c3;
+                    textCol = isDark() ? 0xff7ad39c : 0xff1f7a44;
+                }
+                case LOCKED -> {
+                    fill = ShopColors.disabledBg();
+                    border = ShopColors.pillBorder();
+                    textCol = ShopColors.disabledInk();
+                }
+                default -> { // DEFICIT
+                    fill = ShopColors.deficitBg();
+                    border = ShopColors.deficitBorder();
+                    textCol = ShopColors.deficitInk();
+                }
+            }
+            setTextColor(textCol);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(fill);
+            bg.setCornerRadius(dp(ctx, 12));
+            bg.setStroke(Math.max(1, dp(ctx, strokeDp)), border);
+            setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(isDark() ? 0x26ffffff : 0x18000000),
+                    bg, null));
         }
     }
 
@@ -1838,12 +2407,12 @@ final class TimeShopUi {
         private int accentColor = ShopColors.blue();
         private Runnable pendingDone;
 
-        private final GardenerCompanion clerk;
+        private final Runnable onCelebrate;
 
-        ShopFlyOverlay(Context context, FocusState state, GardenerCompanion clerk) {
+        ShopFlyOverlay(Context context, FocusState state, Runnable onCelebrate) {
             super(context);
             this.state = state;
-            this.clerk = clerk;
+            this.onCelebrate = onCelebrate;
             setVisibility(GONE);
             setClickable(false);
             setFocusable(false);
@@ -1860,7 +2429,7 @@ final class TimeShopUi {
         }
 
         void playCollect(View source, View bagTarget, int color, Runnable onArrived) {
-            if (clerk != null) clerk.celebrate();
+            if (onCelebrate != null) onCelebrate.run();
             if (RedeemUi.reducedMotion(getContext()) || source == null || bagTarget == null
                     || !isAttachedToWindow() || !source.isAttachedToWindow() || !bagTarget.isAttachedToWindow()) {
                 if (onArrived != null) onArrived.run();
@@ -2079,32 +2648,51 @@ final class TimeShopUi {
         sheet.addView(grip, -1, dp(activity, 28));
         GardenUi.bindBottomSheetDragHandle(grip, dialog, overlayHost);
 
-        // 3.1 Fixed Top Header: 时间商店 + Backpack Entry
+        // 3.1 Fixed Top Header: 时间商店 + compact Balance Pill + Backpack Entry
         LinearLayout topHeader = row(activity);
-        topHeader.setPadding(dp(activity, 20), dp(activity, 6), dp(activity, 20), dp(activity, 10));
+        topHeader.setGravity(Gravity.CENTER_VERTICAL);
+        topHeader.setPadding(dp(activity, 18), dp(activity, 4), dp(activity, 16), dp(activity, 8));
         topHeader.setClipChildren(false);
         topHeader.setClipToPadding(false);
         LinearLayout titleCol = column(activity);
-        titleCol.addView(titleWithInfo(activity, "时间商店", 22, ShopColors.ink(),
+        titleCol.addView(titleWithInfo(activity, "时间商店", 20, ShopColors.ink(),
                 "时间商店说明",
                 "消耗可用时长兑换道具、外观与心愿（躺平仅扣储蓄罐），已购物品在右上角背包。"));
-        gap(titleCol, 2);
-        TextView topSubTv = text(activity, "每一份努力，都值得被奖励。", 11, ShopColors.muted(), false);
-        topSubTv.setSingleLine(true);
-        topSubTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleCol.addView(topSubTv);
         weight(topHeader, titleCol);
+
+        // Compact Balance Pill merged into fixed header (reclaims ~75dp above fold!)
+        LinearLayout balancePill = row(activity);
+        balancePill.setGravity(Gravity.CENTER_VERTICAL);
+        balancePill.setBackground(roundedShape(activity, ShopColors.barBg(), ShopColors.barBorder(), 16, 1));
+        balancePill.setPadding(dp(activity, 8), dp(activity, 5), dp(activity, 10), dp(activity, 5));
+        balancePill.addView(new CoinBadgeView(activity), dp(activity, 20), dp(activity, 20));
+        space(balancePill, 5);
+        TextView balNumTv = text(activity, "0", 16, ShopColors.blue(), true);
+        balNumTv.setFontFeatureSettings("tnum");
+        balNumTv.setSingleLine(true);
+        balancePill.addView(balNumTv);
+        TextView balUnitTv = text(activity, "分", 11, ShopColors.muted(), true);
+        balUnitTv.setSingleLine(true);
+        balancePill.addView(balUnitTv);
+        balancePill.setOnClickListener(v -> {
+            tapHaptic(v);
+            String msg = state.isLayFlat()
+                    ? "躺平模式仅消耗储蓄罐余额：" + duration(state.vaultMs)
+                    : "可用 " + duration(state.creditMs) + " · 储蓄罐 " + duration(state.vaultMs);
+            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
+        });
+        topHeader.addView(balancePill, -2, -2);
+        space(topHeader, 8);
 
         FrameLayout bagBtnWrap = new FrameLayout(activity);
         bagBtnWrap.setClipChildren(false);
         bagBtnWrap.setClipToPadding(false);
-        LinearLayout bagBtn = column(activity);
+        LinearLayout bagBtn = row(activity);
         bagBtn.setGravity(Gravity.CENTER);
-        bagBtn.setMinimumWidth(dp(activity, 56));
         bagBtn.setBackground(roundedShape(activity, ShopColors.pillBg(), ShopColors.pillBorder(), 14, 1));
-        bagBtn.setPadding(dp(activity, 10), dp(activity, 7), dp(activity, 10), dp(activity, 6));
-        bagBtn.addView(new ShopBackpackIconView(activity), dp(activity, 20), dp(activity, 20));
-        gap(bagBtn, 2);
+        bagBtn.setPadding(dp(activity, 9), dp(activity, 6), dp(activity, 9), dp(activity, 6));
+        bagBtn.addView(new ShopBackpackIconView(activity), dp(activity, 18), dp(activity, 18));
+        space(bagBtn, 4);
         TextView bagLabel = text(activity, "背包", 11, ShopColors.warmInk(), true);
         bagLabel.setSingleLine(true);
         bagLabel.setGravity(Gravity.CENTER);
@@ -2113,10 +2701,10 @@ final class TimeShopUi {
 
         TextView bagCountBadge = text(activity, "", 10, ON_ACCENT, true);
         bagCountBadge.setGravity(Gravity.CENTER);
-        bagCountBadge.setMinWidth(dp(activity, 18));
+        bagCountBadge.setMinWidth(dp(activity, 17));
         bagCountBadge.setBackground(shape(activity, ShopColors.blue(), 9));
         bagCountBadge.setPadding(dp(activity, 4), dp(activity, 1), dp(activity, 4), dp(activity, 1));
-        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, dp(activity, 18), Gravity.TOP | Gravity.END);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, dp(activity, 17), Gravity.TOP | Gravity.END);
         badgeLp.topMargin = -dp(activity, 4);
         badgeLp.rightMargin = -dp(activity, 4);
         bagBtnWrap.addView(bagCountBadge, badgeLp);
@@ -2129,81 +2717,38 @@ final class TimeShopUi {
         scroller.setClipChildren(true);
         scroller.setClipToPadding(true);
         LinearLayout scrollBody = column(activity);
-        scrollBody.setPadding(dp(activity, 16), dp(activity, 4), dp(activity, 16), dp(activity, 24));
+        scrollBody.setPadding(dp(activity, 14), dp(activity, 2), dp(activity, 14), dp(activity, 24));
         scroller.addView(scrollBody, -1, -2);
         sheet.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        // 3.2 Compact Time Balance Bar
-        LinearLayout balanceBar = row(activity);
-        balanceBar.setBackground(roundedShape(activity, ShopColors.barBg(), ShopColors.barBorder(), 18, 1));
-        balanceBar.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
-        balanceBar.addView(new CoinBadgeView(activity), dp(activity, 40), dp(activity, 40));
-        space(balanceBar, 12);
-        LinearLayout balCenter = column(activity);
-        TextView balLabelTv = text(activity, "我的时间余额", 12, ShopColors.muted(), false);
-        balLabelTv.setSingleLine(true);
-        balLabelTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout balValRow = row(activity);
-        TextView balNumTv = text(activity, "0", 25, ShopColors.blue(), true);
-        balNumTv.setFontFeatureSettings("tnum");
-        TextView balUnitTv = text(activity, " 分钟", 12, ShopColors.ink(), false);
-        balValRow.addView(balNumTv);
-        balValRow.addView(balUnitTv);
-        balCenter.addView(balLabelTv);
-        balCenter.addView(balValRow);
-        weight(balanceBar, balCenter);
-        balanceBar.addView(new CoinStackDecorView(activity), dp(activity, 64), dp(activity, 38));
-        scrollBody.addView(balanceBar, -1, -2);
-        gap(scrollBody, 14);
-
-        // 3.3 Shop Interior Container with Scalloped Awning + Signboard
+        // 3.2 Unified Hand-Drawn Store Interior Container with Storefront Header
         LinearLayout interior = column(activity);
         interior.setBackground(shopInteriorBg(activity));
         interior.setClipToOutline(true);
 
-        interior.addView(new AwningView(activity), new LinearLayout.LayoutParams(-1, dp(activity, 34)));
-        GardenerCompanion clerk = state.gardenerCompanion
-                ? new GardenerCompanion(activity, state, GardenerCompanion.Scene.SHOP) : null;
-        LinearLayout sign = column(activity);
-        sign.setGravity(Gravity.CENTER);
-        if (clerk == null) {
-            gap(interior, 8);
-            interior.addView(sign, -1, -2);
-        } else {
-            LinearLayout storefront = row(activity);
-            storefront.setGravity(Gravity.CENTER);
-            storefront.addView(clerk, dp(activity, 74), dp(activity, 74));
-            space(storefront, 8);
-            storefront.addView(sign, -2, -2);
-            interior.addView(storefront, -1, -2);
-        }
+        ShopStorefrontView storefront = new ShopStorefrontView(activity, state);
+        interior.addView(storefront, new LinearLayout.LayoutParams(-1, dp(activity, state.gardenerCompanion ? 168 : 116)));
+        gap(interior, 8);
 
-        TextView signZh = text(activity, "时光杂货铺", 20, ShopColors.warmInk(), true);
-        signZh.setGravity(Gravity.CENTER);
-        sign.addView(signZh, -2, -2);
-        gap(sign, 1);
-        TextView signEn = text(activity, "LITTLE TIME STORE", 10, ShopColors.muted(), false);
-        signEn.setLetterSpacing(0.14f);
-        signEn.setGravity(Gravity.CENTER);
-        sign.addView(signEn, -2, -2);
-        gap(interior, clerk == null ? 12 : 6);
-
-        // 3.4 Capsule Category Nav
+        // 3.3 Capsule Category Nav
         LinearLayout navRow = row(activity);
         navRow.setGravity(Gravity.CENTER);
-        navRow.setPadding(dp(activity, 14), 0, dp(activity, 14), 0);
+        navRow.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
         interior.addView(navRow, -1, -2);
         gap(interior, 8);
 
-        // 3.4b Compact Filter & Sort Bar (for Recommend & Appearance tabs)
+        // 3.4 Compact Filter & Sort Bar (shown ONLY on Appearance tab to keep landing clean)
         LinearLayout filterSortBar = row(activity);
         filterSortBar.setGravity(Gravity.CENTER_VERTICAL);
-        filterSortBar.setPadding(dp(activity, 14), 0, dp(activity, 14), dp(activity, 10));
+        filterSortBar.setPadding(dp(activity, 12), 0, dp(activity, 12), dp(activity, 10));
         HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
         filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.setHorizontalFadingEdgeEnabled(true);
+        filterScroll.setFadingEdgeLength(dp(activity, 18));
         filterScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout filterChipsRow = row(activity);
         filterChipsRow.setGravity(Gravity.CENTER_VERTICAL);
+        filterChipsRow.setPadding(0, 0, dp(activity, 12), 0);
         filterScroll.addView(filterChipsRow, -2, -2);
         filterSortBar.addView(filterScroll, new LinearLayout.LayoutParams(0, -2, 1f));
         space(filterSortBar, 8);
@@ -2215,7 +2760,7 @@ final class TimeShopUi {
         interior.addView(filterSortBar, -1, -2);
 
         LinearLayout shelfContentWrap = column(activity);
-        shelfContentWrap.setPadding(dp(activity, 14), 0, dp(activity, 14), 0);
+        shelfContentWrap.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
         interior.addView(shelfContentWrap, -1, -2);
 
         // 3.6 Shop Footer
@@ -2229,7 +2774,7 @@ final class TimeShopUi {
 
         scrollBody.addView(interior, -1, -2);
 
-        ShopFlyOverlay flyOverlay = new ShopFlyOverlay(activity, state, clerk);
+        ShopFlyOverlay flyOverlay = new ShopFlyOverlay(activity, state, storefront::celebrate);
         overlayHost.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         overlayHost.addView(flyOverlay, new FrameLayout.LayoutParams(-1, -1));
         overlayHost.setFocusableInTouchMode(true);
@@ -2252,11 +2797,13 @@ final class TimeShopUi {
             boolean layFlat = state.isLayFlat();
             int targetMins = (int) Math.max(0L, state.rewardSpendableMs() / FocusState.MINUTE);
 
-            balLabelTv.setText(layFlat
-                    ? "躺平 · 仅用储蓄 " + duration(state.vaultMs)
-                    : "我的时间余额");
-            balLabelTv.setTextColor(layFlat ? PURPLE : ShopColors.muted());
             balNumTv.setTextColor(layFlat ? PURPLE : ShopColors.blue());
+            balancePill.setBackground(roundedShape(activity, ShopColors.barBg(),
+                    layFlat ? PURPLE : ShopColors.barBorder(), 16, 1));
+            boolean affordableAny = (state.canBuyVaultExpandCard()
+                    && state.canAffordReward(FocusState.VAULT_EXPAND_CARD_COST_MINUTES * FocusState.MINUTE))
+                    || state.canAffordReward(75L * FocusState.MINUTE);
+            storefront.refreshStateLine(affordableAny, state.canClaimIndulgentReward(), layFlat);
 
             if (balanceAnimator[0] != null) {
                 balanceAnimator[0].cancel();
@@ -2366,25 +2913,20 @@ final class TimeShopUi {
             for (int i = 0; i < navPills.length; i++) {
                 boolean sel = i == activeTab[0];
                 navPills[i].setTextColor(sel ? ShopColors.navSelectedInk() : ShopColors.muted());
-                navPills[i].setBackground(sel ? shape(activity, ShopColors.navSelectedBg(), 14) : null);
+                navPills[i].setBackground(sel
+                        ? roundedShape(activity, ShopColors.navSelectedBg(), ShopColors.storybookInk(), 14, 1)
+                        : null);
             }
 
             int tab = activeTab[0];
-            boolean showFilterBar = tab == TAB_RECOMMEND || tab == TAB_APPEARANCE;
+            boolean showFilterBar = tab == TAB_APPEARANCE;
             filterSortBar.setVisibility(showFilterBar ? View.VISIBLE : View.GONE);
             if (showFilterBar) {
-                if (tab == TAB_APPEARANCE && activeFilter[0] == FILTER_PROP) {
-                    activeFilter[0] = FILTER_ALL;
-                }
+                if (activeFilter[0] == FILTER_PROP) activeFilter[0] = FILTER_ALL;
                 filterChipsRow.removeAllViews();
-                int[] filterIds = tab == TAB_RECOMMEND
-                        ? new int[]{FILTER_ALL, FILTER_SPECIAL, FILTER_PIGGY, FILTER_PROP,
-                                FILTER_THEME_FX, FILTER_INSTALLMENT, FILTER_UNOWNED, FILTER_AFFORDABLE}
-                        : new int[]{FILTER_ALL, FILTER_SPECIAL, FILTER_PIGGY,
-                                FILTER_THEME_FX, FILTER_INSTALLMENT, FILTER_UNOWNED, FILTER_AFFORDABLE};
-                String[] filterLabels = tab == TAB_RECOMMEND
-                        ? new String[]{"全部", "新造型", "小猪", "道具", "主题动效", "可分期", "未拥有", "买得起"}
-                        : new String[]{"全部", "新造型", "小猪", "主题动效", "可分期", "未拥有", "买得起"};
+                int[] filterIds = {FILTER_ALL, FILTER_SPECIAL, FILTER_PIGGY,
+                        FILTER_THEME_FX, FILTER_INSTALLMENT, FILTER_UNOWNED, FILTER_AFFORDABLE};
+                String[] filterLabels = {"全部", "新造型", "小猪", "主题动效", "可分期", "未拥有", "买得起"};
                 for (int i = 0; i < filterIds.length; i++) {
                     final int fId = filterIds[i];
                     boolean sel = activeFilter[0] == fId;
@@ -2437,23 +2979,20 @@ final class TimeShopUi {
             }
 
             if (tab == TAB_RECOMMEND) {
-                // 1. 自律好物
-                addShelfSection(activity, shelfContentWrap, "自律好物",
-                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
+                // 1. 自律好物（宽卡陈列，消除右侧留白）
+                addFeaturedShelfSection(activity, shelfContentWrap, "自律好物",
+                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
 
-                // 2. 新造型精选
-                addShelfSection(activity, shelfContentWrap, "新造型精选",
+                // 2. 新造型精选（3 列杂货架，饱满陈列）
+                addThreeColumnShelfSection(activity, shelfContentWrap, "新造型精选",
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_moon_phase"),
                                 ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_wish_jar"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
+                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_boba_cup"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
+                                ShopIllustrationView.Kind.PIGGY, -2.0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
 
-                // 3. 特别奖励
+                // 3. 特别奖励（自然成对双列）
                 int beforeSpecial = shelfContentWrap.getChildCount();
                 addShelfSection(activity, shelfContentWrap, "特别奖励",
                         buildIndulgentInstallmentShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
@@ -2470,9 +3009,8 @@ final class TimeShopUi {
                     craftAnchorRef[0] = shelfContentWrap.getChildAt(beforeCraft);
                 }
             } else if (tab == TAB_PROP) {
-                addShelfSection(activity, shelfContentWrap, "自律好物",
-                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
+                addFeaturedShelfSection(activity, shelfContentWrap, "自律好物",
+                        buildVaultExpandShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
 
                 int beforeSpecial = shelfContentWrap.getChildCount();
                 addShelfSection(activity, shelfContentWrap, "特殊卡券",
@@ -2488,49 +3026,44 @@ final class TimeShopUi {
                     craftAnchorRef[0] = shelfContentWrap.getChildAt(beforeCraft);
                 }
             } else if (tab == TAB_APPEARANCE) {
-                addShelfSection(activity, shelfContentWrap, "意境摆件与特色造型",
+                addThreeColumnShelfSection(activity, shelfContentWrap, "意境摆件与特色造型",
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_boba_cup"),
                                 ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_wish_jar"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
+                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_moon_phase"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
+                                ShopIllustrationView.Kind.PIGGY, -2.0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
 
-                addShelfSection(activity, shelfContentWrap, "经典小猪",
+                addFeaturedShelfSection(activity, shelfContentWrap, "经典小猪",
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_obsidian"),
-                                ShopIllustrationView.Kind.PIGGY, 0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
+                                ShopIllustrationView.Kind.PIGGY, 0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
 
-                // Keep the Theme section visible as a placeholder; base color-swap themes are now free in Settings.
+                addThreeColumnShelfSection(activity, shelfContentWrap, "兑换粒子动效",
+                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_starlight"),
+                                ShopIllustrationView.Kind.EFFECT, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_sakura"),
+                                ShopIllustrationView.Kind.EFFECT, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_aurora"),
+                                ShopIllustrationView.Kind.EFFECT, -2.0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+
+                // Keep the Theme section visible as a compact placeholder; base color-swap themes are free in Settings.
                 LinearLayout themeHead = row(activity);
-                themeHead.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 6));
+                themeHead.setPadding(dp(activity, 2), dp(activity, 4), dp(activity, 2), dp(activity, 6));
                 weight(themeHead, text(activity, "应用主题", 12, ShopColors.muted(), true));
                 themeHead.addView(text(activity, "✦", 11, ShopColors.muted(), false));
                 shelfContentWrap.addView(themeHead, -1, -2);
                 LinearLayout comingSoon = column(activity);
                 comingSoon.setGravity(Gravity.CENTER);
-                comingSoon.setBackground(cardBg(activity, ShopColors.pillBg(), ShopColors.pillBorder(), 16));
-                comingSoon.setPadding(dp(activity, 16), dp(activity, 20), dp(activity, 16), dp(activity, 20));
-                comingSoon.addView(text(activity, "敬请期待", 15, ShopColors.ink(), true));
-                gap(comingSoon, 4);
-                TextView csSub = text(activity, "基础换色主题已全部免费开放，全新主题正在筹备中", 12, ShopColors.muted(), false);
+                comingSoon.setBackground(roundedShape(activity, ShopColors.pillBg(), ShopColors.pillBorder(), 14, 1));
+                comingSoon.setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14));
+                comingSoon.addView(text(activity, "敬请期待", 14, ShopColors.ink(), true));
+                gap(comingSoon, 3);
+                TextView csSub = text(activity, "基础换色主题已全部免费开放，全新主题正在筹备中", 11, ShopColors.muted(), false);
                 csSub.setGravity(Gravity.CENTER);
                 comingSoon.addView(csSub);
                 LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(-1, -2);
-                csLp.bottomMargin = dp(activity, 14);
+                csLp.bottomMargin = dp(activity, 12);
                 shelfContentWrap.addView(comingSoon, csLp);
-
-                addShelfSection(activity, shelfContentWrap, "兑换粒子动效",
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_starlight"),
-                                ShopIllustrationView.Kind.EFFECT, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_sakura"),
-                                ShopIllustrationView.Kind.EFFECT, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_aurora"),
-                                ShopIllustrationView.Kind.EFFECT, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        null);
             }
 
             // 3.5 Hanging Wishes Section (挂在墙上的心愿)
@@ -2680,13 +3213,34 @@ final class TimeShopUi {
         }
 
         String header = "筛选结果 · " + filtered.size() + " 件";
-        for (int i = 0; i < filtered.size(); i += 2) {
-            ShelfItem left = filtered.get(i).item();
-            ShelfItem right = (i + 1 < filtered.size()) ? filtered.get(i + 1).item() : null;
-            if (i == 0) {
-                addShelfSection(activity, parent, header, left, right);
+        if (filtered.size() == 1) {
+            addFeaturedShelfSection(activity, parent, header, filtered.get(0).item());
+            return;
+        }
+        int idx = 0;
+        while (idx < filtered.size()) {
+            int rem = filtered.size() - idx;
+            if (rem == 1) {
+                buildFeaturedShelfRow(activity, parent, filtered.get(idx).item());
+                idx += 1;
+            } else if (rem == 3) {
+                if (idx == 0) {
+                    addThreeColumnShelfSection(activity, parent, header,
+                            filtered.get(idx).item(), filtered.get(idx + 1).item(), filtered.get(idx + 2).item());
+                } else {
+                    addThreeColumnShelfRowWithPlank(activity, parent,
+                            filtered.get(idx).item(), filtered.get(idx + 1).item(), filtered.get(idx + 2).item());
+                }
+                idx += 3;
             } else {
-                addShelfRowWithPlank(activity, parent, left, right);
+                ShelfItem left = filtered.get(idx).item();
+                ShelfItem right = filtered.get(idx + 1).item();
+                if (idx == 0) {
+                    addShelfSection(activity, parent, header, left, right);
+                } else {
+                    addShelfRowWithPlank(activity, parent, left, right);
+                }
+                idx += 2;
             }
         }
     }
@@ -2753,45 +3307,191 @@ final class TimeShopUi {
             ShopIllustrationView illustration,
             String name,
             String subtitle,
-            RedeemUi.Pressable3DButton.Mode btnMode,
+            ActionStyle actionStyle,
             String btnLabel,
+            String compactBtnLabel,
             Runnable onTap,
             float progressRatio,
             int progressFillColor,
             int progressTrackColor) {
+        enum ActionStyle { BUY_READY, DEFICIT, INSTALLMENT, OWNED, LOCKED }
+
         ShelfItem(ShopIllustrationView illustration, String name, String subtitle,
-                  RedeemUi.Pressable3DButton.Mode btnMode, String btnLabel, Runnable onTap) {
-            this(illustration, name, subtitle, btnMode, btnLabel, onTap, -1f, 0, 0);
+                  ActionStyle actionStyle, String btnLabel, String compactBtnLabel, Runnable onTap) {
+            this(illustration, name, subtitle, actionStyle, btnLabel, compactBtnLabel, onTap, -1f, 0, 0);
         }
     }
 
-    private static void addShelfSection(MainActivity activity, LinearLayout parent, String title,
-                                        ShelfItem left, ShelfItem right) {
+    private static void addShelfSectionHeader(MainActivity activity, LinearLayout parent, String title) {
         LinearLayout head = row(activity);
         head.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 6));
         weight(head, text(activity, title, 12, ShopColors.muted(), true));
         head.addView(text(activity, "✦", 11, ShopColors.muted(), false));
         parent.addView(head, -1, -2);
+    }
+
+    private static void addShelfSection(MainActivity activity, LinearLayout parent, String title,
+                                        ShelfItem left, ShelfItem right) {
+        addShelfSectionHeader(activity, parent, title);
         addShelfRowWithPlank(activity, parent, left, right);
+    }
+
+    private static void addFeaturedShelfSection(MainActivity activity, LinearLayout parent, String title,
+                                                ShelfItem item) {
+        addShelfSectionHeader(activity, parent, title);
+        buildFeaturedShelfRow(activity, parent, item);
+    }
+
+    private static void addThreeColumnShelfSection(MainActivity activity, LinearLayout parent, String title,
+                                                   ShelfItem item1, ShelfItem item2, ShelfItem item3) {
+        addShelfSectionHeader(activity, parent, title);
+        addThreeColumnShelfRowWithPlank(activity, parent, item1, item2, item3);
+    }
+
+    private static FrameLayout wrapArtPedestal(Context context, View art, int widthDp, int heightDp) {
+        FrameLayout box = new FrameLayout(context);
+        View pedestal = new View(context);
+        GradientDrawable oval = new GradientDrawable();
+        oval.setShape(GradientDrawable.OVAL);
+        oval.setColor(isDark() ? 0x33000000 : 0x1679664d);
+        pedestal.setBackground(oval);
+        FrameLayout.LayoutParams pedLp = new FrameLayout.LayoutParams(
+                dp(context, Math.round(widthDp * 0.72f)), dp(context, 10), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        pedLp.bottomMargin = dp(context, 2);
+        box.addView(pedestal, pedLp);
+        box.addView(art, new FrameLayout.LayoutParams(dp(context, widthDp), dp(context, heightDp), Gravity.CENTER));
+        return box;
+    }
+
+    private static void buildFeaturedShelfRow(MainActivity activity, LinearLayout parent, ShelfItem item) {
+        LinearLayout card = row(activity);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 8));
+
+        card.addView(wrapArtPedestal(activity, item.illustration(), 70, 66),
+                new LinearLayout.LayoutParams(dp(activity, 74), dp(activity, 70)));
+        space(card, 12);
+
+        LinearLayout info = column(activity);
+        TextView nameTv = text(activity, item.name(), 15, ShopColors.ink(), true);
+        nameTv.setMaxLines(1);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(nameTv, -1, -2);
+        gap(info, 3);
+
+        TextView subTv = text(activity, item.subtitle(), 11.5f, ShopColors.muted(), false);
+        subTv.setMaxLines(2);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(subTv, -1, -2);
+
+        if (item.progressRatio() >= 0f) {
+            gap(info, 5);
+            CapsuleBar bar = new CapsuleBar(activity);
+            bar.setColors(item.progressTrackColor(), item.progressFillColor());
+            bar.setProgress(item.progressRatio());
+            info.addView(bar, new LinearLayout.LayoutParams(-1, dp(activity, 4)));
+        }
+        weight(card, info);
+        space(card, 10);
+
+        ShopPriceButton btn = new ShopPriceButton(activity, false);
+        btn.apply(item.actionStyle(), item.btnLabel());
+        btn.setMinimumWidth(dp(activity, 88));
+        btn.setOnClickListener(v -> item.onTap().run());
+        card.setOnClickListener(v -> item.onTap().run());
+        card.addView(btn, -2, -2);
+        card.setContentDescription(item.name() + "，" + item.subtitle() + "，" + item.btnLabel());
+        parent.addView(card, -1, -2);
+
+        WoodenShelfPlankView plank = new WoodenShelfPlankView(activity);
+        LinearLayout.LayoutParams plankLp = new LinearLayout.LayoutParams(-1, dp(activity, 19));
+        plankLp.topMargin = dp(activity, 1);
+        parent.addView(plank, plankLp);
+        gap(parent, 12);
+    }
+
+    private static void addThreeColumnShelfRowWithPlank(MainActivity activity, LinearLayout parent,
+                                                        ShelfItem item1, ShelfItem item2, ShelfItem item3) {
+        LinearLayout itemsRow = row(activity);
+        itemsRow.setGravity(Gravity.BOTTOM);
+        itemsRow.setPadding(dp(activity, 0), 0, dp(activity, 0), 0);
+
+        itemsRow.addView(buildThreeColumnItemColumn(activity, item1), new LinearLayout.LayoutParams(0, -2, 1f));
+        space(itemsRow, 6);
+        itemsRow.addView(buildThreeColumnItemColumn(activity, item2), new LinearLayout.LayoutParams(0, -2, 1f));
+        space(itemsRow, 6);
+        itemsRow.addView(buildThreeColumnItemColumn(activity, item3), new LinearLayout.LayoutParams(0, -2, 1f));
+        parent.addView(itemsRow, -1, -2);
+
+        WoodenShelfPlankView plank = new WoodenShelfPlankView(activity);
+        LinearLayout.LayoutParams plankLp = new LinearLayout.LayoutParams(-1, dp(activity, 19));
+        plankLp.topMargin = dp(activity, 2);
+        parent.addView(plank, plankLp);
+        gap(parent, 12);
+    }
+
+    private static LinearLayout buildThreeColumnItemColumn(MainActivity activity, ShelfItem item) {
+        LinearLayout col = column(activity);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 6));
+
+        col.addView(wrapArtPedestal(activity, item.illustration(), 64, 62),
+                new LinearLayout.LayoutParams(dp(activity, 68), dp(activity, 66)));
+        gap(col, 4);
+
+        TextView nameTv = text(activity, item.name(), 12.5f, ShopColors.ink(), true);
+        nameTv.setGravity(Gravity.CENTER);
+        nameTv.setMaxLines(1);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(nameTv, -1, -2);
+        gap(col, 1);
+
+        TextView subTv = text(activity, item.subtitle(), 10f, ShopColors.muted(), false);
+        subTv.setGravity(Gravity.CENTER);
+        subTv.setMaxLines(1);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(subTv, -1, -2);
+
+        if (item.progressRatio() >= 0f) {
+            gap(col, 3);
+            CapsuleBar bar = new CapsuleBar(activity);
+            bar.setColors(item.progressTrackColor(), item.progressFillColor());
+            bar.setProgress(item.progressRatio());
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(activity, 3.5f));
+            barLp.leftMargin = dp(activity, 4);
+            barLp.rightMargin = dp(activity, 4);
+            col.addView(bar, barLp);
+            gap(col, 5);
+        } else {
+            gap(col, 6);
+        }
+
+        ShopPriceButton btn = new ShopPriceButton(activity, true);
+        btn.apply(item.actionStyle(), item.compactBtnLabel());
+        btn.setOnClickListener(v -> item.onTap().run());
+        col.setOnClickListener(v -> item.onTap().run());
+        col.addView(btn, new LinearLayout.LayoutParams(-1, -2));
+        col.setContentDescription(item.name() + "，" + item.subtitle() + "，" + item.btnLabel());
+        return col;
     }
 
     private static void addShelfRowWithPlank(MainActivity activity, LinearLayout parent,
                                              ShelfItem left, ShelfItem right) {
+        if (right == null) {
+            buildFeaturedShelfRow(activity, parent, left);
+            return;
+        }
         LinearLayout itemsRow = row(activity);
         itemsRow.setGravity(Gravity.BOTTOM);
         itemsRow.setPadding(dp(activity, 2), 0, dp(activity, 2), 0);
 
         itemsRow.addView(buildShelfItemColumn(activity, left), new LinearLayout.LayoutParams(0, -2, 1f));
         space(itemsRow, 10);
-        if (right != null) {
-            itemsRow.addView(buildShelfItemColumn(activity, right), new LinearLayout.LayoutParams(0, -2, 1f));
-        } else {
-            weight(itemsRow, new View(activity));
-        }
+        itemsRow.addView(buildShelfItemColumn(activity, right), new LinearLayout.LayoutParams(0, -2, 1f));
         parent.addView(itemsRow, -1, -2);
 
         WoodenShelfPlankView plank = new WoodenShelfPlankView(activity);
-        LinearLayout.LayoutParams plankLp = new LinearLayout.LayoutParams(-1, dp(activity, 18));
+        LinearLayout.LayoutParams plankLp = new LinearLayout.LayoutParams(-1, dp(activity, 19));
         plankLp.topMargin = dp(activity, 2);
         parent.addView(plank, plankLp);
         gap(parent, 12);
@@ -2802,7 +3502,8 @@ final class TimeShopUi {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.setPadding(dp(activity, 4), dp(activity, 2), dp(activity, 4), dp(activity, 8));
 
-        col.addView(item.illustration(), new LinearLayout.LayoutParams(dp(activity, 86), dp(activity, 82)));
+        col.addView(wrapArtPedestal(activity, item.illustration(), 80, 76),
+                new LinearLayout.LayoutParams(dp(activity, 86), dp(activity, 80)));
         gap(col, 4);
 
         TextView nameTv = text(activity, item.name(), 14, ShopColors.ink(), true);
@@ -2831,9 +3532,9 @@ final class TimeShopUi {
             gap(col, 8);
         }
 
-        RedeemUi.Pressable3DButton btn = new RedeemUi.Pressable3DButton(activity, 36, 11, 13, 10, false);
-        btn.applyState(item.btnMode(), item.btnLabel());
-        btn.setActionListener(item.onTap());
+        ShopPriceButton btn = new ShopPriceButton(activity, false);
+        btn.apply(item.actionStyle(), item.btnLabel());
+        btn.setOnClickListener(v -> item.onTap().run());
         col.setOnClickListener(v -> item.onTap().run());
         col.addView(btn, new LinearLayout.LayoutParams(-1, -2));
         col.setContentDescription(item.name() + "，" + item.subtitle() + "，" + item.btnLabel());
@@ -2848,13 +3549,16 @@ final class TimeShopUi {
         int cost = FocusState.VAULT_EXPAND_CARD_COST_MINUTES;
         boolean canBuy = state.canBuyVaultExpandCard();
         boolean afford = state.canAffordReward(cost * FocusState.MINUTE);
-        RedeemUi.Pressable3DButton.Mode mode = (canBuy && afford)
-                ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
-        String btnTxt = !canBuy ? "已达 2 小时" : cost + " 分钟";
-        String sub = "上限 " + state.vaultCapacityMinutes() + "/120 分";
+        int spendableMins = (int) Math.max(0L, state.rewardSpendableMs() / FocusState.MINUTE);
+        int deficit = Math.max(0, cost - spendableMins);
+        ShelfItem.ActionStyle style = !canBuy ? ShelfItem.ActionStyle.LOCKED
+                : afford ? ShelfItem.ActionStyle.BUY_READY : ShelfItem.ActionStyle.DEFICIT;
+        String btnTxt = !canBuy ? "已达 2 小时"
+                : afford ? "兑换 · " + cost + "分" : cost + "分 · 差" + deficit + "分";
+        String compactTxt = !canBuy ? "已满" : afford ? cost + "分" : "差" + deficit + "分";
+        String sub = "永久 +15分上限 · " + state.vaultCapacityMinutes() + "/120分";
 
-        return new ShelfItem(art, "储蓄扩容卡", sub, mode, btnTxt, () -> {
+        return new ShelfItem(art, "储蓄扩容卡", sub, style, btnTxt, compactTxt, () -> {
             if (busy[0]) return;
             tapHaptic(art);
             int curCap = state.vaultCapacityMinutes();
@@ -2903,20 +3607,18 @@ final class TimeShopUi {
         ShopIllustrationView art = new ShopIllustrationView(
                 activity, ShopIllustrationView.Kind.CARD, "indulgent_card", -4.5f);
         boolean full = state.indulgentPasses >= FocusState.MAX_INDULGENT_CARDS;
-        boolean canPayAny = !full && state.rewardSpendableMs() >= FocusState.MINUTE;
-        RedeemUi.Pressable3DButton.Mode mode = canPayAny
-                ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
         int paid = state.indulgentPaidMinutes;
         int total = FocusState.INDULGENT_INSTALLMENT_TOTAL_MINUTES;
-        String btnTxt = full ? "已满 5 张" : paid > 0 ? "继续积攒" : "20h 分期";
+        ShelfItem.ActionStyle style = full ? ShelfItem.ActionStyle.LOCKED : ShelfItem.ActionStyle.INSTALLMENT;
+        String btnTxt = full ? "已满 5 张" : paid > 0 ? "继续攒 · 20h" : "20h 分期";
+        String compactTxt = full ? "已满" : paid > 0 ? "继续攒" : "分期";
         String sub = paid > 0
-                ? "已存 " + paid + "/" + total + "分"
-                : "20h分期或开箱";
+                ? "已攒 " + paid + "/" + total + " 分"
+                : "20h 分期或开箱";
         float progress = full ? -1f : (paid <= 0 ? 0f : Math.max(0.04f, Math.min(1f, (float) paid / total)));
         int trackColor = isDark() ? 0xff46361a : 0xfff5e3bc;
 
-        return new ShelfItem(art, "放纵卡", sub, mode, btnTxt, () -> {
+        return new ShelfItem(art, "放纵卡", sub, style, btnTxt, compactTxt, () -> {
             if (busy[0]) return;
             tapHaptic(art);
             showIndulgentInstallmentDialog(activity, state, busy, art, flyOverlay, bagTarget, onUpdated);
@@ -2930,13 +3632,13 @@ final class TimeShopUi {
                 activity, ShopIllustrationView.Kind.CARD, "lay_flat_card", 4.5f);
         boolean canCraft = state.canExchangeLayFlatCard();
         boolean full = state.layFlatCards >= FocusState.MAX_LAY_FLAT_CARDS;
-        RedeemUi.Pressable3DButton.Mode mode = canCraft
-                ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
+        ShelfItem.ActionStyle style = full ? ShelfItem.ActionStyle.LOCKED
+                : canCraft ? ShelfItem.ActionStyle.BUY_READY : ShelfItem.ActionStyle.LOCKED;
         String btnTxt = full ? "已满 2 张" : canCraft ? "立即合成" : "2卡合成";
+        String compactTxt = full ? "已满" : canCraft ? "合成" : "2卡合成";
         String sub = "持有 " + state.layFlatCards + "/2 · 2放纵合成";
 
-        return new ShelfItem(art, "躺平卡", sub, mode, btnTxt, () -> {
+        return new ShelfItem(art, "躺平卡", sub, style, btnTxt, compactTxt, () -> {
             if (busy[0]) return;
             tapHaptic(art);
             if (canCraft) {
@@ -2974,41 +3676,44 @@ final class TimeShopUi {
         boolean equipped = isPermanentItemEquipped(state, entry);
         boolean installment = !owned && entry.supportsInstallment();
 
-        RedeemUi.Pressable3DButton.Mode mode;
+        ShelfItem.ActionStyle style;
         String btnTxt;
+        String compactTxt;
         String subTxt = entry.subtitle();
         float progress = -1f;
         int fillColor = 0;
         int trackColor = 0;
 
         if (equipped) {
-            mode = RedeemUi.Pressable3DButton.Mode.SUCCESS;
+            style = ShelfItem.ActionStyle.OWNED;
             btnTxt = "✓ 已装备";
+            compactTxt = "已装备";
         } else if (owned) {
-            mode = RedeemUi.Pressable3DButton.Mode.SUCCESS;
+            style = ShelfItem.ActionStyle.OWNED;
             btnTxt = "已拥有";
+            compactTxt = "已拥有";
         } else if (installment) {
             int paid = state.shopItemPaidMinutes(entry.id());
             int total = entry.costMinutes();
-            boolean canPayAny = state.rewardSpendableMs() >= FocusState.MINUTE;
-            mode = canPayAny
-                    ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                    : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
+            style = ShelfItem.ActionStyle.INSTALLMENT;
             String hoursLabel = (total % 60 == 0) ? (total / 60) + "h 分期" : total + "分 · 分期";
-            btnTxt = paid > 0 ? "继续积攒" : hoursLabel;
-            if (paid > 0) subTxt = "已存 " + paid + "/" + total + "分";
+            btnTxt = paid > 0 ? "继续攒" : hoursLabel;
+            compactTxt = paid > 0 ? "继续攒" : (total % 60 == 0 ? (total / 60) + "h分期" : "分期");
+            subTxt = paid > 0 ? "已攒 " + paid + "/" + total + " 分" : entry.subtitle();
             progress = paid <= 0 ? 0f : Math.max(0.04f, Math.min(1f, (float) paid / total));
-            fillColor = ShopColors.blue();
-            trackColor = isDark() ? 0xff283348 : 0xffdde7f8;
+            fillColor = ShopColors.installmentBorder();
+            trackColor = isDark() ? 0xff403421 : 0xfff3e5c7;
         } else {
-            boolean afford = state.canAffordReward(entry.costMinutes() * FocusState.MINUTE);
-            mode = afford
-                    ? RedeemUi.Pressable3DButton.Mode.BLUE_ENABLED
-                    : RedeemUi.Pressable3DButton.Mode.BLUE_DISABLED;
-            btnTxt = entry.costMinutes() + " 分钟";
+            int cost = entry.costMinutes();
+            int spendableMins = (int) Math.max(0L, state.rewardSpendableMs() / FocusState.MINUTE);
+            boolean afford = state.canAffordReward(cost * FocusState.MINUTE);
+            int deficit = Math.max(0, cost - spendableMins);
+            style = afford ? ShelfItem.ActionStyle.BUY_READY : ShelfItem.ActionStyle.DEFICIT;
+            btnTxt = afford ? "兑换 · " + cost + "分" : cost + "分 · 差" + deficit + "分";
+            compactTxt = afford ? cost + "分" : "差" + deficit + "分";
         }
 
-        return new ShelfItem(art, entry.name(), subTxt, mode, btnTxt, () -> {
+        return new ShelfItem(art, entry.name(), subTxt, style, btnTxt, compactTxt, () -> {
             if (busy[0]) return;
             tapHaptic(art);
             if (installment) {

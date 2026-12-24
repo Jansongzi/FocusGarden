@@ -14,6 +14,7 @@ final class OrchardDoroCheck {
         checkSmoothTurnAndSpringAndGait();
         checkAdmirePourAndTapRipple();
         checkNightModeBehavior();
+        checkLockTimeBoundaries();
         for (int fps : new int[]{20, 60, 120}) {
             checkFrontFacing(1f / fps, OrchardDoro.Gardener.PHOEBE);
             checkFrontFacing(1f / fps, OrchardDoro.Gardener.FISH);
@@ -361,6 +362,31 @@ final class OrchardDoroCheck {
         d.commandGoTo(500f, 280f, 1000f, 400f, trees, true);
         equal(OrchardDoro.Action.WATERING, d.action);
         equal(0, d.wateringTreeIndex());
+    }
+
+    private static void checkLockTimeBoundaries() {
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(0));
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(5 * 60 + 59));
+        equal(OrchardLockTime.Phase.DAWN, OrchardLockTime.phaseForMinute(6 * 60));
+        equal(OrchardLockTime.Phase.DAWN, OrchardLockTime.phaseForMinute(7 * 60 + 59));
+        equal(OrchardLockTime.Phase.DAY, OrchardLockTime.phaseForMinute(8 * 60));
+        equal(OrchardLockTime.Phase.DAY, OrchardLockTime.phaseForMinute(16 * 60 + 59));
+        equal(OrchardLockTime.Phase.DUSK, OrchardLockTime.phaseForMinute(17 * 60));
+        equal(OrchardLockTime.Phase.DUSK, OrchardLockTime.phaseForMinute(18 * 60 + 59));
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(19 * 60));
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(23 * 60 + 59));
+        // Negative / overflow wraparound
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(-1));
+        equal(OrchardLockTime.Phase.NIGHT, OrchardLockTime.phaseForMinute(1440));
+        // Blend endpoints & lightBars flip
+        equal(OrchardLockTime.NIGHT_PALETTE.skyTop,
+                OrchardLockTime.blend(OrchardLockTime.NIGHT_PALETTE, OrchardLockTime.DAY_PALETTE, 0f).skyTop);
+        equal(OrchardLockTime.DAY_PALETTE.skyTop,
+                OrchardLockTime.blend(OrchardLockTime.NIGHT_PALETTE, OrchardLockTime.DAY_PALETTE, 1f).skyTop);
+        equal(false, OrchardLockTime.blend(OrchardLockTime.NIGHT_PALETTE, OrchardLockTime.DAY_PALETTE, 0.25f).lightBars);
+        equal(true, OrchardLockTime.blend(OrchardLockTime.NIGHT_PALETTE, OrchardLockTime.DAY_PALETTE, 0.75f).lightBars);
+        assertTrue(OrchardLockTime.NIGHT_PALETTE.lanternGlow > OrchardLockTime.DAY_PALETTE.lanternGlow,
+                "night lantern should glow brighter than day");
     }
 
     private static boolean inBounds(OrchardDoro d) {
