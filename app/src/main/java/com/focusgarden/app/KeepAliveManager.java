@@ -361,13 +361,44 @@ final class KeepAliveManager {
     }
 
     static boolean needsService(FocusState state) {
+        long now = System.currentTimeMillis();
         return state.floatingBall || state.offlineRunning() || state.active()
-                || EarlyWakeStepMonitor.isNeeded(state, System.currentTimeMillis(), ZoneId.systemDefault());
+                || state.soberActive(now) || state.isRuleLockActive(now)
+                || EarlyWakeStepMonitor.isNeeded(state, now, ZoneId.systemDefault());
+    }
+
+    static boolean needsService(Context context, FocusState state) {
+        return needsService(state) || (state.persistentNotification && hasNotificationPermission(context));
+    }
+
+    static boolean isGuardNotificationPosted(Context context) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return false;
+        try {
+            for (var n : nm.getActiveNotifications()) {
+                if (n.getId() == KeepAliveService.NOTIF_ID) return true;
+            }
+            return false;
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    static void ensureGuardAlive(Context context) {
+        FocusState state = FocusStore.get(context).state;
+        if (!needsService(context, state)) return;
+        if (KeepAliveService.isRunning()) {
+            if (hasNotificationPermission(context) && !isGuardNotificationPosted(context)) {
+                KeepAliveService.restoreNotificationNow();
+            }
+        } else {
+            syncServiceState(context);
+        }
     }
 
     static void syncServiceState(Context context) {
         Intent intent = new Intent(context, KeepAliveService.class);
-        if (needsService(FocusStore.get(context).state)) {
+        if (needsService(context, FocusStore.get(context).state)) {
             try {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
                 else context.startService(intent);

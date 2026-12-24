@@ -3,6 +3,7 @@ package com.focusgarden.app;
 import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.ActivityOptions;
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -25,6 +26,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -39,9 +41,13 @@ import android.widget.ImageView;
 import java.util.Collections;
 
 public final class KeepAliveService extends Service implements SensorEventListener {
-    private static final String CHANNEL = "keep_alive_guard";
-    private static final int NOTIF_ID = 11;
+    private static final String LEGACY_CHANNEL = "keep_alive_guard";
+    private static final String CHANNEL = "keep_alive_guard_v2";
+    static final int NOTIF_ID = 11;
+    static final String ACTION_RESTORE_NOTIFICATION = "com.focusgarden.app.ACTION_RESTORE_GUARD_NOTIFICATION";
     private static final long HEARTBEAT_MS = 15L * FocusState.MINUTE;
+    private static final long RESTORE_DEBOUNCE_MS = 350L;
+    private static volatile KeepAliveService activeInstance;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager windows;
@@ -50,6 +56,17 @@ public final class KeepAliveService extends Service implements SensorEventListen
     private ValueAnimator snapAnimator;
     private SensorManager sensorManager;
     private boolean stepListenerActive;
+    private int stepBootCount;
+    private String lastNotifSignature = "";
+
+    private final Runnable restoreNotifRunnable = () -> {
+        FocusStore store = FocusStore.get(KeepAliveService.this);
+        if (!KeepAliveManager.needsService(KeepAliveService.this, store.state)) return;
+        if (!KeepAliveManager.hasNotificationPermission(KeepAliveService.this)) return;
+        Notification notif = buildNotification(store.state);
+        ensureForeground(notif);
+        lastNotifSignature = notifSignature(store.state);
+    };
 
     private final Runnable heartbeatTick = new Runnable() {
         @Override public void run() {
@@ -58,7 +75,7 @@ public final class KeepAliveService extends Service implements SensorEventListen
             store.save();
             refreshNotification();
             updateFloatingBall();
-            if (KeepAliveManager.needsService(store.state)) {
+            if (KeepAliveManager.needsService(KeepAliveService.this, store.state)) {
                 main.postDelayed(this, HEARTBEAT_MS);
             } else {
                 stopSelf();
@@ -75,9 +92,22 @@ public final class KeepAliveService extends Service implements SensorEventListen
 
     private EarlyWakeStepMonitor wakeSteps;
 
+    static boolean isRunning() {
+        return activeInstance != null;
+    }
+
+    static void restoreNotificationNow() {
+        KeepAliveService svc = activeInstance;
+        if (svc == null) return;
+        svc.main.removeCallbacks(svc.restoreNotifRunnable);
+        svc.main.postDelayed(svc.restoreNotifRunnable, RESTORE_DEBOUNCE_MS);
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        activeInstance = this;
         windows = getSystemService(WindowManager.class);
+        ensureNotificationChannel();
         wakeSteps = new EarlyWakeStepMonitor(this);
         registerStepListener();
     }
@@ -87,13 +117,14 @@ public final class KeepAliveService extends Service implements SensorEventListen
         store.state.recordHeartbeat(System.currentTimeMillis());
         store.save();
 
-        if (!KeepAliveManager.needsService(store.state)) {
+        if (!KeepAliveManager.needsService(this, store.state)) {
             removeFloatingBall();
             stopSelf();
             return START_NOT_STICKY;
         }
 
         ensureForeground(buildNotification(store.state));
+        lastNotifSignature = notifSignature(store.state);
         wakeSteps.sync(store.state);
         updateFloatingBall();
         main.removeCallbacks(heartbeatTick);
@@ -103,28 +134,66 @@ public final class KeepAliveService extends Service implements SensorEventListen
         return START_STICKY;
     }
 
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        FocusStore store = FocusStore.get(this);
+        if (KeepAliveManager.needsService(this, store.state)) {
+            try {
+                if (KeepAliveManager.hasNotificationPermission(this)) {
+                    ensureForeground(buildNotification(store.state));
+                    lastNotifSignature = notifSignature(store.state);
+                }
+                AlarmManager am = getSystemService(AlarmManager.class);
+                if (am != null) {
+                    Intent restart = new Intent(this, TimerReceiver.class).setAction(ACTION_RESTORE_NOTIFICATION);
+                    PendingIntent pi = PendingIntent.getBroadcast(this, 111, restart,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 1500L, pi);
+                }
+            } catch (Exception ignored) {}
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
     private void ensureForeground(Notification notification) {
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIF_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, notification);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void ensureNotificationChannel() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        try {
+            if (nm.getNotificationChannel(LEGACY_CHANNEL) != null) {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL);
+            }
+        } catch (Exception ignored) {}
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "后台守护状态", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setShowBadge(false);
+        ch.enableVibration(false);
+        ch.enableLights(false);
+        ch.setSound(null, null);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(ch);
+    }
+
+    private boolean isNotificationActive(NotificationManager nm) {
+        if (nm == null) return false;
+        try {
+            for (StatusBarNotification n : nm.getActiveNotifications()) {
+                if (n.getId() == NOTIF_ID) return true;
+            }
+            return false;
+        } catch (Exception ignored) {
+            return true;
         }
     }
 
-    private void refreshNotification() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.notify(NOTIF_ID, buildNotification(FocusStore.get(this).state));
-    }
-
-    private Notification buildNotification(FocusState state) {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "后台守护状态", NotificationManager.IMPORTANCE_LOW);
-            ch.setShowBadge(false);
-            ch.enableVibration(false);
-            ch.setSound(null, null);
-            nm.createNotificationChannel(ch);
-        }
+    private String notifSignature(FocusState state) {
         String title = state.offlineRunning() ? "自律模式 · 正计时进行中"
                 : state.active() ? "自律模式 · 倒计时进行中"
                 : "松时后台守护中";
@@ -133,15 +202,58 @@ public final class KeepAliveService extends Service implements SensorEventListen
         String sub = state.offlineRunning()
                 ? "已持续自律 " + GardenUi.duration(state.offlineElapsed(System.currentTimeMillis()))
                 : "轻触返回松时";
-        return new Notification.Builder(this, CHANNEL)
+        return title + "|" + body + "|" + sub;
+    }
+
+    private PendingIntent restoreDeleteIntent() {
+        Intent intent = new Intent(this, TimerReceiver.class).setAction(ACTION_RESTORE_NOTIFICATION);
+        return PendingIntent.getBroadcast(this, 110, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void refreshNotification() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null || !KeepAliveManager.hasNotificationPermission(this)) return;
+        FocusState state = FocusStore.get(this).state;
+        String sig = notifSignature(state);
+        boolean active = isNotificationActive(nm);
+        if (!active) {
+            ensureForeground(buildNotification(state));
+            lastNotifSignature = sig;
+        } else if (!sig.equals(lastNotifSignature)) {
+            nm.notify(NOTIF_ID, buildNotification(state));
+            lastNotifSignature = sig;
+        }
+    }
+
+    private Notification buildNotification(FocusState state) {
+        ensureNotificationChannel();
+        String title = state.offlineRunning() ? "自律模式 · 正计时进行中"
+                : state.active() ? "自律模式 · 倒计时进行中"
+                : "松时后台守护中";
+        String body = state.isLayFlat() ? "受限应用额度不限"
+                : "受限应用剩余 " + GardenUi.duration(state.creditMs);
+        String sub = state.offlineRunning()
+                ? "已持续自律 " + GardenUi.duration(state.offlineElapsed(System.currentTimeMillis()))
+                : "轻触返回松时";
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tile)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body + "\n" + sub))
                 .setContentIntent(FocusWidget.openApp(this))
+                .setDeleteIntent(restoreDeleteIntent())
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOnlyAlertOnce(true)
-                .setOngoing(true)
-                .build();
+                .setAutoCancel(false)
+                .setOngoing(true);
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        Notification notification = builder.build();
+        notification.flags |= Notification.FLAG_NO_CLEAR | Notification.FLAG_ONGOING_EVENT;
+        return notification;
     }
 
     private int displayWidth() {
@@ -379,6 +491,7 @@ public final class KeepAliveService extends Service implements SensorEventListen
         if (sensorManager == null) return;
         Sensor counter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
         if (counter != null) {
+            stepBootCount = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, 0);
             stepListenerActive = sensorManager.registerListener(this, counter, SensorManager.SENSOR_DELAY_NORMAL);
         }
     }
@@ -386,7 +499,8 @@ public final class KeepAliveService extends Service implements SensorEventListen
     @Override public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() != Sensor.TYPE_STEP_COUNTER || event.values.length == 0) return;
         FocusStore store = FocusStore.get(this);
-        if (store.state.recordStepCounter(event.values[0], FocusState.today())) {
+        if (store.state.recordStepCounter(event.values[0], FocusState.today(),
+                stepBootCount, event.timestamp, System.currentTimeMillis())) {
             store.save();
         }
     }
@@ -394,6 +508,8 @@ public final class KeepAliveService extends Service implements SensorEventListen
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     @Override public void onDestroy() {
+        if (activeInstance == this) activeInstance = null;
+        main.removeCallbacks(restoreNotifRunnable);
         wakeSteps.stop();
         main.removeCallbacks(heartbeatTick);
         main.removeCallbacks(notificationTick);

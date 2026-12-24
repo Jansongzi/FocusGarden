@@ -295,14 +295,33 @@ final class FocusStateCheck {
         equal(10 * MINUTE, extra.creditMs);
 
         var counter = new FocusState();
-        equal(true, counter.recordStepCounter(400, dayTodo));
-        equal(true, counter.recordStepCounter(480, dayTodo));
-        equal(false, counter.recordStepCounter(480, dayTodo));
-        equal(true, counter.recordStepCounter(490, dayTodo));
-        equal(true, counter.recordStepCounter(5, dayTodo));
-        equal(95, counter.day(dayTodo.toString()).steps);
-        equal(true, counter.recordStepCounter(70, dayTodo.plusDays(1)));
-        equal(true, counter.recordStepCounter(72, dayTodo.plusDays(1)));
+        long t0 = 1_700_000_000_000L;
+        long s = 1_000_000_000L;
+        // Normal increments on same boot
+        equal(true, counter.recordStepCounter(400, dayTodo, 1, 100 * s, t0));
+        equal(true, counter.recordStepCounter(480, dayTodo, 1, 120 * s, t0 + 20_000L));
+        equal(false, counter.recordStepCounter(480, dayTodo, 1, 121 * s, t0 + 21_000L));
+        // Stale/duplicate timestamp ignored
+        equal(false, counter.recordStepCounter(485, dayTodo, 1, 120 * s, t0 + 22_000L));
+        equal(true, counter.recordStepCounter(490, dayTodo, 1, 125 * s, t0 + 25_000L));
+        equal(90, counter.day(dayTodo.toString()).steps);
+        // Same-boot small backwards jitter: never adds counter, preserves high-water mark
+        equal(false, counter.recordStepCounter(485, dayTodo, 1, 130 * s, t0 + 30_000L));
+        equal(90, counter.day(dayTodo.toString()).steps);
+        // Same-boot large drop (sensor-hub reset): re-baselines without adding 490 or 10
+        equal(true, counter.recordStepCounter(10, dayTodo, 1, 140 * s, t0 + 40_000L));
+        equal(90, counter.day(dayTodo.toString()).steps);
+        equal(true, counter.recordStepCounter(35, dayTodo, 1, 150 * s, t0 + 50_000L));
+        equal(115, counter.day(dayTodo.toString()).steps);
+        // Same-boot impossible spike: re-baselines without adding 49,965
+        equal(true, counter.recordStepCounter(50_000, dayTodo, 1, 152 * s, t0 + 52_000L));
+        equal(115, counter.day(dayTodo.toString()).steps);
+        // Verified reboot (bootCount 1 -> 2): adds plausible post-boot count
+        equal(true, counter.recordStepCounter(5, dayTodo, 2, 10 * s, t0 + 120_000L));
+        equal(120, counter.day(dayTodo.toString()).steps);
+        // Next logical day re-baselines cleanly
+        equal(true, counter.recordStepCounter(70, dayTodo.plusDays(1), 2, 200 * s, t0 + 86_400_000L));
+        equal(true, counter.recordStepCounter(72, dayTodo.plusDays(1), 2, 205 * s, t0 + 86_405_000L));
         equal(2, counter.day(dayTodo.plusDays(1).toString()).steps);
 
         // 5 fixed RateModes exact rational math + remainder continuity
@@ -826,11 +845,29 @@ final class FocusStateCheck {
         equal(false, configured.builtIn());
         equal(true, state.putCustomBlockAppearance(configured));
         equal(true, state.setBlockAppearanceEnabled(customA, true));
+        // Abstinence blocking hides built-in study slogans and prefers custom appearances
+        equal("", FocusState.builtInBlockAppearance(FocusState.BUILTIN_FULL_2)
+                .displayText(FocusState.Restriction.ABSTINENCE));
+        equal("Take a break", configured.displayText(FocusState.Restriction.ABSTINENCE));
+        equal(customA, state.nextBlockAppearance(FocusState.Restriction.ABSTINENCE).id());
         state.lastBlockAppearance = FocusState.BUILTIN_SQUARE_5;
         equal(customA, state.nextBlockAppearance().id());
         equal(true, state.removeBlockAppearance(customA));
+        equal("", state.lastAbstinenceBlockAppearance);
         equal(false, state.setBlockAppearanceEnabled(customA, true));
         equal(false, FocusState.BlockAppearance.validId("../escape"));
+
+        // Abstinence custom blockPrompt and persistentNotification lock guard
+        state.addAbstinenceTrackedMinutes("abs-prompt", "短视频", 1000L, 1440, 10, "专注", 0, 0,
+                java.util.Set.of("com.example.short"), 1000L, "", "");
+        state.setAbstinenceBlockPrompt("abs-prompt", "  深呼吸，放回口袋  ");
+        equal("深呼吸，放回口袋", state.abstinences.get("abs-prompt").blockPrompt);
+        equal(true, state.persistentNotification);
+        equal(true, state.activateRuleLock(java.util.Set.of(RuleLock.Item.KEEP_ALIVE), 1, 1000L, UTC));
+        equal(false, state.setPersistentNotification(false, 2000L));
+        equal(true, state.persistentNotification);
+        equal(true, state.setPersistentNotification(false, 1000L + RuleLock.DAY_MS));
+        equal(false, state.persistentNotification);
 
         // Timer & Sleep background validation
         equal(true, state.setFocusTimerBackgroundId(FocusState.BUILTIN_FULL_2));

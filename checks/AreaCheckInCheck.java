@@ -122,9 +122,10 @@ final class AreaCheckInCheck {
         equal(indoorFix, confirmed.fix());
         var day = java.time.LocalDate.of(2026, 11, 27);
         equal(AreaCheckIn.Result.FIRST_REWARD, area.arrive(point, confirmed.fix(), ELAPSED + 1_500,
-                at("2026-11-27T08:00:00+08:00"), day, false));
-        equal(AreaCheckIn.Result.RECORDED, area.arrive(point, confirmed.fix(), ELAPSED + 1_600,
-                at("2026-11-27T08:00:00+08:00") + 100, day, false));
+                at("2026-11-27T08:00:00+08:00"), day, ZONE, false));
+        equal(AreaCheckIn.Result.ALREADY_CHECKED_IN, area.arrive(point, confirmed.fix(), ELAPSED + 1_600,
+                at("2026-11-27T08:00:00+08:00") + 100, day, ZONE, false));
+        equal(1, area.recent(5).size());
         equal(15 * MINUTE, area.pendingMs());
         equal(null, sampler.confirmationCandidate(ELAPSED + 5_001));
 
@@ -203,11 +204,13 @@ final class AreaCheckInCheck {
         equal(0L, area.pendingMs());
 
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(library, valid, ELAPSED, cutoff - 1000, ZONE));
+        equal(AreaCheckIn.Result.ALREADY_CHECKED_IN, state.checkInArea(library, valid, ELAPSED, cutoff - 500, ZONE));
         equal(AreaCheckIn.Result.RECORDED, state.checkInArea(gym, valid, ELAPSED, cutoff - 1, ZONE));
         equal(15 * MINUTE, state.redeemSummary(cutoff - 1, ZONE).areaMs());
         equal(0L, state.creditMs);
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(gym, valid, ELAPSED, cutoff, ZONE));
-        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(library, valid, ELAPSED, cutoff + 1, ZONE));
+        equal(AreaCheckIn.Result.ALREADY_CHECKED_IN, state.checkInArea(gym, valid, ELAPSED, cutoff + 1, ZONE));
+        equal(AreaCheckIn.Result.RECORDED, state.checkInArea(library, valid, ELAPSED, cutoff + 2, ZONE));
         equal(30 * MINUTE, area.pendingMs());
         equal(4, area.recent(5).size());
         equal(2, area.rewards().size());

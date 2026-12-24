@@ -52,6 +52,7 @@ public final class FocusService extends AccessibilityService {
     private WindowManager.LayoutParams soberPillParams;
     private FocusState.Restriction showing = FocusState.Restriction.NONE;
     private boolean showingGuard;
+    private boolean showingAbstinenceCustomOnly;
     private String foreground;
     private boolean foregroundFocused;
     private String blockedPackage;
@@ -61,6 +62,7 @@ public final class FocusService extends AccessibilityService {
     private long lastSave;
     private long lastHeartbeatSaved;
     private long lastUsageSync;
+    private long lastGuardCheckMs;
     private long settingsBypassUntil;
     private long settingsGuardOverlayUnlockAt;
     private final Set<String> coreExemptPackages = new HashSet<>();
@@ -88,6 +90,7 @@ public final class FocusService extends AccessibilityService {
     private final BroadcastReceiver screenListener = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                KeepAliveManager.ensureGuardAlive(context);
                 recoverWindowUntil = SystemClock.elapsedRealtime() + 3000L;
                 requestWindowRefresh();
                 return;
@@ -119,6 +122,7 @@ public final class FocusService extends AccessibilityService {
             screenListenerRegistered = true;
         }
         recoverWindowUntil = SystemClock.elapsedRealtime() + 3000L;
+        KeepAliveManager.ensureGuardAlive(this);
         requestWindowRefresh();
     }
 
@@ -438,6 +442,10 @@ public final class FocusService extends AccessibilityService {
             lastUsageSync = now;
             KeepAliveManager.syncUsageStatsAsync(this, null);
         }
+        if (now - lastGuardCheckMs >= 60_000L) {
+            lastGuardCheckMs = now;
+            KeepAliveManager.ensureGuardAlive(this);
+        }
         ZoneId zone = ZoneId.systemDefault();
         boolean sober = store.state.soberActive(now);
         boolean sleepLock = store.state.isSleepLocked(now, zone);
@@ -472,7 +480,7 @@ public final class FocusService extends AccessibilityService {
             hideRestPrompt();
             hideAwarenessBar();
             hideSoberPill();
-            long unlockAt = bypassBlocked ? store.state.ruleLock.untilMs : 0L;
+            long unlockAt = bypassBlocked ? store.state.ruleLock.untilMs(RuleLock.Item.SETTINGS_GUARD, now) : 0L;
             if (!showingGuard || overlay == null || settingsGuardOverlayUnlockAt != unlockAt) {
                 flushUsage();
                 showSettingsGuardOverlay();
@@ -523,25 +531,30 @@ public final class FocusService extends AccessibilityService {
 
         if (blockScreen != null) {
             FocusState state = store.state;
-            String status = switch (reason) {
-                case FOCUS -> state.offlineRunning()
-                        ? "自律正计时  " + GardenUi.countdown(state.offlineElapsed(now))
-                        : "自律倒计时  " + GardenUi.countdown(state.remaining(now));
-                case BUDGET -> "可用时间已耗尽";
-                case SOBER -> "目的模式进行中 · 剩余 " + SoberModeUi.clockText(state.soberRemaining(now));
-                case BEDTIME -> "早睡锁机中 · 明早 " + GardenUi.clock(state.sleepEnd) + " 解锁";
-                case ABSTINENCE -> "戒断期间禁止打开此应用";
-                default -> "";
-            };
-            FocusState.Abstinence linkedAbs = state.linkedAbstinenceForPackage(blockedPackage);
-            if (linkedAbs != null && !status.isEmpty()) {
-                StringBuilder absLine = new StringBuilder();
-                absLine.append("\n关联戒断「").append(linkedAbs.name).append("」已坚持 ")
-                        .append(AbstinenceUi.formatSummaryDuration(state.abstinenceElapsedMs(linkedAbs, now)));
-                if (!linkedAbs.reason.isEmpty()) {
-                    absLine.append("\n初心：").append(linkedAbs.reason);
+            String status;
+            if (reason == FocusState.Restriction.ABSTINENCE && showingAbstinenceCustomOnly) {
+                status = "";
+            } else {
+                status = switch (reason) {
+                    case FOCUS -> state.offlineRunning()
+                            ? "自律正计时  " + GardenUi.countdown(state.offlineElapsed(now))
+                            : "自律倒计时  " + GardenUi.countdown(state.remaining(now));
+                    case BUDGET -> "可用时间已耗尽";
+                    case SOBER -> "目的模式进行中 · 剩余 " + SoberModeUi.clockText(state.soberRemaining(now));
+                    case BEDTIME -> "早睡锁机中 · 明早 " + GardenUi.clock(state.sleepEnd) + " 解锁";
+                    case ABSTINENCE -> "戒断期间禁止打开此应用";
+                    default -> "";
+                };
+                FocusState.Abstinence linkedAbs = state.linkedAbstinenceForPackage(blockedPackage);
+                if (linkedAbs != null && !status.isEmpty()) {
+                    StringBuilder absLine = new StringBuilder();
+                    absLine.append("\n关联戒断「").append(linkedAbs.name).append("」已坚持 ")
+                            .append(AbstinenceUi.formatSummaryDuration(state.abstinenceElapsedMs(linkedAbs, now)));
+                    if (!linkedAbs.reason.isEmpty()) {
+                        absLine.append("\n初心：").append(linkedAbs.reason);
+                    }
+                    status = status + absLine;
                 }
-                status = status + absLine;
             }
             blockScreen.setStatus(status);
         }
@@ -938,8 +951,9 @@ public final class FocusService extends AccessibilityService {
         card.addView(backHome, -1, -2);
         GardenUi.gap(card, 8);
 
-        settingsGuardOverlayUnlockAt = store.state.isSettingsBypassBlocked(System.currentTimeMillis())
-                ? store.state.ruleLock.untilMs : 0L;
+        long guardNow = System.currentTimeMillis();
+        settingsGuardOverlayUnlockAt = store.state.isSettingsBypassBlocked(guardNow)
+                ? store.state.ruleLock.untilMs(RuleLock.Item.SETTINGS_GUARD, guardNow) : 0L;
         if (settingsGuardOverlayUnlockAt != 0L) {
             String unlock = RuleLockUi.formatUnlockTime(settingsGuardOverlayUnlockAt, ZoneId.systemDefault());
             TextView notice = GardenUi.text(this, "锁定模式生效中 · 暂不可临时放行\n" + unlock + " 解锁",
@@ -972,6 +986,7 @@ public final class FocusService extends AccessibilityService {
         blockedPackage = pkg;
         showing = reason;
         showingGuard = false;
+        showingAbstinenceCustomOnly = false;
         hideAwarenessBar();
 
         FocusState state = store.state;
@@ -981,6 +996,20 @@ public final class FocusService extends AccessibilityService {
         }
 
         FocusState.BlockAppearance appearance = state.nextBlockAppearance(reason);
+        String captionOverride = null;
+        if (reason == FocusState.Restriction.ABSTINENCE) {
+            FocusState.Abstinence linkedAbs = state.linkedAbstinenceForPackage(pkg);
+            String customPrompt;
+            if (linkedAbs != null && !linkedAbs.blockPrompt.isEmpty()) {
+                customPrompt = linkedAbs.blockPrompt;
+            } else if (!appearance.builtIn() && !appearance.text().isEmpty()) {
+                customPrompt = appearance.text();
+            } else {
+                customPrompt = "";
+            }
+            captionOverride = customPrompt;
+            showingAbstinenceCustomOnly = !customPrompt.isEmpty();
+        }
         String buttonLabel = reason == FocusState.Restriction.SOBER ? "返回目的模式"
                 : reason == FocusState.Restriction.BEDTIME ? "返回早睡锁机"
                 : "返回桌面";
@@ -993,14 +1022,19 @@ public final class FocusService extends AccessibilityService {
                 : () -> {
                     if (performGlobalAction(GLOBAL_ACTION_HOME)) requestWindowRefresh();
                 };
-        blockScreen = new BlockScreen(this, appearance, reason, buttonLabel, primaryAction);
+        blockScreen = new BlockScreen(this, appearance, reason, captionOverride, buttonLabel, primaryAction);
         blockScreen.setBuiltInImage(BlockScreen.builtInImage(appearance.fullImage(), reason));
         attachOverlay(blockScreen);
         if (overlay != null) {
             if (reason == FocusState.Restriction.BEDTIME && !appearance.id().equals(state.lastBedtimeBlockAppearance)) {
                 state.lastBedtimeBlockAppearance = appearance.id();
                 store.save();
-            } else if (reason != FocusState.Restriction.BEDTIME && !appearance.id().equals(state.lastBlockAppearance)) {
+            } else if (reason == FocusState.Restriction.ABSTINENCE && !appearance.builtIn()
+                    && !appearance.id().equals(state.lastAbstinenceBlockAppearance)) {
+                state.lastAbstinenceBlockAppearance = appearance.id();
+                store.save();
+            } else if (reason != FocusState.Restriction.BEDTIME && reason != FocusState.Restriction.ABSTINENCE
+                    && !appearance.id().equals(state.lastBlockAppearance)) {
                 state.lastBlockAppearance = appearance.id();
                 store.save();
             }
@@ -1050,6 +1084,7 @@ public final class FocusService extends AccessibilityService {
         blockScreen = null;
         showing = FocusState.Restriction.NONE;
         showingGuard = false;
+        showingAbstinenceCustomOnly = false;
     }
 
     @Override public void onInterrupt() {

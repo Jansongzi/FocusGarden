@@ -68,6 +68,9 @@ final class FocusBackupRestore {
         }
         state.stepBaselineDate = "";
         state.stepLastCounter = -1f;
+        state.stepBoot = -1;
+        state.stepLastTimestamp = 0L;
+        state.stepLastWallMs = 0L;
         for (var plan : state.earlyWake.all()) {
             plan.stepBoot = -1;
             plan.stepTimestamp = 0;

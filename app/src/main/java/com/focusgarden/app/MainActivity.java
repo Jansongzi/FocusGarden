@@ -128,6 +128,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     private LinearLayout homeRuleLockBanner;
     private TextView homeRuleLockCountdown;
     private long rulesLockUntil;
+    private long rulesLockFingerprint;
     private LinearLayout homeContentRoot;
     private ValueAnimator vaultToggleAnimator;
     private View homeScrim;
@@ -224,6 +225,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     private SensorManager sensorManager;
     private boolean stepListenerActive;
+    private int stepBootCount;
 
     private TextView learningRedeemedLabel;
     private TextView wakeTopStatusLabel;
@@ -704,6 +706,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (sensorManager == null) return;
         Sensor counter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
         if (counter != null) {
+            stepBootCount = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, 0);
             stepListenerActive = sensorManager.registerListener(this, counter, SensorManager.SENSOR_DELAY_UI);
         }
     }
@@ -717,9 +720,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
 
     @Override public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() != Sensor.TYPE_STEP_COUNTER || event.values.length == 0) return;
-        if (state.recordStepCounter(event.values[0], FocusState.today())) {
+        if (state.recordStepCounter(event.values[0], FocusState.today(),
+                stepBootCount, event.timestamp, System.currentTimeMillis())) {
             FocusStore.get(this).save();
-                if (tab == 0) redraw();
+            if (tab == 0 || tab == REDEEM_PAGE) redraw();
         }
     }
 
@@ -3265,8 +3269,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             return;
         }
         boolean ruleLockActive = state.isRuleLockActive(now);
+        long lockFp = state.ruleLock.stateFingerprint(now);
         if ((homeRuleLockBanner != null && !ruleLockActive)
-                || (tab == RULES_PAGE && rulesLockUntil != (ruleLockActive ? state.ruleLock.untilMs : 0L))) {
+                || (tab == RULES_PAGE && (rulesLockUntil != (ruleLockActive ? state.ruleLock.untilMs : 0L)
+                        || rulesLockFingerprint != lockFp))) {
             redraw();
             return;
         }
@@ -3602,6 +3608,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         rulesLockUntil = state.isRuleLockActive(now) ? state.ruleLock.untilMs : 0L;
+        rulesLockFingerprint = state.ruleLock.stateFingerprint(now);
         boolean enabled = lastAccessibilityEnabled;
         LinearLayout head = row(this);
         FrameLayout back = topBarBtn(R.drawable.ic_chevron_right, INK,

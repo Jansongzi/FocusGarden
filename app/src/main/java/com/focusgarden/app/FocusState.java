@@ -292,6 +292,7 @@ final class FocusState {
         long longestMs;
         boolean rewardClaimed;
         String reason;
+        String blockPrompt = "";
         double dailySavingYuan;
         int iconIndex;
         long createdMs;
@@ -491,12 +492,17 @@ final class FocusState {
     int stepRewardMinutes = 5;
     String stepBaselineDate = "";
     float stepLastCounter = -1f;
+    int stepBoot = -1;
+    long stepLastTimestamp;
+    long stepLastWallMs;
 
     long firstSeenMs;
     boolean floatingBall;
+    boolean persistentNotification = true;
     boolean excludeFromRecents;
     boolean guardSettingsDuringFocus;
     final RuleLock ruleLock = new RuleLock();
+    final List<RuleLock.CustomScheme> ruleLockSchemes = new ArrayList<>();
     boolean hapticFeedback = true;
     boolean vaultCardCollapsed;
     boolean rewardsSeeded;
@@ -542,6 +548,7 @@ final class FocusState {
 
         String displayText(Restriction reason) {
             if (reason == Restriction.BEDTIME && !sleepText.isEmpty()) return sleepText;
+            if (reason == Restriction.ABSTINENCE) return builtIn ? "" : text;
             return text;
         }
 
@@ -615,6 +622,7 @@ final class FocusState {
     int builtInBlockCatalogVersion = 1;
     String lastBlockAppearance = "";
     String lastBedtimeBlockAppearance = "";
+    String lastAbstinenceBlockAppearance = "";
     String focusTimerBackgroundId = BUILTIN_FULL_1;
     String purposeTimerBackgroundId = BUILTIN_FULL_1;
     String sleepLockBackgroundId = SLEEP_BG_AURORA;
@@ -707,6 +715,7 @@ final class FocusState {
         if (enabledBlockAppearances.isEmpty()) enabledBlockAppearances.add(blockAppearances.keySet().iterator().next());
         if (id.equals(lastBlockAppearance)) lastBlockAppearance = "";
         if (id.equals(lastBedtimeBlockAppearance)) lastBedtimeBlockAppearance = "";
+        if (id.equals(lastAbstinenceBlockAppearance)) lastAbstinenceBlockAppearance = "";
         return true;
     }
 
@@ -715,6 +724,24 @@ final class FocusState {
     }
 
     BlockAppearance nextBlockAppearance(Restriction reason) {
+        if (reason == Restriction.ABSTINENCE) {
+            List<BlockAppearance> custom = new ArrayList<>();
+            for (BlockAppearance appearance : blockAppearances.values()) {
+                if (!appearance.builtIn() && enabledBlockAppearances.contains(appearance.id())) {
+                    custom.add(appearance);
+                }
+            }
+            if (!custom.isEmpty()) {
+                BlockAppearance first = null;
+                boolean next = false;
+                for (BlockAppearance appearance : custom) {
+                    if (first == null) first = appearance;
+                    if (next) return appearance;
+                    next = appearance.id().equals(lastAbstinenceBlockAppearance);
+                }
+                return first;
+            }
+        }
         if (reason == Restriction.BEDTIME) {
             List<BlockAppearance> candidates = new ArrayList<>();
             for (BlockAppearance appearance : blockAppearances.values()) {
@@ -1222,15 +1249,72 @@ final class FocusState {
         return true;
     }
 
+    boolean activateRuleLock(Map<RuleLock.Item, Integer> itemDays, long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        ruleLock.expireIfNeeded(now);
+        if (!ruleLock.activate(itemDays, now)) return false;
+        applyRuleLockLinks(now, zone);
+        logEvent(date(now, zone), now, "CONFIG", "开启锁定模式",
+                "锁定 " + ruleLock.lockedCount(now) + " 项 · 最长 " + ruleLock.totalDays + " 天", 0L);
+        return true;
+    }
+
     boolean strengthenRuleLock(Collection<RuleLock.Item> addItems, int extraDays, long now, ZoneId zone) {
         syncResetDay(now, zone);
-        if (evaluateRuleLock(now, zone)) return false;
+        if (evaluateRuleLock(now, zone) && !ruleLock.isActive(now)) return false;
         int previousCount = ruleLock.lockedCount(now);
         if (!ruleLock.strengthen(addItems, extraDays, now)) return false;
         applyRuleLockLinks(now, zone);
         logEvent(date(now, zone), now, "CONFIG", "加严锁定模式",
                 "新增 " + (ruleLock.lockedCount(now) - previousCount) + " 项 · 延长 " + extraDays + " 天", 0L);
         return true;
+    }
+
+    boolean appendRuleLock(Map<RuleLock.Item, Integer> itemDays, long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        evaluateRuleLock(now, zone);
+        if (!ruleLock.isActive(now)) return false;
+        int previousCount = ruleLock.lockedCount(now);
+        if (!ruleLock.appendItems(itemDays, now)) return false;
+        applyRuleLockLinks(now, zone);
+        int added = Math.max(0, ruleLock.lockedCount(now) - previousCount);
+        logEvent(date(now, zone), now, "CONFIG", "追加规则锁定",
+                "新增 " + added + " 项 · 共 " + ruleLock.lockedCount(now) + " 项", 0L);
+        return true;
+    }
+
+    boolean extendRuleLockItems(Map<RuleLock.Item, Integer> extraDaysByItem, long now, ZoneId zone) {
+        syncResetDay(now, zone);
+        evaluateRuleLock(now, zone);
+        if (!ruleLock.isActive(now)) return false;
+        if (!ruleLock.extendItems(extraDaysByItem, now)) return false;
+        logEvent(date(now, zone), now, "CONFIG", "延长规则锁定",
+                "调整 " + extraDaysByItem.size() + " 项锁定时长", 0L);
+        return true;
+    }
+
+    RuleLock.CustomScheme saveRuleLockScheme(String id, String name, int defaultDays,
+                                             Map<RuleLock.Item, Integer> itemDays) {
+        String trimmedName = name == null ? "" : name.trim();
+        if (trimmedName.isEmpty() || itemDays == null || itemDays.isEmpty()) return null;
+        String schemeId = (id == null || id.trim().isEmpty())
+                ? java.util.UUID.randomUUID().toString() : id.trim();
+        RuleLock.CustomScheme scheme = new RuleLock.CustomScheme(schemeId, trimmedName, defaultDays, itemDays);
+        if (scheme.itemDays().isEmpty()) return null;
+        for (int i = 0; i < ruleLockSchemes.size(); i++) {
+            if (ruleLockSchemes.get(i).id().equals(schemeId)) {
+                ruleLockSchemes.set(i, scheme);
+                return scheme;
+            }
+        }
+        if (ruleLockSchemes.size() >= RuleLock.MAX_CUSTOM_SCHEMES) return null;
+        ruleLockSchemes.add(scheme);
+        return scheme;
+    }
+
+    boolean deleteRuleLockScheme(String id) {
+        if (id == null || id.isEmpty()) return false;
+        return ruleLockSchemes.removeIf(s -> id.equals(s.id()));
     }
 
     private void applyRuleLockLinks(long now, ZoneId zone) {
@@ -1243,9 +1327,17 @@ final class FocusState {
     }
 
     boolean evaluateRuleLock(long now, ZoneId zone) {
+        int before = ruleLock.items().size();
         if (!ruleLock.expireIfNeeded(now)) return false;
         syncResetDay(now, zone);
-        logEvent(date(now, zone), now, "CONFIG", "锁定模式已到期解锁", "", 0L);
+        if (!ruleLock.isActive(now)) {
+            logEvent(date(now, zone), now, "CONFIG", "锁定模式已到期解锁", "", 0L);
+        } else {
+            int remaining = ruleLock.lockedCount(now);
+            int unlocked = Math.max(0, before - remaining);
+            logEvent(date(now, zone), now, "CONFIG", "部分锁定规则已到期解锁",
+                    unlocked + " 项已解锁，剩余 " + remaining + " 项", 0L);
+        }
         return true;
     }
 
@@ -1368,6 +1460,12 @@ final class FocusState {
     boolean setFloatingBall(boolean enabled, long now) {
         if (!enabled && isRuleLocked(RuleLock.Item.KEEP_ALIVE, now)) return false;
         floatingBall = enabled;
+        return true;
+    }
+
+    boolean setPersistentNotification(boolean enabled, long now) {
+        if (!enabled && isRuleLocked(RuleLock.Item.KEEP_ALIVE, now)) return false;
+        persistentNotification = enabled;
         return true;
     }
 
@@ -2768,6 +2866,14 @@ final class FocusState {
         }
     }
 
+    void setAbstinenceBlockPrompt(String id, String prompt) {
+        Abstinence a = abstinences.get(id);
+        if (a == null) return;
+        String clean = prompt == null ? "" : prompt.trim();
+        if (clean.length() > 120) clean = clean.substring(0, 120);
+        a.blockPrompt = clean;
+    }
+
     boolean removeAbstinence(String id, long now) {
         if (!canDeleteAbstinence(now)) return false;
         Abstinence removed = abstinences.remove(id);
@@ -2851,7 +2957,7 @@ final class FocusState {
     AreaCheckIn.Result checkInArea(AreaCheckIn.Point point, AreaCheckIn.Fix fix, long elapsed, long now, ZoneId zone) {
         syncResetDay(now, zone);
         LocalDate day = logicDate(now, zone);
-        var result = areaCheckIn.arrive(point, fix, elapsed, now, day, isLayFlat());
+        var result = areaCheckIn.arrive(point, fix, elapsed, now, day, zone, isLayFlat());
         switch (result) {
             case FIRST_REWARD, RECORDED, FROZEN -> logEvent(day.toString(), now, "AREA", "到达打卡 · " + point.name(),
                     result == AreaCheckIn.Result.FIRST_REWARD ? "获得 15 分钟待兑换时长" : "", 0L);
@@ -3475,16 +3581,95 @@ final class FocusState {
     }
 
     boolean recordStepCounter(float counter, LocalDate today) {
-        if (!Float.isFinite(counter) || counter < 0) return false;
+        return recordStepCounter(counter, today, -1, 0L, 0L);
+    }
+
+    boolean recordStepCounter(float counter, LocalDate today, int bootCount,
+                              long eventTimestampNanos, long nowMs) {
+        if (!Float.isFinite(counter) || counter < 0f) return false;
         String date = today.toString();
-        if (!date.equals(stepBaselineDate) || stepLastCounter < 0) {
+        long ts = Math.max(0L, eventTimestampNanos);
+        long wall = Math.max(0L, nowMs);
+
+        // New logical day or uninitialized baseline: record baseline without adding steps.
+        if (!date.equals(stepBaselineDate) || stepLastCounter < 0f) {
             stepBaselineDate = date;
+            stepBoot = bootCount;
             stepLastCounter = counter;
+            stepLastTimestamp = ts;
+            stepLastWallMs = wall;
             return true;
         }
-        if (counter == stepLastCounter) return false;
-        float delta = counter < stepLastCounter ? counter : counter - stepLastCounter;
+
+        // First reading after upgrade when stepBoot wasn't persisted yet.
+        if (stepBoot < 0 && bootCount >= 0) {
+            stepBoot = bootCount;
+            if (counter < stepLastCounter || (counter - stepLastCounter) > 5000f) {
+                stepLastCounter = counter;
+                if (ts > 0L) stepLastTimestamp = ts;
+                if (wall > 0L) stepLastWallMs = wall;
+                return true;
+            }
+        }
+
+        // Verified device reboot: hardware TYPE_STEP_COUNTER genuinely reset to 0.
+        if (bootCount >= 0 && stepBoot >= 0 && bootCount != stepBoot) {
+            long uptimeSec = ts > 0L ? Math.max(1L, ts / 1_000_000_000L) : 600L;
+            long wallSec = (wall > 0L && stepLastWallMs > 0L && wall > stepLastWallMs)
+                    ? Math.max(1L, (wall - stepLastWallMs) / 1000L) : uptimeSec;
+            long maxPlausible = Math.max(60L, Math.min(20_000L, Math.min(uptimeSec, wallSec) * 6L));
+            stepBoot = bootCount;
+            stepLastCounter = counter;
+            stepLastTimestamp = ts;
+            stepLastWallMs = wall;
+            if (counter > 0f && counter <= maxPlausible) {
+                day(date).steps += Math.round(counter);
+            }
+            return true;
+        }
+
+        // Same boot: drop stale or duplicate callbacks (e.g. dual listeners / cached event replay).
+        if (ts > 0L && stepLastTimestamp > 0L && ts <= stepLastTimestamp) {
+            return false;
+        }
+        if (counter == stepLastCounter) {
+            return false;
+        }
+
+        // Counter decreased on the SAME boot: never treat it as a reboot and add the entire counter.
+        if (counter < stepLastCounter) {
+            if (stepLastCounter - counter <= 100f) {
+                // Small OEM sensor-hub jitter/recalibration: keep high-water mark.
+                if (ts > stepLastTimestamp) stepLastTimestamp = ts;
+                return false;
+            }
+            // Large drop on same boot (e.g. sensor-hub reset/crash): safely re-baseline.
+            stepLastCounter = counter;
+            if (ts > 0L) stepLastTimestamp = ts;
+            if (wall > 0L) stepLastWallMs = wall;
+            return true;
+        }
+
+        float delta = counter - stepLastCounter;
+        // Anti-spike plausibility guard: reject sudden phantom jumps in a short interval.
+        if (stepLastTimestamp > 0L || stepLastWallMs > 0L) {
+            long sensorDt = (ts > 0L && stepLastTimestamp > 0L && ts > stepLastTimestamp)
+                    ? (ts - stepLastTimestamp) / 1_000_000_000L : 0L;
+            long wallDt = (wall > 0L && stepLastWallMs > 0L && wall > stepLastWallMs)
+                    ? (wall - stepLastWallMs) / 1000L : 0L;
+            long dtSec = Math.max(1L, Math.max(sensorDt, wallDt));
+            long maxPlausible = Math.max(120L, Math.min(30_000L, dtSec * 6L));
+            if (delta > maxPlausible) {
+                stepLastCounter = counter;
+                if (ts > 0L) stepLastTimestamp = ts;
+                if (wall > 0L) stepLastWallMs = wall;
+                return true;
+            }
+        }
+
         stepLastCounter = counter;
+        if (ts > 0L) stepLastTimestamp = ts;
+        if (wall > 0L) stepLastWallMs = wall;
         day(date).steps += Math.round(delta);
         return true;
     }

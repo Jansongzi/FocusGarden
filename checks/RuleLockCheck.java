@@ -25,7 +25,9 @@ public final class RuleLockCheck {
         checkChallenges();
         checkGuardAndDebug();
         checkGuardRecovery();
-        System.out.println("PASS: RuleLock presets, duration boundaries, one-way strengthening, expiry and guard recovery");
+        checkPerItemDurationsAndAppend();
+        checkCustomSchemes();
+        System.out.println("PASS: RuleLock presets, duration boundaries, one-way strengthening, expiry, guard recovery, per-item durations and custom schemes");
     }
 
     private static void checkActivation() {
@@ -245,6 +247,65 @@ public final class RuleLockCheck {
             equal(false, state.canOpenGuardSettings(guard, true, addedAt + 2 * MINUTE));
             equal(true, state.canOpenGuardSettings(guard, true, NOW + DAY_MS));
         }
+    }
+
+    private static void checkPerItemDurationsAndAppend() {
+        var state = new FocusState();
+        state.applyFreshInstallDefaults(NOW, ZONE);
+        var initial = new java.util.EnumMap<RuleLock.Item, Integer>(RuleLock.Item.class);
+        initial.put(RATE_MODE, 1);
+        initial.put(LIMITED_APPS, 5);
+        equal(true, state.activateRuleLock(initial, NOW, ZONE));
+        var lock = state.ruleLock;
+        equal(true, lock.hasMixedDeadlines(NOW));
+        equal(NOW + DAY_MS, lock.untilMs(RATE_MODE, NOW));
+        equal(NOW + 5 * DAY_MS, lock.untilMs(LIMITED_APPS, NOW));
+        equal(NOW + DAY_MS, lock.nextExpiryMs(NOW));
+
+        // Append: adds ABSTINENCE (3d), extends RATE_MODE (1d -> 4d), does NOT shorten LIMITED_APPS (5d vs 2d)
+        var append = new java.util.EnumMap<RuleLock.Item, Integer>(RuleLock.Item.class);
+        append.put(ABSTINENCE, 3);
+        append.put(RATE_MODE, 4);
+        append.put(LIMITED_APPS, 2);
+        equal(true, state.appendRuleLock(append, NOW, ZONE));
+        equal(NOW + 3 * DAY_MS, lock.untilMs(ABSTINENCE, NOW));
+        equal(NOW + 4 * DAY_MS, lock.untilMs(RATE_MODE, NOW));
+        equal(NOW + 5 * DAY_MS, lock.untilMs(LIMITED_APPS, NOW));
+        hasLog(state, NOW, "追加规则锁定");
+
+        // Per-item extend on ABSTINENCE (+3d -> 6d)
+        var ext = new java.util.EnumMap<RuleLock.Item, Integer>(RuleLock.Item.class);
+        ext.put(ABSTINENCE, 3);
+        equal(true, state.extendRuleLockItems(ext, NOW, ZONE));
+        equal(NOW + 6 * DAY_MS, lock.untilMs(ABSTINENCE, NOW));
+        equal(NOW + 5 * DAY_MS, lock.untilMs(LIMITED_APPS, NOW));
+        equal(false, state.extendRuleLockItems(java.util.Map.of(ABSTINENCE, 85), NOW, ZONE));
+        hasLog(state, NOW, "延长规则锁定");
+
+        // Staggered partial expiry: at 4d, RATE_MODE unlocks while LIMITED_APPS & ABSTINENCE stay locked
+        equal(true, state.evaluateRuleLock(NOW + 4 * DAY_MS, ZONE));
+        equal(true, lock.isActive(NOW + 4 * DAY_MS));
+        equal(false, lock.isLocked(RATE_MODE, NOW + 4 * DAY_MS));
+        equal(true, lock.isLocked(LIMITED_APPS, NOW + 4 * DAY_MS));
+        equal(true, lock.isLocked(ABSTINENCE, NOW + 4 * DAY_MS));
+        hasLog(state, NOW + 4 * DAY_MS, "部分锁定规则已到期解锁");
+    }
+
+    private static void checkCustomSchemes() {
+        var state = new FocusState();
+        var items = new java.util.EnumMap<RuleLock.Item, Integer>(RuleLock.Item.class);
+        items.put(LIMITED_APPS, 7);
+        items.put(EARLY_SLEEP, 3);
+        var saved = state.saveRuleLockScheme(null, "考试周", 7, items);
+        equal(true, saved != null);
+        equal(1, state.ruleLockSchemes.size());
+        equal("2 项 · 3–7 天", saved.summary());
+        var updated = state.saveRuleLockScheme(saved.id(), "期末严守", 7, items);
+        equal(saved.id(), updated.id());
+        equal(1, state.ruleLockSchemes.size());
+        equal("期末严守", state.ruleLockSchemes.get(0).name());
+        equal(true, state.deleteRuleLockScheme(saved.id()));
+        equal(0, state.ruleLockSchemes.size());
     }
 
     private static FocusState locked(Set<RuleLock.Item> items, int days) {

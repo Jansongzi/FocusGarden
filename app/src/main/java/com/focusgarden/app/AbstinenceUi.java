@@ -2533,7 +2533,7 @@ final class AbstinenceUi {
                 }
             });
             elevate(orchardWrap, 1.5f);
-            orchardView = new OrchardSceneView(activity);
+            orchardView = new OrchardSceneView(activity, true);
             orchardView.setContentDescription("手账小树园全景，小园丁正在巡逻照料果树，可点击或拖动小园丁互动，点击天空查看果园图鉴");
             orchardView.setOnTap(() -> showGardenGrowthDialog(activity, state, System.currentTimeMillis(), orchardView));
             orchardWrap.addView(orchardView, new FrameLayout.LayoutParams(-1, -1));

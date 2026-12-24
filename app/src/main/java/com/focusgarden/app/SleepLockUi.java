@@ -258,7 +258,7 @@ final class SleepLockUi extends Dialog {
         if (!state.isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
         haptic(view, state.hapticFeedback, HapticKind.REJECT);
         Toast.makeText(activity, "早睡与夜间锁机已锁定 · "
-                + RuleLockUi.formatUnlockTime(state.ruleLock.untilMs, ZoneId.systemDefault()) + " 解锁",
+                + RuleLockUi.formatUnlockTime(state.ruleLock.untilMs(RuleLock.Item.EARLY_SLEEP, now), ZoneId.systemDefault()) + " 解锁",
                 Toast.LENGTH_SHORT).show();
         return true;
     }

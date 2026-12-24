@@ -41,6 +41,11 @@ final class BlockScreen extends FrameLayout {
 
     BlockScreen(Context context, FocusState.BlockAppearance appearance, FocusState.Restriction reason,
                 String buttonLabel, Runnable onPrimary) {
+        this(context, appearance, reason, null, buttonLabel, onPrimary);
+    }
+
+    BlockScreen(Context context, FocusState.BlockAppearance appearance, FocusState.Restriction reason,
+                String captionOverride, String buttonLabel, Runnable onPrimary) {
         super(context);
         this.appearance = appearance;
         setBackgroundColor(BACKGROUND);
@@ -88,7 +93,7 @@ final class BlockScreen extends FrameLayout {
         scroll.addView(content, -1, -2);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        String caption = appearance.displayText(reason);
+        String caption = captionOverride != null ? captionOverride : appearance.displayText(reason);
         if (!full) {
             content.addView(picture, dp(context, 132), dp(context, 132));
             if (!caption.isEmpty()) gap(content, 20);

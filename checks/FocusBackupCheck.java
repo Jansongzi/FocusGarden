@@ -123,8 +123,11 @@ final class FocusBackupCheck {
         equal(false, restored.signIn(RESET + 7, ZONE));
         equal(0L, restored.claimAreaCheckIn(RESET + 7, ZONE));
         equal(0L, restored.claimEarlyWake(RESET + 7, ZONE));
-        equal(AreaCheckIn.Result.RECORDED,
+        equal(AreaCheckIn.Result.ALREADY_CHECKED_IN,
                 restored.checkInArea(restored.areaCheckIn.point(point.id()), fix, 30000, RESET + 7, ZONE));
+        var secondPoint = restored.areaCheckIn.savePoint(null, "自习室", 100, fix, 30000);
+        equal(AreaCheckIn.Result.RECORDED,
+                restored.checkInArea(secondPoint, fix, 30000, RESET + 8, ZONE));
         equal(false, restored.isDisciplineLocked(RESET + 7));
         equal(false, restored.soberActive(RESET + 7));
         equal(false, restored.isSleepLocked(RESET + 7, ZONE));

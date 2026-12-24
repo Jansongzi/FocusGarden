@@ -16,6 +16,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
@@ -82,12 +83,17 @@ final class AreaCheckInUi {
         if (panel == null || !panel.isShowing()) return;
         refreshStatus();
         pointList.removeAllViews();
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = FocusState.logicDate(System.currentTimeMillis(), zone);
         for (AreaCheckIn.Point point : state.areaCheckIn.points()) {
+            boolean checkedToday = state.areaCheckIn.checkedInPointOn(point.id(), today, zone);
             LinearLayout card = column(activity);
             card.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
             card.setBackground(cardBg(activity, SURFACE_SUBTLE, BORDER, 14));
             card.addView(text(activity, point.name(), 15, INK, true), -1, -2);
-            card.addView(text(activity, "半径 " + point.radiusMeters() + " 米", 12, INK_SUB, false), -1, -2);
+            card.addView(text(activity, checkedToday
+                    ? "半径 " + point.radiusMeters() + " 米 · 今日已打卡"
+                    : "半径 " + point.radiusMeters() + " 米", 12, checkedToday ? GREEN : INK_SUB, false), -1, -2);
             gap(card, 8);
             LinearLayout actions = row(activity);
             TextView modify = secondaryButton(activity, "编辑");
@@ -97,11 +103,17 @@ final class AreaCheckInUi {
             });
             weight(actions, modify);
             space(actions, 8);
-            TextView mark = primaryButton(activity, "到达打卡");
-            mark.setOnClickListener(v -> {
-                tapHaptic(v);
-                startArrival(panel, mark, point);
-            });
+            TextView mark = primaryButton(activity, checkedToday ? "今日已打卡" : "到达打卡");
+            if (checkedToday) {
+                mark.setEnabled(false);
+                mark.setTextColor(MUTED);
+                mark.setBackground(cardBg(activity, CARD, BORDER, 14));
+            } else {
+                mark.setOnClickListener(v -> {
+                    tapHaptic(v);
+                    startArrival(panel, mark, point);
+                });
+            }
             weight(actions, mark);
             card.addView(actions, -1, -2);
             pointList.addView(card, -1, -2);
@@ -111,7 +123,6 @@ final class AreaCheckInUi {
         if (!recent.isEmpty()) {
             gap(pointList, 6);
             pointList.addView(text(activity, "最近打卡", 13, INK_SUB, true), -1, -2);
-            ZoneId zone = ZoneId.systemDefault();
             for (int i = recent.size() - 1; i >= 0; i--) {
                 var item = recent.get(i);
                 String time = HISTORY_TIME.format(Instant.ofEpochMilli(item.at()).atZone(zone));
@@ -131,6 +142,12 @@ final class AreaCheckInUi {
     }
 
     private void startArrival(Dialog owner, TextView button, AreaCheckIn.Point point) {
+        ZoneId zone = ZoneId.systemDefault();
+        if (state.areaCheckIn.checkedInPointOn(point.id(), FocusState.logicDate(System.currentTimeMillis(), zone), zone)) {
+            refresh();
+            toast("该地点今日已打卡，每个地点每天限打卡一次");
+            return;
+        }
         if (!point.usable()) {
             toast("设点误差超出打卡半径，请在打卡点重新获取位置。");
             return;
@@ -153,6 +170,10 @@ final class AreaCheckInUi {
                 } else {
                     toast(result == AreaCheckIn.Result.FROZEN ? "已打卡 · 躺平模式暂停奖励" : "打卡成功");
                 }
+            }
+            case ALREADY_CHECKED_IN -> {
+                refresh();
+                toast("该地点今日已打卡，每个地点每天限打卡一次");
             }
             case OUTSIDE -> showArrivalFailure(owner, button, point, "本次定位在打卡范围外。",
                     located.fix().accuracyMeters());

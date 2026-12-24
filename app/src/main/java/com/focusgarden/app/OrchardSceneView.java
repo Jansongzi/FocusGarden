@@ -110,7 +110,11 @@ final class OrchardSceneView extends View {
     private final List<PlantedTree> lastActiveSnapshot = new ArrayList<>();
     private final AtmosphericMote[] motes = new AtmosphericMote[MOTE_COUNT];
     private final BreezeLeaf[] breezeLeaves = new BreezeLeaf[BREEZE_COUNT];
-    private OrchardDoro doro = new OrchardDoro();
+    private static OrchardDoro sharedGardener;
+    private static float sharedSceneTimeSec;
+
+    private boolean useSharedGardener;
+    private OrchardDoro doro;
 
     private int lastTotalHarvested = -1;
     private Runnable onTap;
@@ -133,6 +137,7 @@ final class OrchardSceneView extends View {
         float dt = Math.min(0.05f, elapsed);
         lastTickMs = now;
         sceneTimeSec += dt;
+        if (useSharedGardener) sharedSceneTimeSec = sceneTimeSec;
         advanceBreezeLeaves(dt);
         // Preserve step timing on slower displays without taking large physics steps.
         float motionDt = doro.frontFacing() ? Math.min(0.15f, elapsed) : dt;
@@ -144,7 +149,19 @@ final class OrchardSceneView extends View {
     };
 
     OrchardSceneView(Context context) {
+        this(context, false);
+    }
+
+    OrchardSceneView(Context context, boolean useSharedGardener) {
         super(context);
+        this.useSharedGardener = useSharedGardener;
+        if (useSharedGardener) {
+            if (sharedGardener == null) sharedGardener = new OrchardDoro();
+            doro = sharedGardener;
+            sceneTimeSec = sharedSceneTimeSec;
+        } else {
+            doro = new OrchardDoro();
+        }
         setWillNotDraw(false);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         shadowPaint.setStyle(Paint.Style.FILL);
@@ -186,6 +203,7 @@ final class OrchardSceneView extends View {
         next.facingRight = doro.facingRight;
         next.facingScale = next.facingRight ? 1f : -1f;
         doro = next;
+        if (useSharedGardener) sharedGardener = next;
         if (next.frontFacing() && greet && !RedeemUi.reducedMotion(getContext())) doro.triggerHappy();
         invalidate();
     }
@@ -281,11 +299,20 @@ final class OrchardSceneView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (useSharedGardener && sharedGardener != null && doro != sharedGardener) {
+            doro = sharedGardener;
+            doro.setSceneSize(getWidth(), getHeight());
+        }
         lastTickMs = System.currentTimeMillis();
         syncAnimationLoop();
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (draggingDoro) {
+            draggingDoro = false;
+            touchOnDoro = false;
+            doro.endDrag(doroTreeSpots);
+        }
         removeScheduledFrame();
         super.onDetachedFromWindow();
     }

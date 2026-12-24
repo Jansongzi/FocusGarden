@@ -1,6 +1,7 @@
 package com.focusgarden.app;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,7 +20,7 @@ final class AreaCheckIn {
 
     enum Match { INSIDE, OUTSIDE, UNCERTAIN }
     enum Reward { PENDING, CLAIMED, FROZEN }
-    enum Result { FIRST_REWARD, RECORDED, FROZEN, OUTSIDE, UNCERTAIN, CHANGED_POINT }
+    enum Result { FIRST_REWARD, RECORDED, FROZEN, ALREADY_CHECKED_IN, OUTSIDE, UNCERTAIN, CHANGED_POINT }
 
     record Fix(double latitude, double longitude, double accuracyMeters, long capturedAt, boolean mock) {}
 
@@ -151,6 +152,17 @@ final class AreaCheckIn {
     int pointCount() { return points.size(); }
     boolean checkedInOn(LocalDate day) { return rewards.containsKey(day); }
 
+    boolean checkedInPointOn(String pointId, LocalDate day, ZoneId zone) {
+        if (pointId == null || pointId.isEmpty() || day == null) return false;
+        ZoneId z = zone == null ? ZoneId.systemDefault() : zone;
+        for (Arrival arrival : arrivals) {
+            if (pointId.equals(arrival.pointId()) && FocusState.logicDate(arrival.at(), z).equals(day)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     Point savePoint(Point existing, String name, int radiusMeters, Fix center, long nowElapsed) {
         if (existing != null && points.get(existing.id()) != existing) return null;
         if (radiusMeters > maxRadiusFor(existing)) return null;
@@ -174,7 +186,12 @@ final class AreaCheckIn {
     }
 
     Result arrive(Point point, Fix fix, long nowElapsed, long now, LocalDate day, boolean layFlat) {
+        return arrive(point, fix, nowElapsed, now, day, ZoneId.systemDefault(), layFlat);
+    }
+
+    Result arrive(Point point, Fix fix, long nowElapsed, long now, LocalDate day, ZoneId zone, boolean layFlat) {
         if (points.get(point.id()) != point) return Result.CHANGED_POINT;
+        if (checkedInPointOn(point.id(), day, zone)) return Result.ALREADY_CHECKED_IN;
         Match match = locate(point, fix, nowElapsed);
         if (match == Match.OUTSIDE) return Result.OUTSIDE;
         if (match != Match.INSIDE) return Result.UNCERTAIN;

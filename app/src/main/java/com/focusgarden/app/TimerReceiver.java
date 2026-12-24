@@ -22,6 +22,10 @@ public final class TimerReceiver extends BroadcastReceiver {
     private static final int WAKE_NOTIFICATION_ID = 9;
 
     @Override public void onReceive(Context context, Intent intent) {
+        if (intent != null && KeepAliveService.ACTION_RESTORE_NOTIFICATION.equals(intent.getAction())) {
+            KeepAliveManager.ensureGuardAlive(context);
+            return;
+        }
         long now = System.currentTimeMillis();
         advance(context, now);
         FocusStore store = FocusStore.get(context);
@@ -29,6 +33,7 @@ public final class TimerReceiver extends BroadcastReceiver {
         notifyEarlyWake(context, store.state, now);
         store.save();
         KeepAliveManager.syncServiceState(context);
+        KeepAliveManager.ensureGuardAlive(context);
         schedule(context);
         FocusWidget.refresh(context);
         if (FocusService.isConnected()) {
@@ -68,7 +73,8 @@ public final class TimerReceiver extends BroadcastReceiver {
         ZoneId zone = ZoneId.systemDefault();
         long next = Math.min(FocusState.nextResetMs(now, zone), state.nextSleepProtectionStart(now, zone));
         next = Math.min(next, state.earlyWake.nextAlarmAt(now, zone));
-        if (state.isRuleLockActive(now)) next = Math.min(next, state.ruleLock.untilMs);
+        long nextLockExpiry = state.ruleLock.nextExpiryMs(now);
+        if (nextLockExpiry > now) next = Math.min(next, nextLockExpiry);
         if (state.phaseEnd > now && (next == 0L || state.phaseEnd < next)) next = state.phaseEnd;
         if (state.soberUntil > now && (next == 0L || state.soberUntil < next)) {
             next = state.soberUntil;

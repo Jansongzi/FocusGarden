@@ -505,7 +505,8 @@ final class FocusSheets {
                     null, null, overlayOk, state.isRuleLocked(RuleLock.Item.OVERLAY_PERMISSION, now),
                     () -> KeepAliveManager.openOverlaySettings(activity)));
 
-            boolean daemonOn = state.floatingBall || state.offlineRunning() || state.active() || accOk;
+            boolean daemonOn = state.floatingBall || state.offlineRunning() || state.active() || accOk
+                    || (state.persistentNotification && notifOk);
             hbBadge.setText(daemonOn ? "守护运行中" : "待开启服务");
             hbBadge.setTextColor(daemonOn ? GREEN : AMBER);
             hbBadge.setBackground(shape(activity, daemonOn ? GREEN_SOFT : AMBER_SOFT, 8));
@@ -515,6 +516,22 @@ final class FocusSheets {
             guardList.addView(permCheckRow(activity, "通知权限", null, null, notifOk,
                     state.isRuleLocked(RuleLock.Item.NOTIFICATION_PERMISSION, now),
                     () -> KeepAliveManager.openNotificationSettings(activity)));
+            addLine(guardList);
+            guardList.addView(toggleGuardRow(activity, "常驻状态栏守护通知",
+                    "常驻守护通知", "保持守护通知常驻通知栏，被误滑或一键清理后自动恢复，降低后台被系统清理的概率。",
+                    state.persistentNotification, (sw, on) -> {
+                        if (!state.setPersistentNotification(on, System.currentTimeMillis())) {
+                            sw.setChecked(state.persistentNotification, false);
+                            RuleLockUi.showLockedNotice(activity, state, RuleLock.Item.KEEP_ALIVE);
+                            return;
+                        }
+                        if (on && !KeepAliveManager.hasNotificationPermission(activity)) {
+                            Toast.makeText(activity, "请先授予「通知权限」以显示常驻守护通知", Toast.LENGTH_SHORT).show();
+                            KeepAliveManager.openNotificationSettings(activity);
+                        }
+                        onChanged.run();
+                        KeepAliveManager.syncServiceState(activity);
+                    }));
             addLine(guardList);
             boolean accessibilityLocked = state.isRuleLocked(RuleLock.Item.ACCESSIBILITY, now);
             guardList.addView(permCheckRow(activity, "无障碍服务",
@@ -2132,6 +2149,17 @@ final class FocusSheets {
             showAbstinenceAppLinker(activity, state, selectedLinks, refreshLinkText);
         });
         body.addView(linkPickBtn, -1, -2);
+        gap(body, 14);
+
+        body.addView(text(activity, "自定义拦截提示（选填）", 13, INK_SUB, true));
+        gap(body, 6);
+        EditText blockPromptInput = styledInput(activity, "戒断拦截时只显示这里的提示；留空则使用自定义拦截素材提示",
+                existing == null ? "" : existing.blockPrompt,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        blockPromptInput.setSingleLine(false);
+        blockPromptInput.setMinLines(2);
+        blockPromptInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        body.addView(blockPromptInput, -1, -2);
         gap(body, 18);
 
         TextView saveBtn = primaryButton(activity, existing == null ? "开启戒断挑战" : "保存修改");
@@ -2195,6 +2223,7 @@ final class FocusSheets {
             long curNow = System.currentTimeMillis();
             long startVal = Math.min(curNow, startedMs[0]);
             String reasonVal = reasonInput.getText().toString().trim();
+            String blockPromptVal = blockPromptInput.getText().toString().trim();
             double savingVal = 0.0;
             String savingRaw = savingInput.getText().toString().trim();
             if (!savingRaw.isEmpty()) {
@@ -2248,9 +2277,11 @@ final class FocusSheets {
                                 return;
                             }
                             haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
-                            state.addAbstinenceTrackedMinutes(UUID.randomUUID().toString(), nameValue,
+                            String newId = UUID.randomUUID().toString();
+                            state.addAbstinenceTrackedMinutes(newId, nameValue,
                                     startVal, finalTargetMin, finalRewardMin, reasonVal, finalSaving,
                                     finalIcon, selectedLinks, curNow, gift, finalSpecies);
+                            state.setAbstinenceBlockPrompt(newId, blockPromptVal);
                             onChanged.run();
                             sheet.dismiss();
                         });
@@ -2265,6 +2296,7 @@ final class FocusSheets {
                     if (cost == 0) haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
                     state.updateAbstinenceMinutes(id, nameValue, startVal, targetMinutes[0], rewardMinutes[0],
                             reasonVal, finalSaving, iconChoice[0], selectedLinks, System.currentTimeMillis(), true, gift, treeSpecies[0]);
+                    state.setAbstinenceBlockPrompt(id, blockPromptVal);
                     onChanged.run();
                     sheet.dismiss();
                 });

@@ -120,8 +120,55 @@ final class FocusStore {
             RuleLock.Item item = RuleLock.Item.fromName(items.optString(i));
             if (item != null) locked.add(item);
         }
-        state.ruleLock.restore(lock == null ? 0L : lock.optLong("startedAtMs"),
-                lock == null ? 0L : lock.optLong("untilMs"), lock == null ? 0 : lock.optInt("totalDays"), locked);
+        long lockStarted = lock == null ? 0L : lock.optLong("startedAtMs");
+        long lockUntil = lock == null ? 0L : lock.optLong("untilMs");
+        int lockTotalDays = lock == null ? 0 : lock.optInt("totalDays");
+        JSONObject itemDeadlinesJson = lock == null ? null : lock.optJSONObject("itemDeadlines");
+        JSONObject itemStartsJson = lock == null ? null : lock.optJSONObject("itemStarts");
+        if (itemDeadlinesJson != null && itemDeadlinesJson.length() > 0) {
+            java.util.EnumMap<RuleLock.Item, Long> deadlines = new java.util.EnumMap<>(RuleLock.Item.class);
+            java.util.EnumMap<RuleLock.Item, Long> starts = new java.util.EnumMap<>(RuleLock.Item.class);
+            for (Iterator<String> it = keys(itemDeadlinesJson); it.hasNext();) {
+                String k = it.next();
+                RuleLock.Item item = RuleLock.Item.fromName(k);
+                long d = itemDeadlinesJson.optLong(k);
+                if (item != null && d > 0L) deadlines.put(item, d);
+            }
+            if (itemStartsJson != null) {
+                for (Iterator<String> it = keys(itemStartsJson); it.hasNext();) {
+                    String k = it.next();
+                    RuleLock.Item item = RuleLock.Item.fromName(k);
+                    long s = itemStartsJson.optLong(k);
+                    if (item != null && s > 0L) starts.put(item, s);
+                }
+            }
+            state.ruleLock.restorePerItem(lockStarted, lockUntil, lockTotalDays, starts, deadlines);
+        } else {
+            state.ruleLock.restore(lockStarted, lockUntil, lockTotalDays, locked);
+        }
+        JSONArray schemesArr = root.optJSONArray("ruleLockSchemes");
+        if (schemesArr != null) {
+            state.ruleLockSchemes.clear();
+            for (int i = 0; i < schemesArr.length() && state.ruleLockSchemes.size() < RuleLock.MAX_CUSTOM_SCHEMES; i++) {
+                JSONObject sObj = schemesArr.optJSONObject(i);
+                if (sObj == null) continue;
+                String sId = sObj.optString("id", "");
+                String sName = sObj.optString("name", "");
+                int sDefaultDays = sObj.optInt("defaultDays", 7);
+                JSONObject sItemsObj = sObj.optJSONObject("items");
+                java.util.EnumMap<RuleLock.Item, Integer> sMap = new java.util.EnumMap<>(RuleLock.Item.class);
+                if (sItemsObj != null) {
+                    for (Iterator<String> it = keys(sItemsObj); it.hasNext();) {
+                        String k = it.next();
+                        RuleLock.Item item = RuleLock.Item.fromName(k);
+                        if (item != null) sMap.put(item, sItemsObj.optInt(k, sDefaultDays));
+                    }
+                }
+                if (!sId.isEmpty() && !sName.isEmpty() && !sMap.isEmpty()) {
+                    state.ruleLockSchemes.add(new RuleLock.CustomScheme(sId, sName, sDefaultDays, sMap));
+                }
+            }
+        }
 
         boolean isFreshInstall = root.length() == 0 || (!root.has("credit") && root.optLong("firstSeenMs") == 0L);
         if (isFreshInstall) {
@@ -348,9 +395,13 @@ final class FocusStore {
         state.stepRewardMinutes = root.optInt("stepRewardMinutes", 5);
         state.stepBaselineDate = root.optString("stepBaselineDate", "");
         state.stepLastCounter = (float) root.optDouble("stepLastCounter", -1.0);
+        state.stepBoot = root.optInt("stepBoot", -1);
+        state.stepLastTimestamp = Math.max(0L, root.optLong("stepLastTimestamp", 0L));
+        state.stepLastWallMs = Math.max(0L, root.optLong("stepLastWallMs", 0L));
 
         state.firstSeenMs = root.optLong("firstSeenMs");
         state.floatingBall = root.optBoolean("floatingBall");
+        state.persistentNotification = root.optBoolean("persistentNotification", true);
         state.excludeFromRecents = root.optBoolean("excludeFromRecents");
         state.guardSettingsDuringFocus = root.optBoolean("guardSettingsDuringFocus");
         state.hapticFeedback = root.optBoolean("hapticFeedback", true);
@@ -484,6 +535,7 @@ final class FocusStore {
             );
             abs.extraTargetMinutes = Math.max(0, Math.min(abs.targetHours == 8760 ? 0 : 59, row.optInt("extraTargetMinutes")));
             abs.customReward = row.optString("customReward", "");
+            abs.blockPrompt = row.optString("blockPrompt", "");
             abs.createdMs = row.optLong("createdMs", abs.startedMs);
             abs.rewardGuardUntilMs = Math.max(0L, row.optLong("rewardGuardUntilMs", 0L));
             if (row.has("totalEarnedMinutes")) {
@@ -882,12 +934,35 @@ final class FocusStore {
         }
         JSONArray lockedItems = new JSONArray();
         for (RuleLock.Item item : state.ruleLock.items()) lockedItems.put(item.name());
+        JSONObject itemDeadlines = new JSONObject();
+        for (var e : state.ruleLock.itemUntilMs.entrySet()) {
+            if (e.getValue() > 0L) itemDeadlines.put(e.getKey().name(), e.getValue());
+        }
+        JSONObject itemStarts = new JSONObject();
+        for (var e : state.ruleLock.itemStartedAtMs.entrySet()) {
+            if (e.getValue() > 0L) itemStarts.put(e.getKey().name(), e.getValue());
+        }
+        JSONArray schemesJson = new JSONArray();
+        for (RuleLock.CustomScheme scheme : state.ruleLockSchemes) {
+            JSONObject sItems = new JSONObject();
+            for (var e : scheme.itemDays().entrySet()) {
+                sItems.put(e.getKey().name(), e.getValue());
+            }
+            schemesJson.put(new JSONObject()
+                    .put("id", scheme.id())
+                    .put("name", scheme.name())
+                    .put("defaultDays", scheme.defaultDays())
+                    .put("items", sItems));
+        }
         JSONObject root = new JSONObject()
                 .put("ruleLock", new JSONObject()
                         .put("startedAtMs", state.ruleLock.startedAtMs)
                         .put("untilMs", state.ruleLock.untilMs)
                         .put("totalDays", state.ruleLock.totalDays)
-                        .put("items", lockedItems))
+                        .put("items", lockedItems)
+                        .put("itemDeadlines", itemDeadlines)
+                        .put("itemStarts", itemStarts))
+                .put("ruleLockSchemes", schemesJson)
                 .put("credit", state.creditMs)
                 .put("creditRemainder", state.creditRemainder)
                 .put("vaultMs", state.vaultMs)
@@ -973,8 +1048,12 @@ final class FocusStore {
                 .put("stepRewardMinutes", state.stepRewardMinutes)
                 .put("stepBaselineDate", state.stepBaselineDate)
                 .put("stepLastCounter", state.stepLastCounter)
+                .put("stepBoot", state.stepBoot)
+                .put("stepLastTimestamp", state.stepLastTimestamp)
+                .put("stepLastWallMs", state.stepLastWallMs)
                 .put("firstSeenMs", state.firstSeenMs)
                 .put("floatingBall", state.floatingBall)
+                .put("persistentNotification", state.persistentNotification)
                 .put("excludeFromRecents", state.excludeFromRecents)
                 .put("guardSettingsDuringFocus", state.guardSettingsDuringFocus)
                 .put("hapticFeedback", state.hapticFeedback)
@@ -1046,6 +1125,7 @@ final class FocusStore {
                     .put("longestMs", a.longestMs)
                     .put("rewardClaimed", a.rewardClaimed)
                     .put("reason", a.reason)
+                    .put("blockPrompt", a.blockPrompt)
                     .put("dailySavingYuan", a.dailySavingYuan)
                     .put("iconIndex", a.iconIndex)
                     .put("createdMs", a.createdMs)
