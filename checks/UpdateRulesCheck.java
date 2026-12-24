@@ -91,9 +91,14 @@ final class UpdateRulesCheck {
         }) != domestic)
             throw new AssertionError("An equal Gitee version still confirms current if GitHub is unavailable");
         if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> {
-            throw new AssertionError("Gitee already has a newer version");
+            throw new IOException("GitHub unavailable");
         }) != domestic)
-            throw new AssertionError("An available Gitee update remains preferred");
+            throw new AssertionError("Domestic update must still be used when GitHub is unavailable");
+        if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> githubOnly) != githubOnly)
+            throw new AssertionError("A newer GitHub version must beat a lagging Gitee version");
+        var sameGithub = new GitHubUpdates.Release("v1.6.8", "", List.of());
+        if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> sameGithub) != domestic)
+            throw new AssertionError("Domestic update remains preferred when versions match");
         try {
             GitHubUpdates.parseGiteeReleasesPage(giteePage.replace(
                     "/releases/download/v1.6.8/FocusGarden-v1.6.8.apk", "/archive/refs/tags/v1.6.8.zip"), null);
@@ -101,6 +106,11 @@ final class UpdateRulesCheck {
         } catch (IOException expected) {
             // Without an APK, the client will fall back to GitHub.
         }
+
+        String markdownGitee = giteePage.replace("SHA-256: " + checksum, "- SHA-256：`" + checksum + "`");
+        var mdDomestic = GitHubUpdates.parseGiteeReleasesPage(markdownGitee, null);
+        if (!checksum.equals(mdDomestic.assets().get(0).sha()))
+            throw new AssertionError("Markdown-formatted Gitee SHA-256 line should be parsed");
 
         if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3"))
             throw new AssertionError("Matching pending APK must satisfy release");
@@ -112,6 +122,10 @@ final class UpdateRulesCheck {
             throw new AssertionError("Outdated pending APK must not satisfy newer release");
         if (GitHubUpdates.isPendingUpToDate("1.8.3", "1.8.3", "v1.8.3"))
             throw new AssertionError("Already-installed version must not count as pending");
+        if (GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3", "a".repeat(64), "b".repeat(64)))
+            throw new AssertionError("Mismatched SHA-256 pending APK must not be reused");
+        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3", "a".repeat(64), "A".repeat(64)))
+            throw new AssertionError("Matching SHA-256 pending APK should be reused case-insensitively");
         if (GitHubUpdates.isPendingUpToDate("1.8.2", "", "v1.8.3")
                 || GitHubUpdates.isPendingUpToDate("1.8.2", null, "v1.8.3")
                 || GitHubUpdates.isPendingUpToDate("1.8.2", "bad", "v1.8.3"))
