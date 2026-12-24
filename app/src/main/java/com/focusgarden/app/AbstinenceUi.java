@@ -2058,46 +2058,52 @@ final class AbstinenceUi {
 
         body.addView(sectionAccentHeading(activity, "果园小园丁", null));
         gap(body, 8);
-        LinearLayout gardenerRow = row(activity);
-        String[] gIds = {FocusState.GARDENER_DORO, FocusState.GARDENER_PHOEBE, FocusState.GARDENER_FISH};
-        String[] gNames = {"Doro", "菲比啾比", "小肥鱼"};
-        int[] gIcons = {R.drawable.doro_idle, R.drawable.phoebe_idle, R.drawable.fish_idle};
+        LinearLayout gardenerGrid = column(activity);
+        String[] gIds = {FocusState.GARDENER_DORO, FocusState.GARDENER_PHOEBE,
+                FocusState.GARDENER_FISH, FocusState.GARDENER_XIAOSI};
+        String[] gNames = {"Doro", "菲比啾比", "小肥鱼", "小祀"};
+        int[] gIcons = {R.drawable.doro_idle, R.drawable.phoebe_idle,
+                R.drawable.fish_idle, R.drawable.xiaosi_idle};
         Runnable[] refreshGardeners = new Runnable[1];
         LinearLayout[] gCards = new LinearLayout[gIds.length];
         TextView[] gBadges = new TextView[gIds.length];
-        for (int i = 0; i < gIds.length; i++) {
-            final int idx = i;
-            LinearLayout card = column(activity);
-            card.setGravity(Gravity.CENTER_HORIZONTAL);
-            card.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
-            ImageView avatar = new ImageView(activity);
-            avatar.setImageResource(gIcons[i]);
-            if (gIds[i].equals(FocusState.GARDENER_FISH)) avatar.setColorFilter(OrchardDoroArt.FISH_PALETTE);
-            avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(avatar, dp(activity, 48), dp(activity, 48));
-            gap(card, 3);
-            TextView name = text(activity, gNames[i], 14, INK, true);
-            name.setGravity(Gravity.CENTER);
-            card.addView(name, -1, -2);
-            gap(card, 3);
-            TextView pill = text(activity, "", 10.5f, MUTED, true);
-            pill.setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2));
-            card.addView(pill, -2, -2);
-            card.setFocusable(true);
-            card.setOnClickListener(v -> {
-                tapHaptic(v);
-                if (!gIds[idx].equals(state.orchardGardener)) {
-                    state.setOrchardGardener(gIds[idx]);
-                    orchardView.setGardener(state.orchardGardener, false);
-                    orchardPreview.setGardener(state.orchardGardener, true);
-                    refreshGardeners[0].run();
-                    FocusStore.get(activity).save();
-                }
-            });
-            gCards[i] = card;
-            gBadges[i] = pill;
-            gardenerRow.addView(card, new LinearLayout.LayoutParams(0, -2, 1f));
-            if (i + 1 < gIds.length) space(gardenerRow, 8);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout gardenerRow = row(activity);
+            for (int c = 0; c < 2; c++) {
+                final int idx = r * 2 + c;
+                LinearLayout card = column(activity);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
+                ImageView avatar = new ImageView(activity);
+                avatar.setImageResource(gIcons[idx]);
+                avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                card.addView(avatar, dp(activity, 48), dp(activity, 48));
+                gap(card, 3);
+                TextView name = text(activity, gNames[idx], 14, INK, true);
+                name.setGravity(Gravity.CENTER);
+                card.addView(name, -1, -2);
+                gap(card, 3);
+                TextView pill = text(activity, "", 10.5f, MUTED, true);
+                pill.setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2));
+                card.addView(pill, -2, -2);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> {
+                    tapHaptic(v);
+                    if (!gIds[idx].equals(state.orchardGardener)) {
+                        state.setOrchardGardener(gIds[idx]);
+                        orchardView.setGardener(state.orchardGardener, false);
+                        orchardPreview.setGardener(state.orchardGardener, true);
+                        refreshGardeners[0].run();
+                        FocusStore.get(activity).save();
+                    }
+                });
+                gCards[idx] = card;
+                gBadges[idx] = pill;
+                gardenerRow.addView(card, new LinearLayout.LayoutParams(0, -2, 1f));
+                if (c == 0) space(gardenerRow, 8);
+            }
+            gardenerGrid.addView(gardenerRow, -1, -2);
+            if (r == 0) gap(gardenerGrid, 8);
         }
         refreshGardeners[0] = () -> {
             for (int i = 0; i < gIds.length; i++) {
@@ -2110,7 +2116,7 @@ final class AbstinenceUi {
             }
         };
         refreshGardeners[0].run();
-        body.addView(gardenerRow, -1, -2);
+        body.addView(gardenerGrid, -1, -2);
         gap(body, 14);
 
         body.addView(sectionAccentHeading(activity, "果树图鉴与收获", null));
@@ -3284,7 +3290,7 @@ final class AbstinenceUi {
                 canvas.drawText(formatSummaryDuration(dur), cx, top - dpF(getContext(), 5), textPaint);
                 labelPaint.setColor(isCurrent ? BLUE : MUTED);
                 labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, isCurrent ? Typeface.BOLD : Typeface.NORMAL));
-                canvas.drawText(isCurrent ? "当前" : "R" + (i + 1), cx, baselineY + dpF(getContext(), 15), labelPaint);
+                canvas.drawText(isCurrent ? AppLanguage.t("当前") : "R" + (i + 1), cx, baselineY + dpF(getContext(), 15), labelPaint);
             }
         }
     }

@@ -4,8 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LightingColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -30,27 +28,6 @@ final class OrchardDoroArt {
     private static final LightingColorFilter NIGHT_FILTER =
             new LightingColorFilter(0xFFD6DDD8, 0x000A1010);
 
-    static final ColorMatrixColorFilter FISH_PALETTE = fishPalette(false);
-    private static final ColorMatrixColorFilter FISH_NIGHT_PALETTE = fishPalette(true);
-
-    private static ColorMatrixColorFilter fishPalette(boolean night) {
-        // Deepen the blue midtones while keeping the light paper and apron warm.
-        ColorMatrix colors = new ColorMatrix();
-        colors.setSaturation(1.55f);
-        colors.postConcat(new ColorMatrix(new float[]{
-                1.25f, 0, 0, 0, -60,
-                0, 1.21f, 0, 0, -49,
-                0, 0, 1.13f, 0, -28,
-                0, 0, 0, 1, 0
-        }));
-        if (night) {
-            ColorMatrix moonlight = new ColorMatrix();
-            moonlight.setScale(0.84f, 0.87f, 1f, 1f);
-            colors.postConcat(moonlight);
-        }
-        return new ColorMatrixColorFilter(colors);
-    }
-
     private static final class SpriteSet {
         Bitmap idle;
         Bitmap blink;
@@ -67,6 +44,7 @@ final class OrchardDoroArt {
     private static final SpriteSet DORO_SET = new SpriteSet();
     private static final SpriteSet FISH_SET = new SpriteSet();
     private static final SpriteSet PHOEBE_SET = new SpriteSet();
+    private static final SpriteSet XIAOSI_SET = new SpriteSet();
 
     static {
         FILL.setStyle(Paint.Style.FILL);
@@ -91,27 +69,28 @@ final class OrchardDoroArt {
         opts.inScaled = false;
         boolean fish = set == FISH_SET;
         boolean phoebe = set == PHOEBE_SET;
+        boolean xiaosi = set == XIAOSI_SET;
         set.idle = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_idle : phoebe ? R.drawable.phoebe_idle : R.drawable.doro_idle, opts);
+                xiaosi ? R.drawable.xiaosi_idle : fish ? R.drawable.fish_idle : phoebe ? R.drawable.phoebe_idle : R.drawable.doro_idle, opts);
         set.blink = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_blink : phoebe ? R.drawable.phoebe_blink : R.drawable.doro_blink, opts);
+                xiaosi ? R.drawable.xiaosi_blink : fish ? R.drawable.fish_blink : phoebe ? R.drawable.phoebe_blink : R.drawable.doro_blink, opts);
         opts.inMutable = phoebe;
         set.walk1 = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_walk_1 : phoebe ? R.drawable.phoebe_walk_1 : R.drawable.doro_walk_1, opts);
+                xiaosi ? R.drawable.xiaosi_walk_1 : fish ? R.drawable.fish_walk_1 : phoebe ? R.drawable.phoebe_walk_1 : R.drawable.doro_walk_1, opts);
         set.walk2 = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_walk_2 : phoebe ? R.drawable.phoebe_walk_2 : R.drawable.doro_walk_2, opts);
+                xiaosi ? R.drawable.xiaosi_walk_2 : fish ? R.drawable.fish_walk_2 : phoebe ? R.drawable.phoebe_walk_2 : R.drawable.doro_walk_2, opts);
         opts.inMutable = false;
         if (phoebe) alignWalkFrames(set);
         set.water = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_water : phoebe ? R.drawable.phoebe_water : R.drawable.doro_water, opts);
+                xiaosi ? R.drawable.xiaosi_water : fish ? R.drawable.fish_water : phoebe ? R.drawable.phoebe_water : R.drawable.doro_water, opts);
         set.water2 = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_water_2 : phoebe ? R.drawable.phoebe_water_2 : R.drawable.doro_water_2, opts);
+                xiaosi ? R.drawable.xiaosi_water_2 : fish ? R.drawable.fish_water_2 : phoebe ? R.drawable.phoebe_water_2 : R.drawable.doro_water_2, opts);
         set.happy = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_happy : phoebe ? R.drawable.phoebe_happy : R.drawable.doro_happy, opts);
+                xiaosi ? R.drawable.xiaosi_happy : fish ? R.drawable.fish_happy : phoebe ? R.drawable.phoebe_happy : R.drawable.doro_happy, opts);
         set.rest = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_rest : phoebe ? R.drawable.phoebe_rest : R.drawable.doro_rest, opts);
+                xiaosi ? R.drawable.xiaosi_rest : fish ? R.drawable.fish_rest : phoebe ? R.drawable.phoebe_rest : R.drawable.doro_rest, opts);
         set.carried = BitmapFactory.decodeResource(res,
-                fish ? R.drawable.fish_carried : phoebe ? R.drawable.phoebe_carried : R.drawable.doro_carried, opts);
+                xiaosi ? R.drawable.xiaosi_carried : fish ? R.drawable.fish_carried : phoebe ? R.drawable.phoebe_carried : R.drawable.doro_carried, opts);
     }
 
     private static void alignWalkFrames(SpriteSet set) {
@@ -193,16 +172,36 @@ final class OrchardDoroArt {
         }
     }
 
-    static void drawDoro(Context context, Canvas canvas, OrchardDoro doro,
-                         float viewW, float viewH, boolean dark) {
-        if (viewW <= 0f || viewH <= 0f) return;
-        SpriteSet set = switch (doro.gardener) {
+    static OrchardDoro.Gardener gardener(String id) {
+        return switch (id) {
+            case FocusState.GARDENER_PHOEBE -> OrchardDoro.Gardener.PHOEBE;
+            case FocusState.GARDENER_FISH -> OrchardDoro.Gardener.FISH;
+            case FocusState.GARDENER_XIAOSI -> OrchardDoro.Gardener.XIAOSI;
+            default -> OrchardDoro.Gardener.DORO;
+        };
+    }
+
+    private static SpriteSet sprites(Context context, OrchardDoro.Gardener gardener) {
+        SpriteSet set = switch (gardener) {
             case DORO -> DORO_SET;
             case PHOEBE -> PHOEBE_SET;
             case FISH -> FISH_SET;
+            case XIAOSI -> XIAOSI_SET;
         };
         ensureBitmaps(context, set);
-        Bitmap sprite = pickSprite(doro, set);
+        return set;
+    }
+
+    static Bitmap companion(Context context, String id, boolean happy, boolean resting, boolean blink) {
+        SpriteSet set = sprites(context, gardener(id));
+        Bitmap pose = happy ? set.happy : resting ? set.rest : blink ? set.blink : set.idle;
+        return pose != null ? pose : set.idle;
+    }
+
+    static void drawDoro(Context context, Canvas canvas, OrchardDoro doro,
+                         float viewW, float viewH, boolean dark) {
+        if (viewW <= 0f || viewH <= 0f) return;
+        Bitmap sprite = pickSprite(doro, sprites(context, doro.gardener));
         if (sprite == null) return;
 
         float s = doro.drawSize(viewH);
@@ -243,7 +242,7 @@ final class OrchardDoroArt {
         // Sway around the eye line instead of swinging the face from side to side.
         if (doro.frontFacing() && doro.action == OrchardDoro.Action.WALKING) pivotY = -s * 0.43f;
         canvas.rotate(tiltDeg, 0f, pivotY);
-        SPRITE_PAINT.setColorFilter(spriteFilter(set, dark));
+        SPRITE_PAINT.setColorFilter(dark ? NIGHT_FILTER : null);
         RECT.set(-s * 0.50f, -s * 0.925f, s * 0.50f, s * 0.075f);
         canvas.drawBitmap(sprite, null, RECT, SPRITE_PAINT);
         canvas.restore();
@@ -257,11 +256,6 @@ final class OrchardDoroArt {
 
         // 5. Upright world-space emotes (hearts, golden stars, sleep z) — NEVER mirrored!
         drawEmotes(canvas, doro, cx, gy - hop * s, s, dark, ink, sw * 0.72f);
-    }
-
-    private static android.graphics.ColorFilter spriteFilter(SpriteSet set, boolean dark) {
-        if (set == FISH_SET) return dark ? FISH_NIGHT_PALETTE : FISH_PALETTE;
-        return dark ? NIGHT_FILTER : null;
     }
 
     private static boolean hasActiveWater(OrchardDoro doro) {

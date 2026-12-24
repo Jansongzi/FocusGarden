@@ -49,7 +49,10 @@ final class FocusBackupCheck {
         equal(15 * MINUTE, state.claimAreaCheckIn(RESET - 1, ZONE));
         String previousDate = FocusState.date(RESET - 1, ZONE);
         state.disciplinedDays.add(previousDate);
+        state.setOrchardGardener(FocusState.GARDENER_XIAOSI);
+        state.gardenerCompanion = false;
         var beforeReset = FocusStore.encode(state);
+        beforeReset.remove("gardenerCompanion");
         beforeReset.getJSONObject("days").getJSONObject(previousDate).remove("indulgentEligibleEarnedMs");
         equal(true, state.signIn(RESET, ZONE));
         equal(AreaCheckIn.Result.FIRST_REWARD, state.checkInArea(point, fix, 30000, RESET, ZONE));
@@ -115,6 +118,8 @@ final class FocusBackupCheck {
         equal(false, Files.exists(restoredImages.resolve("cached-text")));
 
         FocusState restored = FocusStore.decodeBackup(new JSONObject(json).getJSONObject("state"), restoredImages.toFile());
+        equal(false, restored.gardenerCompanion);
+        equal(FocusState.GARDENER_XIAOSI, restored.orchardGardener);
         FocusBackupRestore.prepare(restored, RESET + 6, ZONE);
         equal(state.creditMs, restored.creditMs);
         equal(25 * MINUTE, restored.day(currentDate).indulgentEligibleEarnedMs);
@@ -143,6 +148,7 @@ final class FocusBackupCheck {
         equal(true, restored.enabledBlockAppearances.contains(scene));
 
         var older = FocusStore.decodeBackup(beforeReset, images.toFile());
+        equal(true, older.gardenerCompanion);
         equal(FocusState.INDULGENT_DAILY_GOAL_MS, older.day(previousDate).indulgentEligibleEarnedMs);
         equal(state.disciplinedProgress, older.disciplinedProgress);
         var fresh = new FocusState();

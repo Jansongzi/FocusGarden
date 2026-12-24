@@ -71,7 +71,7 @@ final class EarlyWakeStepMonitor implements SensorEventListener {
                 stop();
                 TimerReceiver.changed(context);
             } else {
-                store.save();
+                store.saveWalkProgress(plan);
             }
         }
     }

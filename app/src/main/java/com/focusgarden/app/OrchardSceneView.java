@@ -161,7 +161,9 @@ final class OrchardSceneView extends View {
 
     private void inviteFriend(boolean morning) {
         guest = new OrchardDoro();
-        guest.gardener = OrchardDoro.Gardener.values()[(doro.gardener.ordinal() + (morning ? 1 : 2)) % 3];
+        OrchardDoro.Gardener[] all = OrchardDoro.Gardener.values();
+        int step = 1 + ((morning ? 0 : 1) + Math.abs((int) sceneTimeSec)) % (all.length - 1);
+        guest.gardener = all[(doro.gardener.ordinal() + step) % all.length];
         guest.setSceneSize(getWidth(), getHeight());
         float side = doro.xRatio < 0.5f ? 1f : -1f;
         guest.xRatio = side > 0 ? OrchardDoro.MAX_X : OrchardDoro.MIN_X;
@@ -218,6 +220,7 @@ final class OrchardSceneView extends View {
         float motionDt = doro.frontFacing() ? Math.min(0.15f, elapsed) : dt;
         int steps = (int) Math.ceil(motionDt / 0.05f);
         boolean reduced = RedeemUi.reducedMotion(getContext());
+        doro.nightMode = isNightTime(now);
         for (int i = 0; i < steps; i++) {
             doro.update(motionDt / steps, doroTreeSpots, reduced);
             updateFriend(motionDt / steps, reduced);
@@ -239,6 +242,10 @@ final class OrchardSceneView extends View {
             sceneTimeSec = sharedSceneTimeSec;
         } else {
             doro = new OrchardDoro();
+        }
+        doro.nightMode = isNightTime(System.currentTimeMillis());
+        if (doro.nightMode && doro.action == OrchardDoro.Action.IDLE) {
+            doro.settleForNight();
         }
         setWillNotDraw(false);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -266,11 +273,7 @@ final class OrchardSceneView extends View {
     }
 
     void setGardener(String id, boolean greet) {
-        OrchardDoro.Gardener gardener = switch (id) {
-            case FocusState.GARDENER_PHOEBE -> OrchardDoro.Gardener.PHOEBE;
-            case FocusState.GARDENER_FISH -> OrchardDoro.Gardener.FISH;
-            default -> OrchardDoro.Gardener.DORO;
-        };
+        OrchardDoro.Gardener gardener = OrchardDoroArt.gardener(id);
         if (gardener == doro.gardener) return;
         // Keep the spot, but don't inherit the previous gardener's pose or particles.
         OrchardDoro next = new OrchardDoro();
@@ -280,9 +283,14 @@ final class OrchardSceneView extends View {
         next.yRatio = doro.yRatio;
         next.facingRight = doro.facingRight;
         next.facingScale = next.facingRight ? 1f : -1f;
+        next.nightMode = isNightTime(System.currentTimeMillis());
         doro = next;
         if (useSharedGardener) sharedGardener = next;
-        if (next.frontFacing() && greet && !RedeemUi.reducedMotion(getContext())) doro.triggerHappy();
+        if (next.nightMode && !greet) {
+            next.settleForNight();
+        } else if (next.frontFacing() && greet && !RedeemUi.reducedMotion(getContext())) {
+            doro.triggerHappy();
+        }
         invalidate();
     }
 
@@ -427,18 +435,21 @@ final class OrchardSceneView extends View {
         }
     }
 
+    private boolean isNightTime(long wallNow) {
+        if (wallNow >= nextSkyCheck || wallNow < nextSkyCheck - 60000) {
+            nextSkyCheck = wallNow + 60000;
+            hour = java.time.LocalTime.now().getHour();
+        }
+        return hour < 6 || hour >= 19;
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float w = getWidth();
         float h = getHeight();
         if (w <= 0f || h <= 0f) return;
 
-        long wallNow = System.currentTimeMillis();
-        if (wallNow >= nextSkyCheck || wallNow < nextSkyCheck - 60000) {
-            nextSkyCheck = wallNow + 60000;
-            hour = java.time.LocalTime.now().getHour();
-        }
-        boolean dark = hour < 6 || hour >= 19;
+        boolean dark = isNightTime(System.currentTimeMillis());
         boolean reduced = RedeemUi.reducedMotion(getContext());
 
         // 1. Japanese journal flat-outline meadow backdrop

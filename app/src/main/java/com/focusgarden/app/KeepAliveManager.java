@@ -370,7 +370,7 @@ final class KeepAliveManager {
             synced += state.syncUsageTotal(entry.getKey(), entry.getValue(), now, zone);
         }
         if (synced > 0L) {
-            FocusStore.get(context).save();
+            FocusStore.get(context).saveCounters();
             return true;
         }
         return false;

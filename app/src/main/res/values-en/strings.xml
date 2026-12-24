@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">FocusGarden</string>
+    <string name="accessibility_label">FocusGarden · App Limits</string>
+    <string name="accessibility_description">Uses the Accessibility Service to detect the foreground app package for tracking study and restricted app durations and showing block prompts. FocusGarden only reads package names, never screen text or typed input. You can disable this anytime in System Settings.</string>
+    <string name="focus_tile">FocusGarden</string>
+    <string name="focus_widget">Focus &amp; Balance</string>
+    <string name="wallpaper_label">FocusGarden Guard Wallpaper</string>
+    <string name="wallpaper_description">Displays your chosen wallpaper while helping keep FocusGarden running reliably in the background.</string>
+    <string name="admin_label">FocusGarden · Uninstall Guard</string>
+    <string name="admin_description">Helps prevent accidental or impulsive uninstallation. You can deactivate it anytime here or in Device Admin settings.</string>
+</resources>

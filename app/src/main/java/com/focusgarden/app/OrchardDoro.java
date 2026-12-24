@@ -76,8 +76,9 @@ final class OrchardDoro {
     final EmoteParticle[] emotes = new EmoteParticle[EMOTE_POOL_SIZE];
     final DustPuff[] dustPuffs = new DustPuff[DUST_POOL_SIZE];
 
-    enum Gardener { DORO, PHOEBE, FISH }
+    enum Gardener { DORO, PHOEBE, FISH, XIAOSI }
     Gardener gardener = Gardener.DORO;
+    boolean nightMode;
 
     boolean frontFacing() {
         return gardener != Gardener.DORO;
@@ -173,7 +174,7 @@ final class OrchardDoro {
 
     private float pourAmount() {
         // Two pours with a short pause to let the last drops land before moving on.
-        float settle = gardener == Gardener.FISH ? 0.48f : 0.25f;
+        float settle = gardener == Gardener.FISH || gardener == Gardener.XIAOSI ? 0.48f : 0.25f;
         float t = Math.min(1f, stateTimer / (stateDuration - settle));
         return 0.5f - 0.5f * (float) Math.cos(4 * Math.PI * t);
     }
@@ -457,7 +458,7 @@ final class OrchardDoro {
                 }
                 if (stateTimer >= stateDuration) {
                     impulseSquash(-2.4f);
-                    enterIdle(1.4f + nextFloat() * 1.0f);
+                    enterIdle(nightMode ? (1.0f + nextFloat() * 0.8f) : (1.4f + nextFloat() * 1.0f));
                 }
             }
             case CARRIED -> {
@@ -467,7 +468,54 @@ final class OrchardDoro {
         }
     }
 
+    private void startResting(float duration) {
+        stopPour();
+        action = Action.RESTING;
+        stateTimer = 0f;
+        stateDuration = duration;
+        restEmoteTimer = 0.35f;
+        targetTreeIndex = -1;
+        arriveWater = false;
+        arriveHappy = false;
+        arriveAdmire = false;
+        restOnArrival = false;
+        currentSpeed = 0f;
+        impulseSquash(0.75f);
+    }
+
+    void settleForNight() {
+        if (action == Action.IDLE) {
+            startResting(12.0f + nextFloat() * 8.0f);
+        }
+    }
+
     private void chooseNextBehavior(List<TreeSpot> trees) {
+        if (nightMode) {
+            float roll = nextFloat();
+            if (roll < 0.68f) {
+                startResting(12.0f + nextFloat() * 8.0f);
+            } else {
+                float tx = xRatio;
+                float ty = yRatio;
+                for (int attempt = 0; attempt < 6; attempt++) {
+                    float candX = MIN_X + nextFloat() * (MAX_X - MIN_X);
+                    float candY = MIN_Y + nextFloat() * (MAX_Y - MIN_Y);
+                    double d = Math.hypot(candX - xRatio, candY - yRatio);
+                    tx = candX;
+                    ty = candY;
+                    if (d >= 0.12 && d <= 0.36) break;
+                }
+                targetXRatio = tx;
+                targetYRatio = ty;
+                targetTreeIndex = -1;
+                arriveWater = false;
+                arriveHappy = false;
+                arriveAdmire = false;
+                restOnArrival = nextFloat() < 0.50f;
+                enterWalking();
+            }
+            return;
+        }
         float roll = nextFloat();
         if (roll < 0.20f) {
             if (trees.isEmpty()) {
@@ -504,12 +552,7 @@ final class OrchardDoro {
             planStandBesideSpot(idx, spot.xRatio(), spot.groundYRatio(), false, false, true);
             enterWalking();
         } else {
-            action = Action.RESTING;
-            stateTimer = 0f;
-            stateDuration = 3.4f + nextFloat() * 1.4f;
-            restEmoteTimer = 0.35f;
-            targetTreeIndex = -1;
-            impulseSquash(0.75f);
+            startResting(3.4f + nextFloat() * 1.4f);
         }
     }
 
@@ -573,7 +616,7 @@ final class OrchardDoro {
                 startHappy(1.5f + nextFloat() * 0.4f);
             } else {
                 impulseSquash(0.42f);
-                enterIdle(1.6f + nextFloat() * 1.2f);
+                enterIdle(nightMode ? (1.2f + nextFloat() * 1.0f) : (1.6f + nextFloat() * 1.2f));
             }
             return;
         }
@@ -714,9 +757,16 @@ final class OrchardDoro {
             if (frontFacing()) {
                 // Tipped spout relative to the feet in each character’s source frame.
                 // Drops share the sprite's scale and mirror, but not its rotation.
-                boolean fish = gardener == Gardener.FISH;
-                float x = fish ? -129f / 424f : -90f / 320f;
-                float y = (fish ? -88f / 424f : -43f / 320f) - BODY_PIVOT_Y;
+                float x = switch (gardener) {
+                    case FISH -> -58.7f / 320f;
+                    case XIAOSI -> -80.4f / 320f;
+                    default -> -90f / 320f;
+                };
+                float y = (switch (gardener) {
+                    case FISH -> -76.9f / 320f;
+                    case XIAOSI -> -68.0f / 320f;
+                    default -> -43f / 320f;
+                }) - BODY_PIVOT_Y;
                 double angle = Math.toRadians(renderTiltDeg());
                 float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
                 d.lx = x * cos - y * sin;
@@ -873,7 +923,7 @@ final class OrchardDoro {
     private void nap() {
         action = Action.RESTING;
         stateTimer = 0f;
-        stateDuration = 5.5f;
+        stateDuration = nightMode ? (12.0f + nextFloat() * 8.0f) : 5.5f;
         restEmoteTimer = 0.8f;
         currentSpeed = 0f;
     }

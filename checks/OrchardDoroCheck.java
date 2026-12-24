@@ -13,9 +13,11 @@ final class OrchardDoroCheck {
         checkDragAndRelease();
         checkSmoothTurnAndSpringAndGait();
         checkAdmirePourAndTapRipple();
+        checkNightModeBehavior();
         for (int fps : new int[]{20, 60, 120}) {
             checkFrontFacing(1f / fps, OrchardDoro.Gardener.PHOEBE);
             checkFrontFacing(1f / fps, OrchardDoro.Gardener.FISH);
+            checkFrontFacing(1f / fps, OrchardDoro.Gardener.XIAOSI);
         }
         System.out.println("PASS: OrchardDoro movement, physics, particles and gardener gait, hops and pours");
     }
@@ -99,7 +101,17 @@ final class OrchardDoroCheck {
             for (OrchardDoro.WaterDrop drop : p.waterDrops) {
                 if (!drop.active || drop.age > 0f) continue;
                 assertTrue(p.dropHeight == 0f && p.isPourDip(), "pour only after landing and tipping");
-                assertTrue(Math.abs(drop.lx + (fish ? 0.298f : 0.267f)) < 0.01f && Math.abs(drop.ly + (fish ? 0.174f : 0.103f)) < 0.015f,
+                float expectedLx = switch (gardener) {
+                    case FISH -> 0.1824f;
+                    case XIAOSI -> 0.2468f;
+                    default -> 0.267f;
+                };
+                float expectedLy = switch (gardener) {
+                    case FISH -> 0.2204f;
+                    case XIAOSI -> 0.1854f;
+                    default -> 0.103f;
+                };
+                assertTrue(Math.abs(drop.lx + expectedLx) < 0.01f && Math.abs(drop.ly + expectedLy) < 0.015f,
                         "drop should leave the tilted spout");
                 emitted = true;
             }
@@ -311,6 +323,44 @@ final class OrchardDoroCheck {
         }
         assertTrue(sawDipTrue && sawDipFalse, "watering should alternate between normal and dip pour frames");
         assertTrue(sawAdmire, "ripe tree orchard should autonomously trigger ADMIRE state");
+    }
+
+    private static void checkNightModeBehavior() {
+        List<OrchardDoro.TreeSpot> trees = List.of(
+                new OrchardDoro.TreeSpot(0.50f, 0.72f, false),
+                new OrchardDoro.TreeSpot(0.33f, 0.89f, true),
+                new OrchardDoro.TreeSpot(0.67f, 0.89f, false)
+        );
+        for (OrchardDoro.Gardener gardener : OrchardDoro.Gardener.values()) {
+            for (List<OrchardDoro.TreeSpot> sceneTrees : List.of(trees, List.<OrchardDoro.TreeSpot>of())) {
+                OrchardDoro d = new OrchardDoro(77L + gardener.ordinal());
+                d.gardener = gardener;
+                d.nightMode = true;
+                d.settleForNight();
+                int restSteps = 0;
+                int walkSteps = 0;
+                int waterSteps = 0;
+                int total = 18000; // 300s at 60fps
+                for (int i = 0; i < total; i++) {
+                    d.update(1f / 60f, sceneTrees, false);
+                    assertTrue(inBounds(d), "night position in bounds for " + gardener);
+                    if (d.action == OrchardDoro.Action.RESTING) restSteps++;
+                    else if (d.action == OrchardDoro.Action.WALKING) walkSteps++;
+                    else if (d.action == OrchardDoro.Action.WATERING) waterSteps++;
+                }
+                assertTrue(restSteps / (float) total > 0.65f,
+                        "expected >65% resting at night for " + gardener + ", got " + (restSteps / (float) total));
+                assertTrue(walkSteps > 0 && walkSteps / (float) total < 0.25f,
+                        "expected occasional strolling at night for " + gardener + ", got " + (walkSteps / (float) total));
+                equal(0, waterSteps);
+            }
+        }
+        // Explicit user tap on a tree still allows watering at night.
+        OrchardDoro d = new OrchardDoro(91L);
+        d.nightMode = true;
+        d.commandGoTo(500f, 280f, 1000f, 400f, trees, true);
+        equal(OrchardDoro.Action.WATERING, d.action);
+        equal(0, d.wateringTreeIndex());
     }
 
     private static boolean inBounds(OrchardDoro d) {

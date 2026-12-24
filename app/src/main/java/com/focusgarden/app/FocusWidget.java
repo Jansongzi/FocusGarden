@@ -30,6 +30,7 @@ public final class FocusWidget extends AppWidgetProvider {
     private static RemoteViews render(Context context) {
         FocusStore store = FocusStore.get(context);
         FocusState state = store.state;
+        AppLanguage.init(context, state.appLanguage);
         long now = System.currentTimeMillis();
         if (state.syncResetDay(now, java.time.ZoneId.systemDefault())) store.save();
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.focus_widget);
@@ -37,20 +38,20 @@ public final class FocusWidget extends AppWidgetProvider {
         boolean countingDown = !state.paused() && remaining > 0;
         boolean offlineUp = state.offlineRunning();
 
-        String credit = "可用 " + GardenUi.duration(state.creditMs)
-                + (state.vaultMs > 0 ? " · 存 " + GardenUi.shortMinutes(state.vaultMs)
-                        + "/" + state.vaultCapacityMinutes() + "分" : "");
+        String credit = AppLanguage.t("可用时长") + " " + GardenUi.duration(state.creditMs)
+                + (state.vaultMs > 0 ? " · " + AppLanguage.t("储蓄罐") + " " + GardenUi.shortMinutes(state.vaultMs)
+                        + "/" + state.vaultCapacityMinutes() + AppLanguage.t("分") : "");
         if (countingDown) {
             views.setViewVisibility(R.id.widget_clock, View.VISIBLE);
             views.setViewVisibility(R.id.widget_value, View.GONE);
-            views.setTextViewText(R.id.widget_title, "自律模式 · 倒计时");
+            views.setTextViewText(R.id.widget_title, AppLanguage.t("自律模式 · 倒计时"));
             views.setChronometer(R.id.widget_clock, SystemClock.elapsedRealtime() + remaining, null, true);
             views.setChronometerCountDown(R.id.widget_clock, true);
         } else if (offlineUp) {
             long elapsed = state.offlineElapsed(now);
             views.setViewVisibility(R.id.widget_clock, View.VISIBLE);
             views.setViewVisibility(R.id.widget_value, View.GONE);
-            views.setTextViewText(R.id.widget_title, "自律模式 · 正计时");
+            views.setTextViewText(R.id.widget_title, AppLanguage.t("自律模式 · 正计时"));
             views.setChronometer(R.id.widget_clock, SystemClock.elapsedRealtime() - elapsed, null, true);
             views.setChronometerCountDown(R.id.widget_clock, false);
         } else {
@@ -58,11 +59,11 @@ public final class FocusWidget extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_value, View.VISIBLE);
             views.setChronometer(R.id.widget_clock, 0, null, false);
             if (state.paused() || state.offlinePaused()) {
-                views.setTextViewText(R.id.widget_title, "自律已暂停");
+                views.setTextViewText(R.id.widget_title, AppLanguage.t("已暂停"));
                 views.setTextViewText(R.id.widget_value,
                         GardenUi.countdown(state.offlinePaused() ? state.offlineElapsed(now) : remaining));
             } else {
-                views.setTextViewText(R.id.widget_title, "松时");
+                views.setTextViewText(R.id.widget_title, AppLanguage.t("松时"));
                 views.setTextViewText(R.id.widget_value, credit);
             }
         }

@@ -170,12 +170,12 @@ final class CardCraftUi {
 
                 labelPaint.setColor(0xff5b3302);
                 labelPaint.setTextSize(dp(ctx, mini ? 10 : 17));
-                canvas.drawText("放纵卡", cardRect.centerX(), cardRect.bottom - dp(ctx, mini ? 11 : 34), labelPaint);
+                canvas.drawText(AppLanguage.t("放纵卡"), cardRect.centerX(), cardRect.bottom - dp(ctx, mini ? 11 : 34), labelPaint);
 
                 if (!mini) {
                     subPaint.setColor(0xaa6f4207);
                     subPaint.setTextSize(dp(ctx, 11));
-                    canvas.drawText("1:2 兑换", cardRect.centerX(), cardRect.bottom - dp(ctx, 16), subPaint);
+                    canvas.drawText(AppLanguage.t("1:2 兑换"), cardRect.centerX(), cardRect.bottom - dp(ctx, 16), subPaint);
                 }
             } else {
                 int[] grad = mini
@@ -197,7 +197,7 @@ final class CardCraftUi {
                 if (!mini) {
                     subPaint.setColor(0xffe9deff);
                     subPaint.setTextSize(dp(ctx, 10));
-                    canvas.drawText("高级道具", cardRect.centerX(), cardRect.top + dp(ctx, 24), subPaint);
+                    canvas.drawText(AppLanguage.t("高级道具"), cardRect.centerX(), cardRect.top + dp(ctx, 24), subPaint);
                 }
 
                 float infCy = mini ? h * 0.40f : h * 0.45f;
@@ -209,12 +209,12 @@ final class CardCraftUi {
 
                 labelPaint.setColor(mini ? (isDark() ? 0xffeae2ff : 0xff4b24b8) : 0xffffffff);
                 labelPaint.setTextSize(dp(ctx, mini ? 10 : 17));
-                canvas.drawText("躺平卡", cardRect.centerX(), cardRect.bottom - dp(ctx, mini ? 11 : 34), labelPaint);
+                canvas.drawText(AppLanguage.t("躺平卡"), cardRect.centerX(), cardRect.bottom - dp(ctx, mini ? 11 : 34), labelPaint);
 
                 if (!mini) {
                     subPaint.setColor(0xd9f1ebff);
                     subPaint.setTextSize(dp(ctx, 11));
-                    canvas.drawText("全天免限", cardRect.centerX(), cardRect.bottom - dp(ctx, 16), subPaint);
+                    canvas.drawText(AppLanguage.t("全天免限"), cardRect.centerX(), cardRect.bottom - dp(ctx, 16), subPaint);
                 }
             }
 
@@ -283,7 +283,7 @@ final class CardCraftUi {
 
                 labelPaint.setColor(isDark() ? 0xff62738c : 0xff93a0b3);
                 labelPaint.setTextSize(dp(ctx, 10));
-                canvas.drawText("放纵卡", outer.centerX(), outer.bottom - dp(ctx, 11), labelPaint);
+                canvas.drawText(AppLanguage.t("放纵卡"), outer.centerX(), outer.bottom - dp(ctx, 11), labelPaint);
             } else {
                 fillPaint.setColor(isDark() ? 0xff221b3b : 0xfff5f1ff);
                 canvas.drawRoundRect(outer, radius, radius, fillPaint);
@@ -298,7 +298,7 @@ final class CardCraftUi {
 
                 labelPaint.setColor(isDark() ? 0xff8975cc : 0xff8b6ce8);
                 labelPaint.setTextSize(dp(ctx, 10));
-                canvas.drawText("躺平卡", outer.centerX(), outer.bottom - dp(ctx, 11), labelPaint);
+                canvas.drawText(AppLanguage.t("躺平卡"), outer.centerX(), outer.bottom - dp(ctx, 11), labelPaint);
             }
         }
 

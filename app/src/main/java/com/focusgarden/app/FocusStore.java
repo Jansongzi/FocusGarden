@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.UUID;
 
 final class FocusStore {
     private static FocusStore instance;
@@ -23,26 +24,97 @@ final class FocusStore {
     private final Context appContext;
     private final SharedPreferences preferences;
 
-    static FocusStore get(Context context) {
+    private final LocalSnapshots snapshots;
+    private String baseDay = "";
+    private long fullTime;
+    private EarlyWakeChallenge.Plan walkingPlan;
+    private FocusState.RateMode baseMode;
+    private boolean protectedState, dismissed;
+    private String recoveryNotice;
+
+    static synchronized FocusStore get(Context context) {
         if (instance == null) instance = new FocusStore(context.getApplicationContext());
         return instance;
     }
 
     private FocusStore(Context context) {
         this.appContext = context.getApplicationContext();
-        state = new FocusState();
-        state.indulgentLockPermissions = () -> KeepAliveManager.hasIndulgentLockPermissions(appContext);
         preferences = preferences(appContext);
-        boolean needSave = false;
-        try {
-            JSONObject root = new JSONObject(preferences.getString("state", "{}"));
-            if (root.length() == 0) preferences.edit().putBoolean("offer_backup_restore", true).apply();
-            needSave = load(root, state, imageDirectory(appContext));
-        } catch (JSONException e) {
-            Log.e("FocusStore", "Could not read saved state", e);
+        snapshots = new LocalSnapshots(appContext, preferences);
+        if (snapshots.fresh(context)) {
+            state = emptyState();
+            state.applyFreshInstallDefaults(System.currentTimeMillis(), ZoneId.systemDefault());
+            preferences.edit().putBoolean("offer_backup_restore", true).apply();
+            save();
+            return;
         }
-        if (state.migrateLegacySober(System.currentTimeMillis(), java.time.ZoneId.systemDefault())) needSave = true;
-        if (needSave) save();
+        if (open(preferences, false)) return;
+        for (var copy : snapshots.newestFirst()) {
+            if (copy.contains("state") && open(copy, true)) return;
+        }
+        // Never let onResume, services or scheduled exports replace unreadable data.
+        state = emptyState();
+        protectedState = true;
+    }
+
+    private FocusState emptyState() {
+        FocusState fresh = new FocusState();
+        fresh.indulgentLockPermissions = () -> KeepAliveManager.hasIndulgentLockPermissions(appContext);
+        return fresh;
+    }
+
+    private boolean open(SharedPreferences source, boolean fallback) {
+        try {
+            var entry = LocalSnapshots.read(source);
+            if (fallback && preferences.contains("image_generation")
+                    && !entry.images().equals(preferences.getString("image_generation", ""))) return false;
+            JSONObject root = entry.parse();
+            boolean brokenCounters = false;
+            try {
+                snapshots.merge(entry, root);
+            } catch (JSONException | RuntimeException e) {
+                Log.w("FocusStore", "Ignoring damaged counters", e);
+                root = entry.parse();
+                brokenCounters = true;
+            }
+            FocusState candidate = emptyState();
+            boolean migrate = load(root, candidate, imageDirectory(appContext, entry.images()));
+            migrate |= candidate.migrateLegacySober(System.currentTimeMillis(), ZoneId.systemDefault());
+            if (fallback) {
+                // Preserve the original payload separately before repairing the primary.
+                Object original = preferences.getAll().get("state");
+                if (original instanceof String raw && !appContext.getSharedPreferences("focus_damaged", 0)
+                        .edit().putString("state", raw).commit()) return false;
+                entry.write(preferences.edit()).remove("offer_backup_restore").apply();
+            }
+            state = candidate;
+            baseDay = state.lastResetDate;
+            baseMode = state.rateMode;
+            walkingPlan = null;
+            fullTime = entry.time();
+            if (entry.id().isEmpty()) {
+                if (!snapshots.mirror(entry, true)) {
+                    protectedState = true;
+                    return true;
+                }
+                if (state.lastResetDate.isEmpty()) state.lastResetDate = FocusState.today().toString();
+                if (state.firstSeenMs <= 0) state.recordHeartbeat(System.currentTimeMillis());
+            }
+            if (fallback || brokenCounters) recoveryNotice = "本机存档异常，已恢复可用快照，请核对最近的余额和记录。";
+            if (fallback || brokenCounters || migrate || entry.id().isEmpty()) save();
+            return true;
+        } catch (JSONException | RuntimeException e) {
+            Log.e("FocusStore", "Could not read saved state", e);
+            return false;
+        }
+    }
+
+    boolean protectedState() { return protectedState; }
+
+    String takeRecoveryNotice() {
+        String notice = recoveryNotice;
+        recoveryNotice = null;
+        return notice;
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -59,19 +131,22 @@ final class FocusStore {
 
     record SavedSnapshot(String stateJson, long capturedAt, File imageDirectory) {}
 
-    static SavedSnapshot savedSnapshot(Context context) {
-        Map<String, ?> values = preferences(context).getAll();
-        return new SavedSnapshot((String) values.get("state"),
-                values.get("state_saved_at") instanceof Long time ? time : 0L,
-                imageDirectory(context, values.get("image_generation") instanceof String dir ? dir : ""));
+    static SavedSnapshot savedSnapshot(Context context) throws JSONException {
+        FocusStore store = get(context);
+        if (store.protectedState) throw new JSONException("Local snapshot unavailable");
+        var entry = LocalSnapshots.read(store.preferences);
+        JSONObject root = entry.parse();
+        long time = store.snapshots.merge(entry, root);
+        return new SavedSnapshot(root.toString(), time, imageDirectory(context, entry.images()));
     }
 
     boolean shouldOfferRestore() {
-        return preferences.getBoolean("offer_backup_restore", false);
+        return protectedState ? !dismissed : preferences.getBoolean("offer_backup_restore", false);
     }
 
     void dismissRestoreOffer() {
-        preferences.edit().remove("offer_backup_restore").apply();
+        if (protectedState) dismissed = true;
+        else preferences.edit().remove("offer_backup_restore").apply();
     }
 
     static FocusState decodeBackup(JSONObject root, File images) throws JSONException {
@@ -95,18 +170,25 @@ final class FocusStore {
         if (!FocusBackupRestore.canRestore(state, restored, capturedAt, lastCapture, now)) return false;
         FocusBackupRestore.prepare(restored, now, zone);
         String restoredJson = encode(restored).toString();
-        String previousJson = preferences.getString("state", null);
-        String previousImages = preferences.getString("image_generation", "");
-        long previousSavedAt = preferences.getLong("state_saved_at", 0L);
-        boolean previousOffer = shouldOfferRestore();
-        if (!preferences.edit().putString("state", restoredJson).putLong("state_saved_at", now)
-                .putString("image_generation", images.getName()).putLong("last_restored_capture", capturedAt)
-                .remove("offer_backup_restore").commit()) {
-            preferences.edit().putString("state", previousJson).putLong("state_saved_at", previousSavedAt)
-                    .putString("image_generation", previousImages).putLong("last_restored_capture", lastCapture)
-                    .putBoolean("offer_backup_restore", previousOffer).apply();
+        var replacement = new LocalSnapshots.Entry(restoredJson, UUID.randomUUID().toString(),
+                now, images.getName(), capturedAt);
+        var previous = preferences.getAll();
+        if (!replacement.write(preferences.edit()).remove("offer_backup_restore").commit()) {
+            var undo = preferences.edit().clear();
+            previous.forEach((key, value) -> {
+                if (value instanceof String v) undo.putString(key, v);
+                else if (value instanceof Long v) undo.putLong(key, v);
+                else if (value instanceof Boolean v) undo.putBoolean(key, v);
+            });
+            undo.apply();
             throw new IOException("Cannot commit restored data");
         }
+        snapshots.mirror(replacement, true);
+        baseDay = restored.lastResetDate;
+        baseMode = restored.rateMode;
+        walkingPlan = null;
+        fullTime = now;
+        protectedState = false;
         restored.indulgentLockPermissions = state.indulgentLockPermissions;
         state = restored;
         return true;
@@ -226,6 +308,7 @@ final class FocusStore {
         state.equippedPiggySkin = state.isShopItemOwned(skin) ? ShopCatalog.piggySkin(skin).id() : "default";
         String effect = root.optString("equippedRedeemEffect", "default");
         state.equippedRedeemEffect = state.isShopItemOwned(effect) ? ShopCatalog.redeemEffect(effect).id() : "default";
+        state.gardenerCompanion = root.optBoolean("gardenerCompanion", true);
         state.setOrchardGardener(root.optString("orchardGardener", FocusState.GARDENER_DORO));
 
         state.rateMode = FocusState.RateMode.fromName(
@@ -290,6 +373,7 @@ final class FocusStore {
         state.screenRest.load(root.optJSONObject("screenRest"));
         state.stepDailyCapMinutes = root.optInt("stepDailyCapMinutes", 30);
         state.themeMode = Math.max(0, Math.min(2, root.optInt("themeMode", FocusState.THEME_SYSTEM)));
+        state.appLanguage = AppLanguage.clamp(root.optInt("appLanguage", FocusState.LANG_ZH_CN));
         int defaultPalette = legacyBeforeOnboarding ? FocusState.PALETTE_BLUE : FocusState.PALETTE_SAGE;
         int savedPalette = root.optInt("colorTheme", defaultPalette);
         if (!state.setColorTheme(savedPalette)) {
@@ -619,7 +703,8 @@ final class FocusStore {
                     row.optBoolean("claimed"),
                     row.optString("createdDate", ""),
                     row.optString("doneDate", ""),
-                    row.optLong("createdMs", 0L)
+                    row.optLong("createdMs", 0L),
+                    row.optBoolean("daily", false)
             ));
             state.todos.get(id).scheduledDate = row.optString("scheduledDate", "");
         }
@@ -698,6 +783,7 @@ final class FocusStore {
             day.focusEarnedMs = row.optLong("focusEarned");
             day.offlineEarnedMs = row.optLong("offlineEarned");
             day.todoEarnedMs = row.optLong("todoEarned");
+            day.todoClaimedCount = Math.max(0, row.optInt("todoClaimedCount", 0));
             day.habitEarnedMs = row.optLong("habitEarned");
             day.wakeEarnedMs = row.optLong("wakeEarned");
             day.rest.load(row.optJSONObject("rest"));
@@ -849,24 +935,28 @@ final class FocusStore {
     static JSONArray writeEarlyWake(EarlyWakeChallenge challenge) throws JSONException {
         JSONArray rows = new JSONArray();
         for (EarlyWakeChallenge.Plan p : challenge.all()) {
-            rows.put(new JSONObject()
-                    .put("day", p.day.toString())
-                    .put("zone", p.zone.getId())
-                    .put("target", p.targetMinute)
-                    .put("margin", p.marginMinutes)
-                    .put("task", p.task.name())
-                    .put("qrDigest", p.qrDigest)
-                    .put("checkedInAt", p.checkedInAt)
-                    .put("completedAt", p.completedAt)
-                    .put("frozen", p.frozen)
-                    .put("claimed", p.claimed)
-                    .put("openingReminderSent", p.openingReminderSent)
-                    .put("steps", p.steps)
-                    .put("stepBoot", p.stepBoot)
-                    .put("stepTimestamp", p.stepTimestamp)
-                    .put("stepCounter", p.stepCounter));
+            rows.put(encodeWakePlan(p));
         }
         return rows;
+    }
+
+    private static JSONObject encodeWakePlan(EarlyWakeChallenge.Plan p) throws JSONException {
+        return new JSONObject()
+                .put("day", p.day.toString())
+                .put("zone", p.zone.getId())
+                .put("target", p.targetMinute)
+                .put("margin", p.marginMinutes)
+                .put("task", p.task.name())
+                .put("qrDigest", p.qrDigest)
+                .put("checkedInAt", p.checkedInAt)
+                .put("completedAt", p.completedAt)
+                .put("frozen", p.frozen)
+                .put("claimed", p.claimed)
+                .put("openingReminderSent", p.openingReminderSent)
+                .put("steps", p.steps)
+                .put("stepBoot", p.stepBoot)
+                .put("stepTimestamp", p.stepTimestamp)
+                .put("stepCounter", p.stepCounter);
     }
 
     static void readEarlyWakeFixed(JSONObject obj, EarlyWakeChallenge challenge) {
@@ -950,14 +1040,51 @@ final class FocusStore {
         state.lastBedtimeBlockAppearance = root.optString("lastBedtimeBlockAppearance", "");
     }
 
+    void saveWalkProgress(EarlyWakeChallenge.Plan plan) {
+        if (walkingPlan != null && walkingPlan != plan) {
+            save();
+            return;
+        }
+        walkingPlan = plan;
+        saveCounters();
+    }
+
+    // Only usage accounting and sensor callbacks may take this path. Reset, purchases,
+    // claims and settings always publish a complete new revision.
+    void saveCounters() {
+        if (protectedState) return;
+        long now = System.currentTimeMillis();
+        if (baseMode != state.rateMode || !baseDay.equals(state.lastResetDate)
+                || !baseDay.equals(FocusState.today().toString())
+                || now < fullTime || now - fullTime >= 5 * FocusState.MINUTE) {
+            save();
+            return;
+        }
+        try {
+            JSONObject patch = encodeCounters(state);
+            if (walkingPlan != null) patch.put("wakePlan", encodeWakePlan(walkingPlan));
+            snapshots.saveCounters(patch.toString(), now);
+        } catch (JSONException e) {
+            Log.w("FocusStore", "Cannot checkpoint counters", e);
+            save();
+        }
+    }
+
     void save() {
+        if (protectedState) return;
         try {
             String eventCutoff = FocusState.today().minusDays(90).toString();
             for (var entry : state.days.entrySet()) {
                 if (entry.getKey().compareTo(eventCutoff) < 0) entry.getValue().events.clear();
             }
-            preferences.edit().putString("state", encode(state).toString())
-                    .putLong("state_saved_at", System.currentTimeMillis()).apply();
+            long now = System.currentTimeMillis();
+            var entry = snapshots.create(encode(state).toString(), now);
+            entry.write(preferences.edit()).apply();
+            snapshots.mirror(entry, false);
+            baseDay = state.lastResetDate;
+            baseMode = state.rateMode;
+            walkingPlan = null;
+            fullTime = now;
         } catch (JSONException e) {
             Log.e("FocusStore", "Could not save state", e);
         }
@@ -1015,7 +1142,8 @@ final class FocusStore {
                     .put("defaultDays", scheme.defaultDays())
                     .put("items", sItems));
         }
-        JSONObject root = new JSONObject()
+        JSONObject root = counterFields(state)
+                .put("disciplinedDays", new JSONArray(state.disciplinedDays))
                 .put("ruleLock", new JSONObject()
                         .put("startedAtMs", state.ruleLock.startedAtMs)
                         .put("untilMs", state.ruleLock.untilMs)
@@ -1024,9 +1152,6 @@ final class FocusStore {
                         .put("itemDeadlines", itemDeadlines)
                         .put("itemStarts", itemStarts))
                 .put("ruleLockSchemes", schemesJson)
-                .put("credit", state.creditMs)
-                .put("creditRemainder", state.creditRemainder)
-                .put("vaultMs", state.vaultMs)
                 .put("vaultStepMinutes", state.vaultStepMinutes)
                 .put("vaultExpansionCount", state.vaultExpansionCount)
                 .put("vaultExpandCards", state.vaultExpandCards)
@@ -1036,6 +1161,7 @@ final class FocusStore {
                 .put("equippedPiggySkin", state.equippedPiggySkin)
                 .put("equippedRedeemEffect", state.equippedRedeemEffect)
                 .put("orchardGardener", state.orchardGardener)
+                .put("gardenerCompanion", state.gardenerCompanion)
                 .put("rateMode", state.rateMode.name())
                 .put("previousMode", state.previousMode.name())
                 .put("modeSwitchDate", state.modeSwitchDate)
@@ -1046,8 +1172,6 @@ final class FocusStore {
                 .put("layFlatCards", state.layFlatCards)
                 .put("disciplinedProgress", state.disciplinedProgress)
                 .put("totalDisciplineSessions", state.totalDisciplineSessions)
-                .put("disciplinedDays", new JSONArray(state.disciplinedDays))
-                .put("lastResetDate", state.lastResetDate)
                 .put("learningPercent", state.learningPercent)
                 .put("focusPercent", state.focusPercent)
                 .put("offlinePercent", state.offlinePercent)
@@ -1057,7 +1181,6 @@ final class FocusStore {
                 .put("areaCheckIn", writeAreaCheckIn(state.areaCheckIn))
                 .put("earlySleepWakeDates", new JSONArray(state.earlySleepWakeDates))
                 .put("sleepStart", state.sleepStart)
-                .put("pendingLearningMs", state.pendingLearningMs)
                 .put("sleepEnd", state.sleepEnd)
                 .put("acknowledgedSleepProtectionEnd", state.acknowledgedSleepProtectionEnd)
                 .put("sleepTargetEndMs", state.sleepTargetEndMs)
@@ -1071,6 +1194,7 @@ final class FocusStore {
                 .put("screenRest", state.screenRest.save())
                 .put("stepDailyCapMinutes", state.stepDailyCapMinutes)
                 .put("themeMode", state.themeMode)
+                .put("appLanguage", state.appLanguage)
                 .put("colorTheme", state.colorTheme)
                 .put("freeConfigUsedKeys", new JSONArray(state.freeConfigUsedKeys))
                 .put("presetWork", state.presetWork)
@@ -1109,14 +1233,8 @@ final class FocusStore {
                 .put("soberWindows", soberWindows)
                 .put("stepsPerReward", state.stepsPerReward)
                 .put("stepRewardMinutes", state.stepRewardMinutes)
-                .put("stepBaselineDate", state.stepBaselineDate)
-                .put("stepLastCounter", state.stepLastCounter)
-                .put("stepBoot", state.stepBoot)
-                .put("stepLastTimestamp", state.stepLastTimestamp)
-                .put("stepLastWallMs", state.stepLastWallMs)
                 .put("firstSeenMs", state.firstSeenMs)
                 .put("setupStartedMs", state.setupStartedMs)
-                .put("learningByMode", new JSONObject(state.learningByMode))
                 .put("floatingBall", state.floatingBall)
                 .put("persistentNotification", state.persistentNotification)
                 .put("excludeFromRecents", state.excludeFromRecents)
@@ -1220,7 +1338,8 @@ final class FocusStore {
                     .put("createdDate", todo.createdDate)
                     .put("scheduledDate", todo.scheduledDate)
                     .put("doneDate", todo.doneDate)
-                    .put("createdMs", todo.createdMs));
+                    .put("createdMs", todo.createdMs)
+                    .put("daily", todo.daily));
         }
 
         JSONObject rewards = new JSONObject();
@@ -1254,50 +1373,77 @@ final class FocusStore {
 
         JSONObject days = new JSONObject();
         for (var entry : state.days.entrySet()) {
-            FocusState.Day day = entry.getValue();
-            JSONArray events = new JSONArray();
-            for (FocusState.Event ev : day.events) {
-                events.put(new JSONObject()
-                        .put("time", ev.timeMs())
-                        .put("type", ev.type())
-                        .put("title", ev.title())
-                        .put("detail", ev.detail())
-                        .put("delta", ev.deltaMs()));
-            }
-            JSONObject categoryMs = new JSONObject();
-            for (var category : day.disciplineCategoryMs.entrySet()) {
-                categoryMs.put(category.getKey(), category.getValue());
-            }
-            days.put(entry.getKey(), new JSONObject()
-                    .put("learning", day.learningMs)
-                    .put("limited", day.limitedMs)
-                    .put("focus", day.focusMs)
-                    .put("offline", day.offlineMs)
-                    .put("signedIn", day.signedIn)
-                    .put("disciplineCategoryMs", categoryMs)
-                    .put("earned", day.earnedMs)
-                    .put("indulgentEligibleEarnedMs", day.indulgentEligibleEarnedMs)
-                    .put("spent", day.spentMs)
-                    .put("checkIns", day.checkIns)
-                    .put("learningEarned", day.learningEarnedMs)
-                    .put("focusEarned", day.focusEarnedMs)
-                    .put("offlineEarned", day.offlineEarnedMs)
-                    .put("todoEarned", day.todoEarnedMs)
-                    .put("habitEarned", day.habitEarnedMs)
-                    .put("wakeEarned", day.wakeEarnedMs)
-                    .put("rest", day.rest.save())
-                    .put("areaEarned", day.areaEarnedMs)
-                    .put("steps", day.steps)
-                    .put("stepsClaimed", day.stepsClaimed)
-                    .put("stepsEarned", day.stepsEarnedMs)
-                    .put("rewardSpent", day.rewardSpentMs)
-                    .put("configSpent", day.configSpentMs)
-                    .put("usage", new JSONObject(day.usage))
-                    .put("events", events));
+            days.put(entry.getKey(), encodeDay(entry.getValue()));
         }
 
         root.put("rules", rules).put("habits", habits).put("abstinences", abstinences)
                 .put("todos", todos).put("rewards", rewards).put("wishVouchers", wishVouchers).put("days", days);
         return root;
+    }
+
+    private static JSONObject counterFields(FocusState state) throws JSONException {
+        return new JSONObject()
+                .put("credit", state.creditMs)
+                .put("creditRemainder", state.creditRemainder)
+                .put("vaultMs", state.vaultMs)
+                .put("lastResetDate", state.lastResetDate)
+                .put("pendingLearningMs", state.pendingLearningMs)
+                .put("stepBaselineDate", state.stepBaselineDate)
+                .put("stepLastCounter", state.stepLastCounter)
+                .put("stepBoot", state.stepBoot)
+                .put("stepLastTimestamp", state.stepLastTimestamp)
+                .put("stepLastWallMs", state.stepLastWallMs)
+                .put("learningByMode", new JSONObject(state.learningByMode));
+    }
+
+    static JSONObject encodeCounters(FocusState state) throws JSONException {
+        JSONObject patch = counterFields(state);
+        if (state.disciplinedDays.contains(state.lastResetDate)) patch.put("disciplinedToday", true);
+        FocusState.Day day = state.days.get(state.lastResetDate);
+        if (day != null) patch.put("day", encodeDay(day));
+        return patch;
+    }
+
+    private static JSONObject encodeDay(FocusState.Day day) throws JSONException {
+        JSONArray events = new JSONArray();
+        for (FocusState.Event ev : day.events) {
+            events.put(new JSONObject()
+                    .put("time", ev.timeMs())
+                    .put("type", ev.type())
+                    .put("title", ev.title())
+                    .put("detail", ev.detail())
+                    .put("delta", ev.deltaMs()));
+        }
+        JSONObject categoryMs = new JSONObject();
+        for (var category : day.disciplineCategoryMs.entrySet()) {
+            categoryMs.put(category.getKey(), category.getValue());
+        }
+        return new JSONObject()
+                .put("learning", day.learningMs)
+                .put("limited", day.limitedMs)
+                .put("focus", day.focusMs)
+                .put("offline", day.offlineMs)
+                .put("signedIn", day.signedIn)
+                .put("disciplineCategoryMs", categoryMs)
+                .put("earned", day.earnedMs)
+                .put("indulgentEligibleEarnedMs", day.indulgentEligibleEarnedMs)
+                .put("spent", day.spentMs)
+                .put("checkIns", day.checkIns)
+                .put("learningEarned", day.learningEarnedMs)
+                .put("focusEarned", day.focusEarnedMs)
+                .put("offlineEarned", day.offlineEarnedMs)
+                .put("todoEarned", day.todoEarnedMs)
+                .put("todoClaimedCount", day.todoClaimedCount)
+                .put("habitEarned", day.habitEarnedMs)
+                .put("wakeEarned", day.wakeEarnedMs)
+                .put("rest", day.rest.save())
+                .put("areaEarned", day.areaEarnedMs)
+                .put("steps", day.steps)
+                .put("stepsClaimed", day.stepsClaimed)
+                .put("stepsEarned", day.stepsEarnedMs)
+                .put("rewardSpent", day.rewardSpentMs)
+                .put("configSpent", day.configSpentMs)
+                .put("usage", new JSONObject(day.usage))
+                .put("events", events);
     }
 }

@@ -1838,9 +1838,12 @@ final class TimeShopUi {
         private int accentColor = ShopColors.blue();
         private Runnable pendingDone;
 
-        ShopFlyOverlay(Context context, FocusState state) {
+        private final GardenerCompanion clerk;
+
+        ShopFlyOverlay(Context context, FocusState state, GardenerCompanion clerk) {
             super(context);
             this.state = state;
+            this.clerk = clerk;
             setVisibility(GONE);
             setClickable(false);
             setFocusable(false);
@@ -1857,6 +1860,7 @@ final class TimeShopUi {
         }
 
         void playCollect(View source, View bagTarget, int color, Runnable onArrived) {
+            if (clerk != null) clerk.celebrate();
             if (RedeemUi.reducedMotion(getContext()) || source == null || bagTarget == null
                     || !isAttachedToWindow() || !source.isAttachedToWindow() || !bagTarget.isAttachedToWindow()) {
                 if (onArrived != null) onArrived.run();
@@ -2158,17 +2162,31 @@ final class TimeShopUi {
         interior.setClipToOutline(true);
 
         interior.addView(new AwningView(activity), new LinearLayout.LayoutParams(-1, dp(activity, 34)));
-        gap(interior, 8);
+        GardenerCompanion clerk = state.gardenerCompanion
+                ? new GardenerCompanion(activity, state, GardenerCompanion.Scene.SHOP) : null;
+        LinearLayout sign = column(activity);
+        sign.setGravity(Gravity.CENTER);
+        if (clerk == null) {
+            gap(interior, 8);
+            interior.addView(sign, -1, -2);
+        } else {
+            LinearLayout storefront = row(activity);
+            storefront.setGravity(Gravity.CENTER);
+            storefront.addView(clerk, dp(activity, 74), dp(activity, 74));
+            space(storefront, 8);
+            storefront.addView(sign, -2, -2);
+            interior.addView(storefront, -1, -2);
+        }
 
         TextView signZh = text(activity, "时光杂货铺", 20, ShopColors.warmInk(), true);
         signZh.setGravity(Gravity.CENTER);
-        interior.addView(signZh, -1, -2);
-        gap(interior, 1);
+        sign.addView(signZh, -2, -2);
+        gap(sign, 1);
         TextView signEn = text(activity, "LITTLE TIME STORE", 10, ShopColors.muted(), false);
         signEn.setLetterSpacing(0.14f);
         signEn.setGravity(Gravity.CENTER);
-        interior.addView(signEn, -1, -2);
-        gap(interior, 12);
+        sign.addView(signEn, -2, -2);
+        gap(interior, clerk == null ? 12 : 6);
 
         // 3.4 Capsule Category Nav
         LinearLayout navRow = row(activity);
@@ -2211,7 +2229,7 @@ final class TimeShopUi {
 
         scrollBody.addView(interior, -1, -2);
 
-        ShopFlyOverlay flyOverlay = new ShopFlyOverlay(activity, state);
+        ShopFlyOverlay flyOverlay = new ShopFlyOverlay(activity, state, clerk);
         overlayHost.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         overlayHost.addView(flyOverlay, new FrameLayout.LayoutParams(-1, -1));
         overlayHost.setFocusableInTouchMode(true);
@@ -2428,19 +2446,18 @@ final class TimeShopUi {
                 addShelfSection(activity, shelfContentWrap, "新造型精选",
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_moon_phase"),
                                 ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_bonsai"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_lucky_cat"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_wish_jar"),
                                 ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+                addShelfRowWithPlank(activity, shelfContentWrap,
+                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_boba_cup"),
+                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        null);
 
                 // 3. 特别奖励
                 int beforeSpecial = shelfContentWrap.getChildCount();
                 addShelfSection(activity, shelfContentWrap, "特别奖励",
                         buildIndulgentInstallmentShelfItem(activity, state, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_starry"),
+                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_obsidian"),
                                 ShopIllustrationView.Kind.PIGGY, 0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
                 if (shelfContentWrap.getChildCount() > beforeSpecial) {
                     indulgentAnchorRef[0] = shelfContentWrap.getChildAt(beforeSpecial);
@@ -2472,51 +2489,38 @@ final class TimeShopUi {
                 }
             } else if (tab == TAB_APPEARANCE) {
                 addShelfSection(activity, shelfContentWrap, "意境摆件与特色造型",
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_mug"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_boba_cup"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
+                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_wish_jar"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_lucky_cat"),
                                 ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
                 addShelfRowWithPlank(activity, shelfContentWrap,
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_bonsai"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("vault_moon_phase"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        null);
 
                 addShelfSection(activity, shelfContentWrap, "经典小猪",
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_sakura"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_jade"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_crystal"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_gold"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
-                addShelfRowWithPlank(activity, shelfContentWrap,
-                        buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_starry"),
-                                ShopIllustrationView.Kind.PIGGY, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("piggy_obsidian"),
-                                ShopIllustrationView.Kind.PIGGY, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase));
+                                ShopIllustrationView.Kind.PIGGY, 0f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase),
+                        null);
 
-                List<ShopCatalog.AppTheme> buyThemes = new ArrayList<>();
-                for (ShopCatalog.AppTheme th : ShopCatalog.appThemes()) {
-                    if (th.costMinutes() > 0) buyThemes.add(th);
-                }
-                for (int i = 0; i < buyThemes.size(); i += 2) {
-                    ShelfItem left = buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem(buyThemes.get(i).id()),
-                            ShopIllustrationView.Kind.THEME, -2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase);
-                    ShelfItem right = (i + 1 < buyThemes.size())
-                            ? buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem(buyThemes.get(i + 1).id()),
-                                    ShopIllustrationView.Kind.THEME, 2.5f, actionBusy, flyOverlay, bagBtnWrap, refreshAfterPurchase)
-                            : null;
-                    if (i == 0) addShelfSection(activity, shelfContentWrap, "应用主题", left, right);
-                    else addShelfRowWithPlank(activity, shelfContentWrap, left, right);
-                }
+                // Keep the Theme section visible as a placeholder; base color-swap themes are now free in Settings.
+                LinearLayout themeHead = row(activity);
+                themeHead.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 6));
+                weight(themeHead, text(activity, "应用主题", 12, ShopColors.muted(), true));
+                themeHead.addView(text(activity, "✦", 11, ShopColors.muted(), false));
+                shelfContentWrap.addView(themeHead, -1, -2);
+                LinearLayout comingSoon = column(activity);
+                comingSoon.setGravity(Gravity.CENTER);
+                comingSoon.setBackground(cardBg(activity, ShopColors.pillBg(), ShopColors.pillBorder(), 16));
+                comingSoon.setPadding(dp(activity, 16), dp(activity, 20), dp(activity, 16), dp(activity, 20));
+                comingSoon.addView(text(activity, "敬请期待", 15, ShopColors.ink(), true));
+                gap(comingSoon, 4);
+                TextView csSub = text(activity, "基础换色主题已全部免费开放，全新主题正在筹备中", 12, ShopColors.muted(), false);
+                csSub.setGravity(Gravity.CENTER);
+                comingSoon.addView(csSub);
+                LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(-1, -2);
+                csLp.bottomMargin = dp(activity, 14);
+                shelfContentWrap.addView(comingSoon, csLp);
 
                 addShelfSection(activity, shelfContentWrap, "兑换粒子动效",
                         buildPermanentShelfItem(activity, state, ShopCatalog.findPermanentItem("fx_starlight"),

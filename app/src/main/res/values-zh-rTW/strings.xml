@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">松時</string>
+    <string name="accessibility_label">松時 · 應用限制</string>
+    <string name="accessibility_description">透過無障礙服務確認前景視窗所屬的應用，用於統計學習和受限應用時長，以及顯示攔截提示。松時只讀取視窗與事件所屬的應用套件名稱，不讀取介面文字或輸入內容。可隨時在系統設定中關閉。</string>
+    <string name="focus_tile">松時</string>
+    <string name="focus_widget">專注與結餘</string>
+    <string name="wallpaper_label">松時保活桌布</string>
+    <string name="wallpaper_description">展示自選桌面桌布並輔助松時在背景穩定守護，降低被系統關閉的機率。</string>
+    <string name="admin_label">松時 · 防解除安裝保護</string>
+    <string name="admin_description">開啟後可防止誤操作或衝動解除安裝松時，需要時可在本頁面或系統裝置管理員中取消啟用。</string>
+</resources>

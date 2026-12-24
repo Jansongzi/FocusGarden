@@ -8,10 +8,16 @@ tools="$sdk/build-tools/35.0.0"
 android="$sdk/platforms/android-35/android.jar"
 key="${FOCUS_GARDEN_KEYSTORE:-$HOME/.local/share/focus-garden-dev/focus-garden-test.jks}"
 local_emulator_debug=false
+storage_check=false
 case "$#:${1:-}" in
     0:)
         debug=false
         out="$project/app/build/outputs/apk/local/focus-garden.apk"
+        ;;
+    1:--storage-check)
+        debug=false
+        storage_check=true
+        out="$project/app/build/outputs/apk/local/storage-check.apk"
         ;;
     1:--debug)
         debug=true
@@ -23,7 +29,7 @@ case "$#:${1:-}" in
         out="$project/app/build/outputs/apk/local/focus-garden-emulator-debug.apk"
         ;;
     *)
-        printf '%s\n' '用法：sh ./build-local-apk.sh [--debug | --emulator-debug]' >&2
+        printf '%s\n' '用法：sh ./build-local-apk.sh [--debug | --emulator-debug | --storage-check]' >&2
         exit 2
         ;;
 esac
@@ -65,9 +71,18 @@ if [ "$debug" = "true" ]; then
         "$work/AndroidManifest.xml" > "$work/AndroidManifest.debug.xml"
     mv "$work/AndroidManifest.debug.xml" "$work/AndroidManifest.xml"
 fi
+if [ "$storage_check" = true ]; then
+    cat > "$work/AndroidManifest.xml" <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.focusgarden.storagecheck">
+    <application android:allowBackup="false" />
+    <instrumentation android:name="com.focusgarden.app.StorageCheck" android:targetPackage="com.focusgarden.storagecheck" />
+</manifest>
+EOF
+    cp checks/android/StorageCheck.java "$work/gen/"
+fi
 "$tools/aapt2" compile --dir app/src/main/res -o "$work/resources.zip"
 "$tools/aapt2" link --manifest "$work/AndroidManifest.xml" -I "$android" \
-    --java "$work/gen" --min-sdk-version 27 --target-sdk-version 35 \
+    -A app/src/main/assets --custom-package com.focusgarden.app --java "$work/gen" --min-sdk-version 27 --target-sdk-version 35 \
     --version-code "$version_code" --version-name "$version_name" -o "$work/unsigned.apk" "$work/resources.zip"
 cat > "$work/gen/com/focusgarden/app/BuildConfig.java" <<EOF
 package com.focusgarden.app;
@@ -92,5 +107,9 @@ fi
 "$tools/apksigner" sign --ks "$key" --ks-key-alias testkey \
     --ks-pass pass:android --key-pass pass:android --out "$work/signed.apk" "$work/aligned.apk"
 "$tools/apksigner" verify "$work/signed.apk"
+for dictionary in en.json sc2tc_map.json zh_tw_phrases.json; do
+    unzip -p "$work/signed.apk" "assets/i18n/$dictionary" > "$work/$dictionary"
+    cmp "app/src/main/assets/i18n/$dictionary" "$work/$dictionary"
+done
 cp "$work/signed.apk" "$out"
 printf '%s\n' "$out"

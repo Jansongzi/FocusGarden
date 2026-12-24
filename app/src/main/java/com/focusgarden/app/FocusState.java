@@ -21,7 +21,10 @@ final class FocusState {
     static final long MINUTE = 60_000L;
     static final int DAILY_SIGN_IN_MINUTES = 10;
     static final long MIN_OFFLINE_CLAIM_MS = 5 * MINUTE;
-    static final long TODO_MATURE_MS = 10 * MINUTE;
+    static final long TODO_MATURE_MS = 3L * 60 * MINUTE;
+    static final int TODO_REWARD_MINUTES = 10;
+    static final int MAX_REWARDED_TODOS_PER_DAY = 3;
+    static final int MAX_TODOS = 99;
     static final long HABIT_MATURE_MS = 10 * MINUTE;
     static final int MAX_SOBER_MINUTES = 180;
     static final int EARLY_SLEEP_PRE_WINDOW_MIN = 60;
@@ -57,6 +60,9 @@ final class FocusState {
     static final int THEME_SYSTEM = 0;
     static final int THEME_LIGHT = 1;
     static final int THEME_DARK = 2;
+    static final int LANG_ZH_CN = 0;
+    static final int LANG_ZH_TW = 1;
+    static final int LANG_EN = 2;
     static final int PALETTE_BLUE = 0;
     static final int PALETTE_SAGE = 1;
     static final int PALETTE_SAKURA = 2;
@@ -181,14 +187,20 @@ final class FocusState {
         String scheduledDate = "";
         String doneDate;
         long createdMs;
+        boolean daily;
 
         Todo(String id, String title, int rewardMinutes, boolean done, boolean claimed,
              String createdDate, String doneDate) {
-            this(id, title, rewardMinutes, done, claimed, createdDate, doneDate, 0L);
+            this(id, title, rewardMinutes, done, claimed, createdDate, doneDate, 0L, false);
         }
 
         Todo(String id, String title, int rewardMinutes, boolean done, boolean claimed,
              String createdDate, String doneDate, long createdMs) {
+            this(id, title, rewardMinutes, done, claimed, createdDate, doneDate, createdMs, false);
+        }
+
+        Todo(String id, String title, int rewardMinutes, boolean done, boolean claimed,
+             String createdDate, String doneDate, long createdMs, boolean daily) {
             this.id = id;
             this.title = title;
             this.rewardMinutes = rewardMinutes;
@@ -197,6 +209,7 @@ final class FocusState {
             this.createdDate = createdDate == null ? "" : createdDate;
             this.doneDate = doneDate == null ? "" : doneDate;
             this.createdMs = createdMs;
+            this.daily = daily;
         }
     }
 
@@ -371,6 +384,7 @@ final class FocusState {
         long focusEarnedMs;
         long offlineEarnedMs;
         long todoEarnedMs;
+        int todoClaimedCount;
         long habitEarnedMs;
         long wakeEarnedMs;
         long areaEarnedMs;
@@ -436,7 +450,9 @@ final class FocusState {
     static final String GARDENER_DORO = "doro";
     static final String GARDENER_PHOEBE = "phoebe";
     static final String GARDENER_FISH = "fish";
+    static final String GARDENER_XIAOSI = "xiaosi";
     String orchardGardener = GARDENER_DORO;
+    boolean gardenerCompanion = true;
     final List<WishVoucher> wishVouchers = new ArrayList<>();
 
     int learningPercent = 33;
@@ -455,6 +471,7 @@ final class FocusState {
     int habitDailyCapMinutes = 25;
     int stepDailyCapMinutes = 30;
     int themeMode = THEME_SYSTEM;
+    int appLanguage = LANG_ZH_CN;
     int colorTheme = PALETTE_SAGE;
     final Set<String> freeConfigUsedKeys = new LinkedHashSet<>();
 
@@ -883,6 +900,13 @@ final class FocusState {
         if (todayStr.compareTo(lastResetDate) > 0) {
             Day previous = days.get(lastResetDate);
             if (previous != null && previous.rest.effective > 0) previous.rest.expire();
+            for (Todo todo : todos.values()) {
+                if (todo.daily) {
+                    todo.done = false;
+                    todo.claimed = false;
+                    todo.doneDate = "";
+                }
+            }
         }
         long clearedCredit = creditMs;
         creditMs = 0L;
@@ -1897,7 +1921,7 @@ final class FocusState {
     }
 
     boolean isShopItemOwned(String id) {
-        return "default".equals(id) || ShopCatalog.SAGE_APP_THEME.equals(id) || ownedShopItems.contains(id);
+        return "default".equals(id) || ShopCatalog.appTheme(id) != null || ownedShopItems.contains(id);
     }
 
     int shopItemPaidMinutes(String id) {
@@ -1969,7 +1993,8 @@ final class FocusState {
     }
 
     void setOrchardGardener(String id) {
-        orchardGardener = GARDENER_PHOEBE.equals(id) || GARDENER_FISH.equals(id) ? id : GARDENER_DORO;
+        orchardGardener = GARDENER_PHOEBE.equals(id) || GARDENER_FISH.equals(id) || GARDENER_XIAOSI.equals(id)
+                ? id : GARDENER_DORO;
     }
 
     int warehouseBadgeCount() {
@@ -3587,16 +3612,41 @@ final class FocusState {
     }
 
     void addTodo(String id, String title, int rewardMinutes, LocalDate date, long now) {
-        if (id == null || title == null) return;
+        addTodo(id, title, rewardMinutes, date, now, false);
+    }
+
+    boolean addTodo(String id, String title, int rewardMinutes, LocalDate date, long now, boolean daily) {
+        if (id == null || title == null) return false;
         String trimmed = title.trim();
-        if (trimmed.isEmpty()) return;
-        todos.put(id, new Todo(id, trimmed, Math.max(0, rewardMinutes), false, false, date.toString(), "", now));
+        if (trimmed.isEmpty()) return false;
+        if (!todos.containsKey(id) && todos.size() >= MAX_TODOS) return false;
+        todos.put(id, new Todo(id, trimmed, Math.max(0, rewardMinutes), false, false, date.toString(), "", now, daily));
+        return true;
+    }
+
+    int nextAutoTodoRewardMinutes(LocalDate today) {
+        int activeSlots = claimedTodoCountOn(today);
+        for (Todo todo : todos.values()) {
+            if (!todo.claimed && todo.rewardMinutes > 0 && todoDateReached(todo, today)) {
+                activeSlots++;
+            }
+        }
+        return activeSlots < MAX_REWARDED_TODOS_PER_DAY ? TODO_REWARD_MINUTES : 0;
+    }
+
+    int claimedTodoCountOn(LocalDate today) {
+        Day d = days.get(today.toString());
+        return d == null ? 0 : Math.max(0, d.todoClaimedCount);
+    }
+
+    int remainingTodoRewardSlots(LocalDate today) {
+        return Math.max(0, MAX_REWARDED_TODOS_PER_DAY - claimedTodoCountOn(today));
     }
 
     boolean scheduleTodo(String id, String title, int rewardMinutes, LocalDate scheduled, long now, ZoneId zone) {
         LocalDate today = logicDate(now, zone);
         if (scheduled == null || !scheduled.isAfter(today)) return false;
-        addTodo(id, title, rewardMinutes, today, now);
+        if (!addTodo(id, title, rewardMinutes, today, now, false)) return false;
         Todo todo = todos.get(id);
         if (todo == null) return false;
         todo.scheduledDate = scheduled.toString();
@@ -3604,7 +3654,7 @@ final class FocusState {
     }
 
     boolean todoDateReached(Todo todo, LocalDate today) {
-        return todo.scheduledDate.isEmpty() || today.toString().compareTo(todo.scheduledDate) >= 0;
+        return todo.daily || todo.scheduledDate.isEmpty() || today.toString().compareTo(todo.scheduledDate) >= 0;
     }
 
     boolean todoMature(Todo todo, long now) {
@@ -3617,6 +3667,7 @@ final class FocusState {
     }
 
     long remainingTodoCapMs(LocalDate today) {
+        if (remainingTodoRewardSlots(today) <= 0) return 0L;
         Day d = days.get(today.toString());
         long earned = d == null ? 0L : d.todoEarnedMs;
         return Math.max(0L, Math.max(0, todoDailyCapMinutes) * MINUTE - earned);
@@ -3630,13 +3681,19 @@ final class FocusState {
     }
 
     long pendingTodoRewardMs(long now, LocalDate today) {
+        int slotsLeft = remainingTodoRewardSlots(today);
+        if (slotsLeft <= 0) return 0L;
+        long capLeft = remainingTodoCapMs(today);
+        if (capLeft <= 0L) return 0L;
         long sum = 0L;
+        int counted = 0;
         for (Todo todo : todos.values()) {
-            if (todo.done && !todo.claimed && todoMature(todo, now)) {
-                sum += Math.max(0, todo.rewardMinutes) * MINUTE;
-            }
+            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now)) continue;
+            if (counted >= slotsLeft || sum >= capLeft) break;
+            sum += Math.min(todo.rewardMinutes * MINUTE, capLeft - sum);
+            counted++;
         }
-        return Math.min(sum, remainingTodoCapMs(today));
+        return sum;
     }
 
     int pendingTodoCount() {
@@ -3649,14 +3706,15 @@ final class FocusState {
         syncResetDay(now, zone);
         if (rateMode == RateMode.LAY_FLAT) return 0L;
         LocalDate today = logicDate(now, zone);
+        int slotsLeft = remainingTodoRewardSlots(today);
         long capLeft = remainingTodoCapMs(today);
-        if (capLeft <= 0L) return 0L;
+        if (slotsLeft <= 0 || capLeft <= 0L) return 0L;
         long total = 0L;
         int count = 0;
         for (Todo todo : todos.values()) {
-            if (!todo.done || todo.claimed || !todoMature(todo, now)) continue;
-            if (capLeft <= 0L) break;
-            long raw = Math.max(0, todo.rewardMinutes) * MINUTE;
+            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now)) continue;
+            if (count >= slotsLeft || capLeft <= 0L) break;
+            long raw = todo.rewardMinutes * MINUTE;
             long give = Math.min(raw, capLeft);
             todo.claimed = true;
             total += give;
@@ -3667,6 +3725,7 @@ final class FocusState {
         String d = today.toString();
         Day day = day(d);
         day.todoEarnedMs += total;
+        day.todoClaimedCount += count;
         grant(day, total, d, now);
         logEvent(d, now, "TODO", "领取待办奖励", "完成 " + count + " 项待办", total);
         recordDisciplineStatsDay(now, zone);

@@ -151,6 +151,9 @@ final class FocusSheets {
         root.addView(modeRow, modeParams);
 
         LinearLayout body = scene.centerBody();
+        GardenerCompanion reader = state.gardenerCompanion
+                ? new GardenerCompanion(activity, state, GardenerCompanion.Scene.STUDY) : null;
+        if (reader != null) body.addView(reader, dp(activity, 126), dp(activity, 84));
         TextView phase = TimerScene.caption(activity, "", 16);
         body.addView(phase, -1, -2);
         TextView clock = TimerScene.clock(activity, false);
@@ -235,6 +238,12 @@ final class FocusSheets {
             boolean locked = state.isDisciplineLocked(now);
             int effectiveMode = activeOffline ? 0 : activeCountdown ? 1 : mode[0];
 
+            if (reader != null) {
+                boolean resting = activeOffline ? state.offlinePaused() : activeCountdown && (state.inBreak || state.paused());
+                long elapsed = activeOffline ? state.offlineElapsed(now)
+                        : activeCountdown ? Math.max(0, state.phaseDuration - state.remaining(now)) : 0;
+                reader.study(active, resting, elapsed);
+            }
             modeRow.setVisibility(active ? View.GONE : View.VISIBLE);
             idleTools.setVisibility(active ? View.GONE : View.VISIBLE);
             idleBtns.setVisibility(active ? View.GONE : View.VISIBLE);
@@ -912,7 +921,7 @@ final class FocusSheets {
 
     static void showTodos(MainActivity activity, FocusState state, Runnable onChanged) {
         LinearLayout body = column(activity);
-        final int[] rewardChoice = {5};
+        final int[] modeChoice = {0}; // 0=今日, 1=每日, 2=指定日期
 
         TextView capBanner = text(activity, "", 12, BLUE, true);
         capBanner.setBackground(shape(activity, BLUE_SOFT, 12));
@@ -925,8 +934,13 @@ final class FocusSheets {
         body.addView(titleInput, -1, -2);
         gap(body, 10);
 
+        LinearLayout modeWrap = column(activity);
+        body.addView(modeWrap, -1, -2);
+        gap(body, 8);
+
         LocalDate[] scheduled = {FocusState.today().plusDays(1)};
         TextView dateBtn = secondaryButton(activity, "待办日期 · " + scheduled[0]);
+        dateBtn.setVisibility(View.GONE);
         dateBtn.setOnClickListener(v -> {
             LocalDate min = FocusState.today().plusDays(1);
             LocalDate current = scheduled[0].isBefore(min) ? min : scheduled[0];
@@ -938,34 +952,26 @@ final class FocusSheets {
             picker.show();
         });
         body.addView(dateBtn, -1, -2);
+
+        Runnable[] rebuildModeChips = new Runnable[1];
+        rebuildModeChips[0] = () -> {
+            modeWrap.removeAllViews();
+            modeWrap.addView(chipRow(activity, new String[]{"今日待办", "每日待办", "指定日期"}, modeChoice[0], idx -> {
+                modeChoice[0] = idx;
+                dateBtn.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+                rebuildModeChips[0].run();
+            }));
+        };
+        rebuildModeChips[0].run();
         gap(body, 10);
 
-        LinearLayout rewardRow = row(activity);
-        int[] rewards = {2, 5, 8};
-        LinearLayout chipsWrap = row(activity);
-        Runnable[] rebuildRewardChips = new Runnable[1];
-        rebuildRewardChips[0] = () -> {
-            chipsWrap.removeAllViews();
-            for (int r : rewards) {
-                boolean active = rewardChoice[0] == r;
-                TextView c = pillButton(activity, "+" + r + "分", active ? BLUE_SOFT : SURFACE_SUBTLE,
-                        active ? BLUE : INK_SUB, 10, 36);
-                if (!active) c.setBackground(touchCard(activity, SURFACE_SUBTLE, BORDER, 10));
-                c.setOnClickListener(v -> {
-                    rewardChoice[0] = r;
-                    rebuildRewardChips[0].run();
-                });
-                chipsWrap.addView(c);
-                space(chipsWrap, 6);
-            }
-        };
-        rebuildRewardChips[0].run();
-        weight(rewardRow, chipsWrap);
-
+        LinearLayout addRow = row(activity);
+        TextView rewardHint = text(activity, "", 12, MUTED, true);
+        weight(addRow, rewardHint);
         TextView addBtn = primaryButton(activity, "添加待办");
         addBtn.setMinHeight(dp(activity, 40));
-        rewardRow.addView(addBtn);
-        body.addView(rewardRow);
+        addRow.addView(addBtn);
+        body.addView(addRow);
         gap(body, 12);
 
         TextView clearClaimedBtn = pillButton(activity, "清理已领取待办", SURFACE_SUBTLE, MUTED, 10, 34);
@@ -984,14 +990,28 @@ final class FocusSheets {
             LocalDate today = FocusState.today();
             long now = System.currentTimeMillis();
             FocusState.Day day = state.day(today.toString());
-            capBanner.setText("今日已兑 " + duration(day.todoEarnedMs) + " / " + state.todoDailyCapMinutes + " 分钟上限");
+            int claimedCnt = state.claimedTodoCountOn(today);
+            capBanner.setText("今日已领 " + claimedCnt + "/" + FocusState.MAX_REWARDED_TODOS_PER_DAY
+                    + " 个（+" + duration(day.todoEarnedMs) + "）· 共 " + state.todos.size() + "/" + FocusState.MAX_TODOS + " 项");
+
+            int nextReward = state.nextAutoTodoRewardMinutes(today);
+            if (state.todos.size() >= FocusState.MAX_TODOS) {
+                rewardHint.setText("已达 99 个待办上限");
+                rewardHint.setTextColor(RED);
+            } else if (nextReward > 0) {
+                rewardHint.setText("本项完成可得 +" + nextReward + " 分钟");
+                rewardHint.setTextColor(BLUE);
+            } else {
+                rewardHint.setText("已满 3 个奖励项，新增不设奖励");
+                rewardHint.setTextColor(MUTED);
+            }
 
             listWrap.removeAllViews();
             boolean hasClaimed = false;
-            boolean hasUnclaimedDone = false;
+            boolean hasUnclaimedRewardDone = false;
             for (FocusState.Todo t : state.todos.values()) {
-                if (t.claimed) hasClaimed = true;
-                else if (t.done) hasUnclaimedDone = true;
+                if (t.claimed && !t.daily) hasClaimed = true;
+                else if (t.done && !t.claimed && t.rewardMinutes > 0) hasUnclaimedRewardDone = true;
             }
             clearClaimedBtn.setVisibility(hasClaimed ? View.VISIBLE : View.GONE);
 
@@ -1022,18 +1042,34 @@ final class FocusSheets {
                     space(item, 10);
 
                     LinearLayout info = column(activity);
-                    TextView label = text(activity, todo.title, 14, todo.done ? MUTED : INK, !todo.done);
+                    String displayTitle = todo.daily ? "[每日] " + todo.title : todo.title;
+                    TextView label = text(activity, displayTitle, 14, todo.done ? MUTED : INK, !todo.done);
                     info.addView(label);
-                    if (!todo.scheduledDate.isEmpty()) info.addView(text(activity, todo.scheduledDate, 11, MUTED, false));
+                    if (!todo.daily && !todo.scheduledDate.isEmpty()) {
+                        info.addView(text(activity, todo.scheduledDate, 11, MUTED, false));
+                    }
                     long waitMs = state.todoWaitRemainingMs(todo, now);
                     boolean dateReached = state.todoDateReached(todo, today);
-                    String statusText = !dateReached ? "待到期" : todo.claimed ? "已领取 +" + todo.rewardMinutes + " 分钟"
-                            : todo.done && !mature ? "待领 · 冷静剩余 " + duration(waitMs)
-                            : todo.done ? "已完成 · 可领取 +" + todo.rewardMinutes + " 分"
-                            : !mature ? "冷静剩余 " + duration(waitMs) + " · +" + todo.rewardMinutes + " 分"
-                            : "完成可得 +" + todo.rewardMinutes + " 分钟";
-                    int statusColor = todo.done && !todo.claimed
-                            ? (mature ? BLUE : AMBER) : MUTED;
+                    String statusText;
+                    if (!dateReached) {
+                        statusText = "待到期";
+                    } else if (todo.rewardMinutes <= 0) {
+                        statusText = todo.done ? "已完成 · 无奖励" : "无奖励";
+                    } else if (todo.claimed) {
+                        statusText = "已领取 +" + todo.rewardMinutes + " 分钟";
+                    } else if (todo.done && !mature) {
+                        statusText = "待领 · 冷静剩余 " + duration(waitMs);
+                    } else if (todo.done) {
+                        statusText = state.remainingTodoRewardSlots(today) <= 0
+                                ? "已完成 · 今日奖励已满 3 个"
+                                : "已完成 · 可领取 +" + todo.rewardMinutes + " 分";
+                    } else if (!mature) {
+                        statusText = "冷静剩余 " + duration(waitMs) + " · +" + todo.rewardMinutes + " 分";
+                    } else {
+                        statusText = "完成可得 +" + todo.rewardMinutes + " 分钟";
+                    }
+                    int statusColor = todo.done && !todo.claimed && todo.rewardMinutes > 0
+                            ? (mature && state.remainingTodoRewardSlots(today) > 0 ? BLUE : AMBER) : MUTED;
                     TextView stTv = text(activity, statusText, 11, statusColor, false);
                     stTv.setSingleLine(true);
                     stTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1061,7 +1097,7 @@ final class FocusSheets {
                 }
             }
             long pendingMs = state.pendingTodoRewardMs(now, today);
-            long capLeft = state.remainingTodoCapMs(today);
+            int slotsLeft = state.remainingTodoRewardSlots(today);
             boolean layFlat = state.isLayFlat();
             if (layFlat) {
                 claimBtn.setVisibility(View.VISIBLE);
@@ -1073,11 +1109,11 @@ final class FocusSheets {
                 claimBtn.setText("一键领取 +" + duration(pendingMs));
                 claimBtn.setBackground(touch(activity, BLUE, 14));
                 claimBtn.setTextColor(ON_ACCENT);
-            } else if (hasUnclaimedDone) {
+            } else if (hasUnclaimedRewardDone) {
                 claimBtn.setVisibility(View.VISIBLE);
-                claimBtn.setText(capLeft <= 0L
-                        ? "今日待办已达上限"
-                        : "冷静期中 · 满10分钟可领");
+                claimBtn.setText(slotsLeft <= 0
+                        ? "今日奖励已领满 3 个"
+                        : "冷静期中 · 满 3 小时可领");
                 claimBtn.setBackground(shape(activity, BLUE_DISABLED_BG, 14));
                 claimBtn.setTextColor(BLUE_DISABLED_TEXT);
             } else {
@@ -1086,7 +1122,7 @@ final class FocusSheets {
         };
 
         clearClaimedBtn.setOnClickListener(v -> {
-            state.todos.entrySet().removeIf(e -> e.getValue().claimed);
+            state.todos.entrySet().removeIf(e -> e.getValue().claimed && !e.getValue().daily);
             onChanged.run();
             rebuildList[0].run();
         });
@@ -1098,14 +1134,29 @@ final class FocusSheets {
                 titleInput.setError("请输入待办内容");
                 return;
             }
-            long now = System.currentTimeMillis();
-            if (!state.scheduleTodo(UUID.randomUUID().toString(), title, rewardChoice[0], scheduled[0],
-                    now, ZoneId.systemDefault())) {
-                OnboardingUi.showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
-                        "请选择之后的日期", "待办最早可设为下一个重置日。每日凌晨 04:00 重置。",
-                        null, "知道啦", null);
+            if (state.todos.size() >= FocusState.MAX_TODOS) {
+                haptic(v, state.hapticFeedback, HapticKind.REJECT);
+                Toast.makeText(activity, "最多只能创建 " + FocusState.MAX_TODOS + " 个待办", Toast.LENGTH_SHORT).show();
                 return;
             }
+            long now = System.currentTimeMillis();
+            ZoneId zone = ZoneId.systemDefault();
+            LocalDate today = FocusState.logicDate(now, zone);
+            int reward = state.nextAutoTodoRewardMinutes(today);
+            boolean added;
+            if (modeChoice[0] == 2) {
+                added = state.scheduleTodo(UUID.randomUUID().toString(), title, reward, scheduled[0], now, zone);
+                if (!added) {
+                    OnboardingUi.showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
+                            "请选择之后的日期", "待办最早可设为下一个重置日。每日凌晨 04:00 重置。",
+                            null, "知道啦", null);
+                    return;
+                }
+            } else {
+                boolean isDaily = modeChoice[0] == 1;
+                added = state.addTodo(UUID.randomUUID().toString(), title, reward, today, now, isDaily);
+            }
+            if (!added) return;
             haptic(v, state.hapticFeedback, HapticKind.CONFIRM);
             titleInput.setText("");
             onChanged.run();
@@ -1128,16 +1179,16 @@ final class FocusSheets {
             } else {
                 haptic(v, state.hapticFeedback, HapticKind.REJECT);
                 LocalDate today = FocusState.today();
-                String reason = state.remainingTodoCapMs(today) <= 0L
-                        ? "今日待办兑换已达 " + state.todoDailyCapMinutes + " 分钟上限"
-                        : "新建待办需经过 10 分钟冷静期后才可领取奖励";
+                String reason = state.remainingTodoRewardSlots(today) <= 0
+                        ? "今日已领满 " + FocusState.MAX_REWARDED_TODOS_PER_DAY + " 个待办奖励"
+                        : "新建待办需经过 3 小时冷静期后才可领取奖励";
                 Toast.makeText(activity, reason, Toast.LENGTH_SHORT).show();
             }
         });
 
         rebuildList[0].run();
         bottomSheet(activity, "待办清单", null, body, true,
-                "待办规则", "新建待办需等 10 分钟冷静期才可领奖，每日上限 " + state.todoDailyCapMinutes + " 分钟。");
+                "待办规则", "每个有奖励待办固定 10 分钟，每日最多领取 3 个（共 30 分钟）；待办上限 99 个，超出 3 个不设奖励，支持每日待办；新建需等 3 小时冷静期。");
     }
 
     static String layFlatAbstinenceNotice(FocusState state) {
@@ -3180,6 +3231,16 @@ final class FocusSheets {
             if (sheetRef[0] != null) sheetRef[0].dismiss();
             showAppearance(activity, state, onChanged, onDismissBack);
         }));
+        gap(body, 12);
+
+        body.addView(text(activity, "语言", 12, MUTED, true));
+        gap(body, 6);
+        body.addView(chipRow(activity, AppLanguage.labels(), state.appLanguage, idx -> {
+            if (idx == state.appLanguage) return;
+            suppressReturn[0] = true;
+            if (sheetRef[0] != null) sheetRef[0].dismiss();
+            activity.applyLanguageNow(idx);
+        }));
         gap(body, 16);
 
         body.addView(settingsSectionTitle(activity, "主题动效"));
@@ -3228,6 +3289,13 @@ final class FocusSheets {
         motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_tune, BLUE_SOFT, BLUE,
                 "操作震动", null, null, state.hapticFeedback, on -> {
                     state.hapticFeedback = on;
+                    onChanged.run();
+                }));
+        addGroupDivider(motionGroup);
+        motionGroup.addView(groupedSwitchRow(activity, R.drawable.ic_abstain_heart, BLUE_SOFT, BLUE,
+                "园丁陪伴", "园丁陪伴", "让树园里选择的园丁陪你自律，在时间商店担任店员。关闭后不影响树园。",
+                state.gardenerCompanion, on -> {
+                    state.gardenerCompanion = on;
                     onChanged.run();
                 }));
         addGroupDivider(motionGroup);

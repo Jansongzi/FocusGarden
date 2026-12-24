@@ -284,10 +284,25 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     };
 
+    @Override protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(AppLanguage.wrap(newBase));
+    }
+
     void applyThemeNow() {
         applyTheme(this, state.themeMode, state.effectiveColorTheme());
         render();
         refreshSettings();
+    }
+
+    void applyLanguageNow(int lang) {
+        int clamped = AppLanguage.clamp(lang);
+        if (state.appLanguage == clamped && AppLanguage.get() == clamped) return;
+        state.appLanguage = clamped;
+        AppLanguage.save(this, clamped);
+        FocusStore.get(this).save();
+        FocusWidget.refresh(this);
+        FocusService.refreshConnected();
+        recreate();
     }
 
     int getTimerTabMode() {
@@ -306,7 +321,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
         super.onCreate(saved);
         if (BuildConfig.DEBUG) debugActiveActivity = new WeakReference<>(this);
         state = FocusStore.get(this).state;
+        AppLanguage.init(this, state.appLanguage);
         backupUi = new BackupUi(this, saved);
+        String recovery = FocusStore.get(this).takeRecoveryNotice();
+        if (recovery != null) Toast.makeText(this, recovery, Toast.LENGTH_LONG).show();
         earlyWakeUi = new EarlyWakeUi(this, state, this::changed);
         areaCheckInUi = new AreaCheckInUi(this, state, this::changed);
         wakeSteps = new EarlyWakeStepMonitor(this);
@@ -742,7 +760,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         if (event.sensor.getType() != Sensor.TYPE_STEP_COUNTER || event.values.length == 0) return;
         if (state.recordStepCounter(event.values[0], FocusState.today(),
                 stepBootCount, event.timestamp, System.currentTimeMillis())) {
-            FocusStore.get(this).save();
+            FocusStore.get(this).saveCounters();
             if (tab == 0 || tab == REDEEM_PAGE) redraw();
         }
     }
@@ -3138,7 +3156,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LinearLayout body = column(this);
         LinearLayout topInfo = row(this);
         weight(topInfo, titleWithInfo(this, "待办清单", 14, INK,
-                "待办清单", "新建待办需等 10 分钟冷静期才可领奖，每日上限 " + state.todoDailyCapMinutes + " 分钟。"));
+                "待办清单", "每个有奖励待办固定 10 分钟，每日最多领取 3 个（共 30 分钟）；待办上限 99 个，超出 3 个不设奖励，支持每日待办；新建需等 3 小时冷静期。"));
         TextView todoEarnedTv = text(this, "已兑 " + duration(day.todoEarnedMs), 12, MUTED, false);
         todoEarnedTv.setSingleLine(true);
         topInfo.addView(todoEarnedTv);
@@ -3365,7 +3383,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
             pendingHint.setVisibility(pending > 0 || showStart ? View.VISIBLE : View.GONE);
             setTextIfChanged(pendingHint, pending > 0 ? duration(pending) + " 待兑换    去领取 ›" : "开始自律正计时，赚取可用时长 ›");
             if (layFlat) setTextIfChanged(resetHint, FocusState.resetLabel(now, zone) + "恢复");
-            backupHint.setVisibility(SongshiBackup.lastFailed(this) ? View.VISIBLE : View.GONE);
+            boolean protectedState = FocusStore.get(this).protectedState();
+            if (protectedState) setTextIfChanged(backupHint, "存档异常，当前操作不会保存，点击恢复备份 ›");
+            backupHint.setVisibility(protectedState || SongshiBackup.lastFailed(this) ? View.VISIBLE : View.GONE);
         }
 
         if (homeSoberBadge != null) {
@@ -4652,7 +4672,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
     }
 
     static void setTextIfChanged(TextView view, String value) {
-        if (view != null && !value.contentEquals(view.getText())) view.setText(value);
+        if (view == null) return;
+        String localized = AppLanguage.t(value);
+        if (!localized.contentEquals(view.getText())) view.setText(localized);
     }
 
     void accessibilityNotice() {

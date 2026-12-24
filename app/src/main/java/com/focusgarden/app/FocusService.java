@@ -467,8 +467,8 @@ public final class FocusService extends AccessibilityService {
         if (now - lastHeartbeatSaved >= 5 * FocusState.MINUTE) {
             store.state.recordHeartbeat(now);
             lastHeartbeatSaved = now;
-            usageDirty = true;
-            flushUsage();
+            store.save();
+            usageDirty = false;
         }
         if (now - lastUsageSync >= 60_000L) {
             lastUsageSync = now;
@@ -533,8 +533,8 @@ public final class FocusService extends AccessibilityService {
             FocusState.Rule rule = store.state.ruleFor(foreground);
             if (rule != null && rule.category() == FocusState.Category.LIMITED) {
                 if (store.state.markEarlySleepFailed(now, zone)) {
-                    usageDirty = true;
-                    flushUsage();
+                    store.save();
+                    usageDirty = false;
                 }
             }
         }
@@ -567,7 +567,7 @@ public final class FocusService extends AccessibilityService {
             if (reason == FocusState.Restriction.ABSTINENCE && showingAbstinenceCustomOnly) {
                 status = "";
             } else {
-                status = switch (reason) {
+                status = AppLanguage.t(switch (reason) {
                     case FOCUS -> state.offlineRunning()
                             ? "自律正计时  " + GardenUi.countdown(state.offlineElapsed(now))
                             : "自律倒计时  " + GardenUi.countdown(state.remaining(now));
@@ -576,7 +576,7 @@ public final class FocusService extends AccessibilityService {
                     case BEDTIME -> "早睡锁机中 · 明早 " + GardenUi.clock(state.sleepEnd) + " 解锁";
                     case ABSTINENCE -> "戒断期间禁止打开此应用";
                     default -> "";
-                };
+                });
                 FocusState.Abstinence linkedAbs = state.linkedAbstinenceForPackage(blockedPackage);
                 if (linkedAbs != null && !status.isEmpty()) {
                     StringBuilder absLine = new StringBuilder();
@@ -947,7 +947,7 @@ public final class FocusService extends AccessibilityService {
 
     private void flushUsage() {
         if (!usageDirty) return;
-        store.save();
+        store.saveCounters();
         usageDirty = false;
         lastSave = SystemClock.elapsedRealtime();
     }

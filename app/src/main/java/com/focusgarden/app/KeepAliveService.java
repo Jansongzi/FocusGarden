@@ -501,7 +501,7 @@ public final class KeepAliveService extends Service implements SensorEventListen
         FocusStore store = FocusStore.get(this);
         if (store.state.recordStepCounter(event.values[0], FocusState.today(),
                 stepBootCount, event.timestamp, System.currentTimeMillis())) {
-            store.save();
+            store.saveCounters();
         }
     }
 

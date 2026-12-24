@@ -26,9 +26,9 @@ final class FocusStateCheck {
         equal(FocusState.THEME_SYSTEM, state.themeMode);
         equal(FocusState.PALETTE_SAGE, state.colorTheme);
         equal(true, state.isShopItemOwned(ShopCatalog.SAGE_APP_THEME));
-        equal(false, state.isShopItemOwned(ShopCatalog.DEFAULT_APP_THEME));
-        equal(false, state.setColorTheme(FocusState.PALETTE_BLUE));
-        equal(false, state.setColorTheme(FocusState.PALETTE_SAKURA));
+        equal(true, state.isShopItemOwned(ShopCatalog.DEFAULT_APP_THEME));
+        equal(true, state.setColorTheme(FocusState.PALETTE_BLUE));
+        equal(true, state.setColorTheme(FocusState.PALETTE_SAKURA));
         equal(false, state.setColorTheme(FocusState.PALETTE_INDULGENT));
         equal(false, state.setColorTheme(FocusState.PALETTE_LAY_FLAT));
         equal(false, state.setColorTheme(99));
@@ -210,31 +210,49 @@ final class FocusStateCheck {
         equal(true, extra.claimEarlySleep(at("2026-11-24T09:30:00Z"), UTC));
         equal(15 * MINUTE, extra.creditMs);
 
-        // Todos: 10m creation cooldown + daily 30m cap
+        // Todos: 3h creation cooldown, 10m fixed reward, max 3 rewarded/day, max 99 items, daily repeat
         extra.creditMs = 10 * MINUTE;
         long todoNoon = at("2026-11-24T12:00:00Z");
         var dayTodo = LocalDate.parse("2026-11-24");
-        extra.addTodo("t1", "Finish essay", 8, dayTodo, todoNoon);
-        extra.addTodo("t2", "Deep work", 25, dayTodo, todoNoon);
-        extra.addTodo("t3", "Extra task", 8, dayTodo, todoNoon);
-        equal(3, extra.pendingTodoCount());
+        extra.addTodo("t1", "Finish essay", 10, dayTodo, todoNoon, true);
+        extra.addTodo("t2", "Deep work", 10, dayTodo, todoNoon, false);
+        extra.addTodo("t3", "Extra task", 10, dayTodo, todoNoon, false);
+        extra.addTodo("t4", "Bonus task", 10, dayTodo, todoNoon, false);
+        equal(0, extra.nextAutoTodoRewardMinutes(dayTodo));
+        equal(4, extra.pendingTodoCount());
         extra.toggleTodo("t1", dayTodo);
-        equal(2, extra.pendingTodoCount());
-        equal(0L, extra.pendingTodoRewardMs(todoNoon + 5 * MINUTE, dayTodo));
-        equal(0L, extra.claimTodos(todoNoon + 5 * MINUTE, UTC));
-        equal(8 * MINUTE, extra.pendingTodoRewardMs(todoNoon + 10 * MINUTE, dayTodo));
-        equal(8 * MINUTE, extra.claimTodos(todoNoon + 10 * MINUTE, UTC));
-        equal(0L, extra.pendingTodoRewardMs(todoNoon + 10 * MINUTE, dayTodo));
-        equal(18 * MINUTE, extra.creditMs);
+        equal(3, extra.pendingTodoCount());
+        equal(0L, extra.pendingTodoRewardMs(todoNoon + 179 * MINUTE, dayTodo));
+        equal(0L, extra.claimTodos(todoNoon + 179 * MINUTE, UTC));
+        equal(10 * MINUTE, extra.pendingTodoRewardMs(todoNoon + 180 * MINUTE, dayTodo));
+        equal(10 * MINUTE, extra.claimTodos(todoNoon + 180 * MINUTE, UTC));
+        equal(0L, extra.pendingTodoRewardMs(todoNoon + 180 * MINUTE, dayTodo));
+        equal(20 * MINUTE, extra.creditMs);
         extra.toggleTodo("t1", dayTodo); // Claimed todo cannot be untoggled
         equal(true, extra.todos.get("t1").done);
-        equal(2, extra.pendingTodoCount());
+        equal(3, extra.pendingTodoCount());
         extra.toggleTodo("t2", dayTodo);
         extra.toggleTodo("t3", dayTodo);
-        equal(22 * MINUTE, extra.pendingTodoRewardMs(todoNoon + 12 * MINUTE, dayTodo));
-        equal(22 * MINUTE, extra.claimTodos(todoNoon + 12 * MINUTE, UTC));
+        extra.toggleTodo("t4", dayTodo);
+        equal(20 * MINUTE, extra.pendingTodoRewardMs(todoNoon + 182 * MINUTE, dayTodo));
+        equal(20 * MINUTE, extra.claimTodos(todoNoon + 182 * MINUTE, UTC));
+        equal(0, extra.remainingTodoRewardSlots(dayTodo));
         equal(0L, extra.remainingTodoCapMs(dayTodo));
         equal(40 * MINUTE, extra.creditMs);
+        equal(false, extra.todos.get("t4").claimed);
+
+        // Daily todo resets cleanly on next 04:00 logical day while keeping non-daily done state
+        extra.syncResetDay(at("2026-11-25T04:00:00Z"), UTC);
+        equal(false, extra.todos.get("t1").done);
+        equal(false, extra.todos.get("t1").claimed);
+        equal(true, extra.todos.get("t2").claimed);
+        equal(3, extra.remainingTodoRewardSlots(LocalDate.parse("2026-11-25")));
+
+        // Hard cap of 99 todos total
+        for (int i = 5; i <= 105; i++) {
+            extra.addTodo("tx" + i, "Task " + i, 0, dayTodo, todoNoon);
+        }
+        equal(FocusState.MAX_TODOS, extra.todos.size());
 
         // Offline lock-phone timer under MODERATE 3:1: min 5m required to claim, 15m -> 5m reward, then +6m -> +2m
         var offline = new FocusState();
@@ -671,70 +689,16 @@ final class FocusStateCheck {
     private static void checkAppThemePurchase(long noon) {
         FocusState state = new FocusState();
         equal(FocusState.PALETTE_SAGE, state.colorTheme);
-        equal(true, state.isShopItemOwned(ShopCatalog.SAGE_APP_THEME));
-        var sageTheme = ShopCatalog.findPermanentItem(ShopCatalog.SAGE_APP_THEME);
-        equal("青苔留白", sageTheme.name());
-        equal(0, sageTheme.costMinutes());
-
-        var blueTheme = ShopCatalog.findPermanentItem(ShopCatalog.DEFAULT_APP_THEME);
-        equal("晴空蓝", blueTheme.name());
-        equal(60, blueTheme.costMinutes());
-        state.creditMs = 59 * MINUTE;
-        equal(false, state.buyPermanentShopItem(blueTheme.id(), blueTheme.costMinutes(), blueTheme.name(), noon, UTC));
-        equal(false, state.buyPermanentShopItem(blueTheme.id(), 59, blueTheme.name(), noon, UTC));
-        equal(false, state.isShopItemOwned(blueTheme.id()));
-        state.creditMs += MINUTE;
-        equal(true, state.buyPermanentShopItem(blueTheme.id(), blueTheme.costMinutes(), blueTheme.name(), noon, UTC));
-        equal(0L, state.creditMs);
-        equal(false, state.buyPermanentShopItem(blueTheme.id(), blueTheme.costMinutes(), blueTheme.name(), noon, UTC));
-        equal(true, state.setColorTheme(FocusState.PALETTE_BLUE));
-        equal(FocusState.PALETTE_BLUE, state.colorTheme);
-
-        var sakuraTheme = ShopCatalog.findPermanentItem(ShopCatalog.SAKURA_APP_THEME);
-        equal("春日柔粉", sakuraTheme.name());
-        equal(120, sakuraTheme.costMinutes());
-        equal(false, state.setColorTheme(FocusState.PALETTE_SAKURA));
-        equal(FocusState.PALETTE_BLUE, state.colorTheme);
-        state.creditMs = 119 * MINUTE;
-        equal(false, state.buyPermanentShopItem(sakuraTheme.id(), sakuraTheme.costMinutes(), sakuraTheme.name(), noon, UTC));
-        equal(false, state.buyPermanentShopItem(sakuraTheme.id(), 119, sakuraTheme.name(), noon, UTC));
-        equal(false, state.isShopItemOwned(sakuraTheme.id()));
-        state.creditMs += MINUTE;
-        equal(true, state.buyPermanentShopItem(sakuraTheme.id(), sakuraTheme.costMinutes(), sakuraTheme.name(), noon, UTC));
-        equal(0L, state.creditMs);
-        equal(false, state.buyPermanentShopItem(sakuraTheme.id(), sakuraTheme.costMinutes(), sakuraTheme.name(), noon, UTC));
-        equal(true, state.setColorTheme(FocusState.PALETTE_SAKURA));
-        equal(FocusState.PALETTE_SAKURA, state.colorTheme);
+        equal(6, ShopCatalog.appThemes().size());
+        for (ShopCatalog.AppTheme th : ShopCatalog.appThemes()) {
+            equal(0, th.costMinutes());
+            equal(true, state.isShopItemOwned(th.id()));
+            equal(true, state.setColorTheme(th.palette()));
+            equal(th.palette(), state.colorTheme);
+        }
         equal(true, state.setColorTheme(FocusState.PALETTE_SAGE));
         equal(FocusState.PALETTE_SAGE, state.colorTheme);
-        equal(true, state.setColorTheme(FocusState.PALETTE_BLUE));
-        equal(FocusState.PALETTE_BLUE, state.colorTheme);
-        equal(true, state.isShopItemOwned(sageTheme.id()));
-        equal(true, state.isShopItemOwned(blueTheme.id()));
-        equal(true, state.isShopItemOwned(sakuraTheme.id()));
-
-        // Expanded Atmosphere Themes catalog (6 themes, 180m flagship themes support installment)
-        equal(6, ShopCatalog.appThemes().size());
-        var journalTheme = ShopCatalog.findPermanentItem(ShopCatalog.JOURNAL_APP_THEME);
-        var auroraTheme = ShopCatalog.findPermanentItem(ShopCatalog.AURORA_APP_THEME);
-        var studyTheme = ShopCatalog.findPermanentItem(ShopCatalog.STUDY_APP_THEME);
-        equal(120, journalTheme.costMinutes());
-        equal(false, journalTheme.supportsInstallment());
-        equal(180, auroraTheme.costMinutes());
-        equal(true, auroraTheme.supportsInstallment());
-        equal(180, studyTheme.costMinutes());
-        equal(true, studyTheme.supportsInstallment());
-        equal(false, state.setColorTheme(FocusState.PALETTE_JOURNAL));
-        state.creditMs = 500 * MINUTE;
-        equal(true, state.buyPermanentShopItem(journalTheme.id(), journalTheme.costMinutes(), journalTheme.name(), noon, UTC));
-        equal(true, state.setColorTheme(FocusState.PALETTE_JOURNAL));
-        equal(FocusState.PALETTE_JOURNAL, state.colorTheme);
-        equal(FocusState.InstallmentResult.PAID, state.contributePermanentItemInstallment(auroraTheme.id(), 100, noon, UTC));
-        equal(false, state.setColorTheme(FocusState.PALETTE_AURORA));
-        equal(FocusState.InstallmentResult.COMPLETED, state.contributePermanentItemInstallment(auroraTheme.id(), 100, noon, UTC));
-        equal(true, state.setColorTheme(FocusState.PALETTE_AURORA));
-        equal(FocusState.PALETTE_AURORA, state.colorTheme);
-        state.creditMs = 0L;
+        equal(false, state.buyPermanentShopItem(ShopCatalog.DEFAULT_APP_THEME, 60, "晴空蓝", noon, UTC));
 
         // Mode-locked non-purchasable auto hot-swap themes (Indulgent Orange & Lay-Flat Purple)
         equal(2, ShopCatalog.modeThemes().size());
@@ -1167,7 +1131,7 @@ final class FocusStateCheck {
         lf.layFlatCards = 1;
         long lfNow = at("2026-11-22T12:00:00Z");
         LocalDate lfDay = LocalDate.parse("2026-11-22");
-        lf.addTodo("lt1", "Write notes", 10, lfDay, lfNow - 20 * MINUTE);
+        lf.addTodo("lt1", "Write notes", 10, lfDay, lfNow - 190 * MINUTE);
         lf.toggleTodo("lt1", lfDay);
         lf.recordStepCounter(100, lfDay);
         lf.recordStepCounter(4100, lfDay);
@@ -1228,7 +1192,7 @@ final class FocusStateCheck {
 
         // Add mature todo (+8m) and reached abstinence (+12m) -> 45m across 5 sources
         LocalDate rvDay = LocalDate.parse("2026-11-24");
-        rv.addTodo("t_rv", "背单词", 8, rvDay, rvNow - 20 * MINUTE);
+        rv.addTodo("t_rv", "背单词", 8, rvDay, rvNow - 190 * MINUTE);
         rv.toggleTodo("t_rv", rvDay);
         rv.addAbstinence("a_rv", "戒夜宵", rvNow - 25L * 60 * MINUTE, 24, 12);
         FocusState.RedeemSummary s2 = rv.redeemSummary(rvNow, UTC);
@@ -1386,15 +1350,15 @@ final class FocusStateCheck {
         // Cosmetics: permanent ownership idempotency + equip gating
         var cos = new FocusState();
         equal(true, cos.isShopItemOwned("default"));
-        equal(false, cos.isShopItemOwned("piggy_starry"));
-        equal(false, cos.equipPiggySkin("piggy_starry"));
+        equal(false, cos.isShopItemOwned("piggy_obsidian"));
+        equal(false, cos.equipPiggySkin("piggy_obsidian"));
         cos.creditMs = 500 * MINUTE;
-        equal(true, cos.buyPermanentShopItem("piggy_starry", 75, "星空小猪", shopNow, UTC));
+        equal(true, cos.buyPermanentShopItem("piggy_obsidian", 75, "墨夜小猪", shopNow, UTC));
         equal(425 * MINUTE, cos.creditMs);
-        equal(false, cos.buyPermanentShopItem("piggy_starry", 75, "星空小猪", shopNow, UTC));
+        equal(false, cos.buyPermanentShopItem("piggy_obsidian", 75, "墨夜小猪", shopNow, UTC));
         equal(425 * MINUTE, cos.creditMs);
-        equal(true, cos.equipPiggySkin("piggy_starry"));
-        equal("piggy_starry", cos.equippedPiggySkin);
+        equal(true, cos.equipPiggySkin("piggy_obsidian"));
+        equal("piggy_obsidian", cos.equippedPiggySkin);
         equal(true, cos.buyPermanentShopItem("fx_starlight", 60, "星河蓝焰", shopNow, UTC));
         equal(true, cos.equipRedeemEffect("fx_starlight"));
         equal("fx_starlight", cos.equippedRedeemEffect);
@@ -1412,28 +1376,26 @@ final class FocusStateCheck {
         equal(0, wish.unusedWishVoucherCount());
         equal(false, wish.useWishVoucher(vid, shopNow + 3000, UTC));
 
-        // Vault style pricing tiers, liquid removal & >2.5h permanent installment rules
+        // Vault style pricing tiers, pruned skins & >2.5h permanent installment rules
         equal(0, ShopCatalog.piggySkin("default").costMinutes());
-        equal(40, ShopCatalog.piggySkin("piggy_sakura").costMinutes());
-        equal(40, ShopCatalog.piggySkin("piggy_jade").costMinutes());
-        equal(40, ShopCatalog.piggySkin("piggy_crystal").costMinutes());
-        equal(40, ShopCatalog.piggySkin("piggy_gold").costMinutes());
         equal(75, ShopCatalog.piggySkin("piggy_obsidian").costMinutes());
-        equal(75, ShopCatalog.piggySkin("piggy_starry").costMinutes());
-        equal(100, ShopCatalog.piggySkin("vault_mug").costMinutes());
         equal(120, ShopCatalog.piggySkin("vault_boba_cup").costMinutes());
         equal(150, ShopCatalog.piggySkin("vault_wish_jar").costMinutes());
-        equal(180, ShopCatalog.piggySkin("vault_lucky_cat").costMinutes());
-        equal(240, ShopCatalog.piggySkin("vault_bonsai").costMinutes());
         equal(300, ShopCatalog.piggySkin("vault_moon_phase").costMinutes());
-        equal(6, ShopCatalog.classicPiggySkins().size());
-        equal(6, ShopCatalog.specialVaultSkins().size());
-        equal(true, ShopCatalog.piggySkin("piggy_starry").isPiggyShape());
+        equal(1, ShopCatalog.classicPiggySkins().size());
+        equal(3, ShopCatalog.specialVaultSkins().size());
+        equal(true, ShopCatalog.findPermanentItem("piggy_sakura") == null);
+        equal(true, ShopCatalog.findPermanentItem("piggy_jade") == null);
+        equal(true, ShopCatalog.findPermanentItem("piggy_crystal") == null);
+        equal(true, ShopCatalog.findPermanentItem("piggy_gold") == null);
+        equal(true, ShopCatalog.findPermanentItem("piggy_starry") == null);
+        equal(true, ShopCatalog.findPermanentItem("vault_mug") == null);
+        equal(true, ShopCatalog.findPermanentItem("vault_lucky_cat") == null);
+        equal(true, ShopCatalog.findPermanentItem("vault_bonsai") == null);
+        equal(true, ShopCatalog.piggySkin("piggy_obsidian").isPiggyShape());
         equal(false, ShopCatalog.piggySkin("vault_moon_phase").isPiggyShape());
         equal(true, ShopCatalog.findPermanentItem("liquid_mint") == null);
         equal(false, ShopCatalog.findPermanentItem("vault_wish_jar").supportsInstallment());
-        equal(true, ShopCatalog.findPermanentItem("vault_lucky_cat").supportsInstallment());
-        equal(true, ShopCatalog.findPermanentItem("vault_bonsai").supportsInstallment());
         equal(true, ShopCatalog.findPermanentItem("vault_moon_phase").supportsInstallment());
 
         // >2.5h permanent cosmetic installment lifecycle + lay-flat vault-only spending
@@ -1961,7 +1923,7 @@ final class FocusStateCheck {
         equal("2026-11-22", fresh.lastResetDate);
         equal(FocusState.PALETTE_SAGE, fresh.colorTheme);
         equal(true, fresh.isShopItemOwned(ShopCatalog.SAGE_APP_THEME));
-        equal(false, fresh.isShopItemOwned(ShopCatalog.DEFAULT_APP_THEME));
+        equal(true, fresh.isShopItemOwned(ShopCatalog.DEFAULT_APP_THEME));
 
         equal(true, fresh.hiddenCards.contains("sleep"));
         equal(true, fresh.hiddenCards.contains("wake"));

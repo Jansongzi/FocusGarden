@@ -44,13 +44,14 @@ final class BackupUi {
         if (!store.shouldOfferRestore()) return blocksOtherPrompts();
         if (picking != 0 || reading || staged != null || (prompt != null && prompt.isShowing())) return true;
         var buttons = row(activity);
-        var skip = secondaryButton(activity, "继续使用");
+        var skip = secondaryButton(activity, store.protectedState() ? "临时使用" : "继续使用");
         var choose = primaryButton(activity, "选择备份文件");
         weight(buttons, skip);
         space(buttons, 8);
         weight(buttons, choose);
         prompt = cardDialog(activity, R.drawable.ic_info, BLUE_SOFT, BLUE, "恢复松时数据",
-                "有以前保存的松时备份时，可以在这里恢复。", buttons,
+                store.protectedState() ? "本机存档无法读取，已暂停保存以保护原数据。请选择备份恢复，临时使用期间的更改不会保存。"
+                        : "有以前保存的松时备份时，可以在这里恢复。", buttons,
                 null, null, false, false, null);
         skip.setOnClickListener(v -> {
             store.dismissRestoreOffer();

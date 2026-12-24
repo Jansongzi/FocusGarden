@@ -844,7 +844,7 @@ final class GardenUi {
 
     static TextView text(Context context, String value, float size, int color, boolean bold) {
         TextView v = new TextView(context);
-        v.setText(value);
+        v.setText(AppLanguage.t(value));
         v.setTextSize(size);
         v.setTextColor(color);
         v.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
@@ -1050,7 +1050,7 @@ final class GardenUi {
 
     static EditText styledInput(Context context, String hint, String initial, int inputType) {
         EditText input = new EditText(context);
-        input.setHint(hint);
+        input.setHint(AppLanguage.t(hint));
         input.setHintTextColor(MUTED);
         input.setTextColor(INK);
         input.setTextSize(15);

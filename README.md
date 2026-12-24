@@ -56,6 +56,19 @@ Android 本地专注工具，支持 Android 8.1（API 27）及更高版本。产
 
 本地 Android 模拟器测试可运行 `sh ./build-local-apk.sh --emulator-debug`，安装生成的 `app/build/outputs/apk/local/focus-garden-emulator-debug.apk` 后，可在「设置 → 调试模式」直接进入，无需密码。
 
+## 存档与多语言回归
+
+旧版完整 JSON 在首次迁移前写入独立副本。本地最多保留 3 份快照，完整保存时更新最新副本，每隔至少 30 分钟轮换。计时和计步单独写入与完整存档编号绑定的当日数据，连续活动时每 5 分钟完整保存一次。跨日、兑换、配置变更和手动恢复会写完整存档。导出备份时合并最新计数，保持原有备份格式。卸载会删除本机副本，跨设备恢复仍需外部备份。旧版程序无法读取新版的独立计数，降级前请先导出备份。
+
+本地构建在签名后逐个比对三份翻译词典。下列测试只操作独立包 `com.focusgarden.storagecheck`，第一阶段会重置该测试包的模拟存档。两阶段均应输出 `PASS`。
+
+```sh
+sh ./build-local-apk.sh --storage-check
+adb install -r app/build/outputs/apk/local/storage-check.apk
+adb shell am instrument -w com.focusgarden.storagecheck/com.focusgarden.app.StorageCheck
+adb shell am instrument -w -e phase verify com.focusgarden.storagecheck/com.focusgarden.app.StorageCheck
+```
+
 ## 验证规则
 
 ```sh
