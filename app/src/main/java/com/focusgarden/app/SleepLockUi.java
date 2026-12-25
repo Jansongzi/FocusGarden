@@ -128,10 +128,10 @@ final class SleepLockUi extends Dialog {
         scroll.addView(body, -1, -2);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, 0.25f));
+        body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, 0.48f));
 
         clockView = TimerScene.clock(activity, false);
-        body.addView(clockView, -1, dp(activity, 94));
+        body.addView(clockView, -1, dp(activity, 100));
         gap(body, 2);
 
         remainSub = TimerScene.caption(activity, "", 14);
@@ -269,12 +269,15 @@ final class SleepLockUi extends Dialog {
         dimIcon.setColorFilter(pal.textPrimary);
         dimBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
                 cardBg(activity, pal.controlFill, pal.controlStroke, 23), null));
-        delayBtn.setTextColor(pal.pebbleIcon);
+        int buttonInk = pal.lightBars ? pal.pebbleIcon : pal.textPrimary;
+        delayBtn.setTextColor(buttonInk);
         delayBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28000000),
-                cardBg(activity, pal.pebblePause, pal.ink, 18), null));
-        exitBtn.setTextColor(pal.pebbleIcon);
+                cardBg(activity, OrchardLockTime.lerpColor(pal.bottomMeadow, pal.pebblePause,
+                        pal.lightBars ? .62f : .16f), pal.controlStroke, 18), null));
+        exitBtn.setTextColor(buttonInk);
         exitBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28000000),
-                cardBg(activity, pal.pebbleStop, pal.ink, 18), null));
+                cardBg(activity, OrchardLockTime.lerpColor(pal.bottomMeadow, pal.pebbleStop,
+                        pal.lightBars ? .62f : .16f), pal.controlStroke, 18), null));
         wakeButton.setTextColor(pal.textPrimary);
         wakeButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
                 cardBg(activity, pal.controlFill, pal.controlStroke, 16), null));
@@ -410,7 +413,7 @@ final class SleepLockUi extends Dialog {
     private static TextView actionPill(Context context, String label) {
         TextView btn = text(context, label, 13, 0xFF29251F, true);
         btn.setGravity(Gravity.CENTER);
-        btn.setMinHeight(dp(context, 46));
+        btn.setMinHeight(dp(context, 48));
         btn.setMaxLines(2);
         btn.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
         btn.setFocusable(true);

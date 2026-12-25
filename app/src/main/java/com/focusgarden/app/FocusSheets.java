@@ -154,12 +154,12 @@ final class FocusSheets {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         View topSpring = new View(activity);
-        body.addView(topSpring, new LinearLayout.LayoutParams(1, 0, 0.25f));
+        body.addView(topSpring, new LinearLayout.LayoutParams(1, 0, 0.48f));
 
         TextView phase = scene.trackSecondary(TimerScene.caption(activity, "", 16));
         body.addView(phase, -1, -2);
         TextView clock = scene.trackPrimary(TimerScene.clock(activity, false));
-        body.addView(clock, -1, dp(activity, 92));
+        body.addView(clock, -1, dp(activity, 100));
 
         TextView reward = scene.trackSecondary(TimerScene.caption(activity, "", 15));
         TextView detail = scene.trackSecondary(TimerScene.caption(activity, "", 13));
@@ -171,6 +171,7 @@ final class FocusSheets {
         View sceneSpacer = scene.createSceneSpacer(160);
         body.addView(sceneSpacer, new LinearLayout.LayoutParams(-1, dp(activity, 160), 1f));
         scene.attachSceneAnchor(sceneSpacer, scroll);
+        body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, .15f));
 
         LinearLayout setupArea = column(activity);
         body.addView(setupArea, -1, -2);

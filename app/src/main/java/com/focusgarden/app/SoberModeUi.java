@@ -399,14 +399,15 @@ final class SoberModeUi {
             scroll.addView(body, -1, -2);
             scene.layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, 0.25f));
+            body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, 0.48f));
             body.addView(scene.trackSecondary(TimerScene.caption(activity, "剩余时间", 16)), -1, -2);
             clock = scene.trackPrimary(TimerScene.clock(activity, true));
-            body.addView(clock, -1, dp(activity, 94));
+            body.addView(clock, -1, dp(activity, 100));
 
             View sceneSpacer = scene.createSceneSpacer(160);
             body.addView(sceneSpacer, new LinearLayout.LayoutParams(-1, dp(activity, 160), 1f));
             scene.attachSceneAnchor(sceneSpacer, scroll);
+            body.addView(new View(activity), new LinearLayout.LayoutParams(1, 0, .15f));
 
             apps = new LinkedHashMap<>(state.soberApps);
             if (apps.isEmpty() && !state.soberPackage.isEmpty()) {

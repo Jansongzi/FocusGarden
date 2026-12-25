@@ -225,16 +225,8 @@ final class TimeShopUi {
             };
         }
         static int muted() {
-            return switch (colorTheme()) {
-                case FocusState.PALETTE_SAGE -> isDark() ? 0xff798a76 : 0xff7e8f7c;
-                case FocusState.PALETTE_SAKURA -> isDark() ? 0xff947d87 : 0xff997f8a;
-                case FocusState.PALETTE_INDULGENT -> isDark() ? 0xff968271 : 0xff9a826e;
-                case FocusState.PALETTE_LAY_FLAT -> isDark() ? 0xff8b81a6 : 0xff877ea1;
-                case FocusState.PALETTE_JOURNAL -> isDark() ? 0xff928270 : 0xff948270;
-                case FocusState.PALETTE_AURORA -> isDark() ? 0xff688b99 : 0xff7b99a8;
-                case FocusState.PALETTE_STUDY -> isDark() ? 0xff8c8375 : 0xff8d8476;
-                default -> isDark() ? 0xff9c9182 : 0xffa39885;
-            };
+            // Preserve each theme's tint while keeping small shelf captions legible.
+            return OrchardLockTime.lerpColor(ink(), 0xff808080, .4f);
         }
         static int navSelectedBg() {
             return switch (colorTheme()) {

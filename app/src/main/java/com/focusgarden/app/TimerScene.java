@@ -272,7 +272,7 @@ final class TimerScene {
         clock.setLetterSpacing(0.02f);
         clock.setGravity(Gravity.CENTER);
         clock.setMaxLines(1);
-        clock.setAutoSizeTextTypeUniformWithConfiguration(24, 84, 1, TypedValue.COMPLEX_UNIT_SP);
+        clock.setAutoSizeTextTypeUniformWithConfiguration(24, 91, 1, TypedValue.COMPLEX_UNIT_SP);
         return clock;
     }
 
@@ -510,6 +510,10 @@ final class TimerScene {
             canvas.drawPath(pebblePath, fillPaint);
             strokePaint.setColor(inkColor);
             canvas.drawPath(pebblePath, strokePaint);
+            strokePaint.setColor(0x553c2618);
+            canvas.drawLine(cx - .71f * rx, cy + .12f * ry, cx - .62f * rx, cy + .34f * ry, strokePaint);
+            canvas.drawLine(cx - .56f * rx, cy + .41f * ry, cx - .50f * rx, cy + .47f * ry, strokePaint);
+            canvas.drawLine(cx + .71f * rx, cy + .08f * ry, cx + .66f * rx, cy + .22f * ry, strokePaint);
 
             if (iconDrawable != null) {
                 int half = Math.round(10.5f * dp);

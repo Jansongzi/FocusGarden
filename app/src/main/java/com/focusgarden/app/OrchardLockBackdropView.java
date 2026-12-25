@@ -58,12 +58,10 @@ final class OrchardLockBackdropView extends View {
             {0.30f, 0.80f, 0.8f, 0.70f}
     };
 
-    private static final float[][] APPLE_OFFSETS = {
-            {0.095f, 0.135f, 1.05f},
-            {0.225f, 0.255f, 0.95f},
-            {0.295f, 0.435f, 0.92f},
-            {0.045f, 0.465f, 0.98f}
-    };
+    private final OrchardAppleTree tree = new OrchardAppleTree();
+    private final Paint paper = new Paint();
+    private int poseId;
+    private Bitmap pose;
 
     private static final float[][] DAISY_SPECS = {
             {0.075f, 0.93f, 0.95f},
@@ -129,8 +127,7 @@ final class OrchardLockBackdropView extends View {
     private float cachedSunR = -1f;
     private int cachedSunColor;
     private Shader sunShader;
-    private Bitmap grainBitmap;
-    private final RectF grainSrc = new RectF();
+    private long elapsedSampleAt = SystemClock.uptimeMillis();
 
     private final Runnable frameTick = new Runnable() {
         @Override public void run() {
@@ -212,6 +209,7 @@ final class OrchardLockBackdropView extends View {
         boolean changed = this.running != running || this.resting != resting;
         this.running = running;
         this.resting = resting;
+        if (this.elapsedMs != elapsedMs || changed) elapsedSampleAt = SystemClock.uptimeMillis();
         this.elapsedMs = elapsedMs;
         if (changed) invalidate();
     }
@@ -304,7 +302,6 @@ final class OrchardLockBackdropView extends View {
         if (w <= 0 || h <= 0) return;
 
         OrchardLockTime.Palette pal = activePalette;
-        boolean darkSky = !pal.lightBars;
         float tSec = RedeemUi.reducedMotion(getContext())
                 ? 0f : (SystemClock.uptimeMillis() - animStartMs) / 1000f;
         float lineW = Math.max(1.0f, 1.35f * dp);
@@ -328,7 +325,8 @@ final class OrchardLockBackdropView extends View {
         drawForegroundSlope(canvas, w, sceneT, sceneB, bandH, pal, lineW);
 
         // 5. Left apple tree & hanging wooden birdhouse (never collides with clock/reward text)
-        drawAppleTree(canvas, w, sceneT, sceneB, bandH, pal, lineW, tSec);
+        tree.draw(canvas, w, bandH * .97f, sceneB - bandH * .025f, pal,
+                (float) Math.sin(tSec * .8f) * .75f);
 
         // 6. Continuous bottom meadow spanning seamlessly behind icons, quote & pebble buttons
         float meadowEdgeY = sceneB - bandH * 0.025f;
@@ -336,13 +334,17 @@ final class OrchardLockBackdropView extends View {
 
         // 7. Lantern & gardener companion (respects FocusState.gardenerCompanion)
         boolean showGardener = state != null && state.gardenerCompanion;
-        float lanternX = showGardener ? w * 0.468f : w * 0.520f;
+        float lanternX = showGardener ? w * 0.435f : w * 0.520f;
         float lanternY = meadowEdgeY - bandH * 0.048f;
         float glowScale = mode == Mode.SLEEP ? 0.46f : 1.0f;
-        drawLantern(canvas, w, lanternX, lanternY, bandH, pal, lineW, tSec, glowScale);
+        if (currentPhase == OrchardLockTime.Phase.DAY) {
+            drawBasket(canvas, lanternX, lanternY, Math.min(38 * dp, bandH * .21f), pal, lineW);
+        } else {
+            drawLantern(canvas, w, lanternX, lanternY, bandH, pal, lineW, tSec, glowScale);
+        }
 
         if (showGardener) {
-            drawGardener(canvas, w, sceneT, meadowEdgeY + bandH * 0.022f, bandH, pal, lineW, tSec);
+            drawGardener(canvas, w, meadowEdgeY - bandH * 0.035f, bandH, pal, lineW, tSec);
         }
 
         // 8. Foreground grassy transition details (daisies, tufts, pebbles) + bottom flank tufts
@@ -350,6 +352,14 @@ final class OrchardLockBackdropView extends View {
 
         // 9. Atmospheric motion accents (fireflies / butterflies / autumn leaves)
         drawAtmosphereAccents(canvas, w, sceneT, sceneB, bandH, pal, tSec, lineW);
+
+        // One tiled pass over all landscape layers. Text and controls stay sharp.
+        if (paper.getShader() == null) {
+            paper.setShader(new android.graphics.BitmapShader(buildGrainBitmap(),
+                    Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
+            paper.setAlpha(36);
+        }
+        canvas.drawRect(0, 0, w, h, paper);
 
         // 10. Sleep mode eye-comfort dimming veil over artwork only (foreground UI stays legible)
         if (dimmed) {
@@ -375,8 +385,8 @@ final class OrchardLockBackdropView extends View {
         fill.setShader(null);
 
         // Subtle evenly spaced dot matrix in the sky area
-        float step = 22f * dp;
-        float dotR = 1.05f * dp;
+        float step = 15f * dp;
+        float dotR = .7f * dp;
         dotPaint.setColor(pal.dotColor);
         int rows = (int) Math.ceil(skyBottomY / step);
         int cols = (int) Math.ceil(w / step);
@@ -389,22 +399,6 @@ final class OrchardLockBackdropView extends View {
             }
         }
 
-        // Low-contrast static paper grain tiled softly
-        if (grainBitmap == null) {
-            grainBitmap = buildGrainBitmap();
-        }
-        if (grainBitmap != null) {
-            grainSrc.set(0f, 0f, w, h);
-            fill.setAlpha(18);
-            int gw = grainBitmap.getWidth();
-            int gh = grainBitmap.getHeight();
-            for (int y = 0; y < h; y += gh) {
-                for (int x = 0; x < w; x += gw) {
-                    canvas.drawBitmap(grainBitmap, x, y, fill);
-                }
-            }
-            fill.setAlpha(255);
-        }
     }
 
     private Bitmap buildGrainBitmap() {
@@ -458,6 +452,18 @@ final class OrchardLockBackdropView extends View {
             float sx = w * 0.14f;
             float sr = Math.min(w * 0.065f, 25f * dp);
             drawSunGlow(canvas, sx, moonY, sr * 2.6f, 0x44FFE58F);
+            canvas.save();
+            canvas.translate(sx, moonY);
+            stroke.setColor(0xffb37b37);
+            for (int i = 0; i < 12; i++) {
+                canvas.rotate(30);
+                canvas.drawLine(0, sr * 1.18f, 0, sr * (i % 2 == 0 ? 1.46f : 1.34f), stroke);
+            }
+            canvas.restore();
+            stroke.setColor(pal.ink);
+            float flight = (float) Math.sin(tSec * .38f) * 10 * dp;
+            drawTinyBird(canvas, w * .61f + flight, moonY - 5 * dp, 7 * dp, pal.ink);
+            drawTinyBird(canvas, w * .67f + flight, moonY - 12 * dp, 5 * dp, pal.ink);
             fill.setColor(pal.celestialFill);
             canvas.drawCircle(sx, moonY, sr, fill);
             canvas.drawCircle(sx, moonY, sr, stroke);
@@ -569,6 +575,16 @@ final class OrchardLockBackdropView extends View {
         drawCypressCluster(canvas, w * 0.855f, farTop - bandH * 0.01f, 38f * dp, pal.foliageMain, pal.ink, lineW * 0.9f);
         drawCypressCluster(canvas, w * 0.91f, farTop + bandH * 0.01f, 30f * dp, pal.foliageDark, pal.ink, lineW * 0.9f);
 
+        // Short field marks follow the ridge, fading into the distant grass.
+        stroke.setColor(OrchardLockTime.lerpColor(pal.farHill, pal.ink, .36f));
+        for (int i = 0; i < 17; i++) {
+            float x = w * (.38f + i * .038f);
+            float y = farTop + bandH * (.22f - .31f * (x / w - .38f) + .013f * (i * 7 % 5));
+            canvas.drawLine(x, y, x + w * .016f, y - bandH * .005f, stroke);
+        }
+        stroke.setColor(pal.ink);
+        stroke.setStrokeWidth(lineW);
+
         // Mid rolling hill / bushes contour
         float midY = sceneT + bandH * 0.47f;
         path.reset();
@@ -585,11 +601,11 @@ final class OrchardLockBackdropView extends View {
         // Winding beige dirt footpath curving gracefully in an S-bend from right edge to far ridge
         path.reset();
         path.moveTo(w * 0.77f, midY - bandH * 0.135f);
-        path.cubicTo(w * 0.73f, midY - bandH * 0.05f, w * 0.87f, midY - bandH * 0.01f, w * 0.74f, midY + bandH * 0.12f);
-        path.cubicTo(w * 0.67f, midY + bandH * 0.18f, w * 0.85f, sceneB - bandH * 0.24f, w * 0.90f, sceneB - bandH * 0.14f);
+        path.cubicTo(w * 0.71f, midY - bandH * 0.04f, w * 0.93f, midY - bandH * 0.03f, w * 0.80f, midY + bandH * 0.12f);
+        path.cubicTo(w * 0.73f, midY + bandH * 0.20f, w * 0.85f, sceneB - bandH * 0.24f, w * 0.90f, sceneB - bandH * 0.14f);
         path.lineTo(w * 1.04f, sceneB - bandH * 0.08f);
-        path.cubicTo(w * 0.94f, sceneB - bandH * 0.24f, w * 0.79f, midY + bandH * 0.14f, w * 0.83f, midY + bandH * 0.04f);
-        path.cubicTo(w * 0.92f, midY - bandH * 0.04f, w * 0.79f, midY - bandH * 0.07f, w * 0.80f, midY - bandH * 0.135f);
+        path.cubicTo(w * 0.94f, sceneB - bandH * 0.24f, w * 0.82f, midY + bandH * 0.16f, w * 0.88f, midY + bandH * 0.06f);
+        path.cubicTo(w * 0.95f, midY - bandH * 0.04f, w * 0.77f, midY - bandH * 0.07f, w * 0.80f, midY - bandH * 0.135f);
         path.close();
         fill.setColor(pal.pathFill);
         canvas.drawPath(path, fill);
@@ -676,173 +692,29 @@ final class OrchardLockBackdropView extends View {
         canvas.drawPath(path, stroke);
     }
 
-    private void drawAppleTree(Canvas canvas, int w, float sceneT, float sceneB,
-                               float bandH, OrchardLockTime.Palette pal, float lineW, float tSec) {
-        float sway = (!OrchardLockTime.isDarkPhase(currentPhase) && !RedeemUi.reducedMotion(getContext()))
-                ? (float) Math.sin(tSec * 0.85f) * 0.65f : 0f;
-        float treeBaseY = sceneB - bandH * 0.04f;
-        float crownTopY = sceneT + 14f * dp + bandH * 0.04f;
-        float crownW = w * 0.35f;
-        float crownH = Math.max(78f * dp, (treeBaseY - crownTopY) * 0.56f);
-        float branchJoinY = crownTopY + crownH * 0.88f;
-
+    private void drawBasket(Canvas c, float x, float y, float size, OrchardLockTime.Palette pal, float line) {
+        c.save();
+        c.translate(x, y);
         stroke.setColor(pal.ink);
-        stroke.setStrokeWidth(lineW);
-
-        // Trunk & stout right-extending branch anchored cleanly on meadow
-        path.reset();
-        path.moveTo(-8f, treeBaseY + 14f * dp);
-        path.cubicTo(w * 0.03f, treeBaseY - bandH * 0.05f, w * 0.062f, treeBaseY - bandH * 0.24f, w * 0.058f, crownTopY + crownH * 0.68f);
-        path.lineTo(w * 0.145f, crownTopY + crownH * 0.66f);
-        path.cubicTo(w * 0.138f, branchJoinY - bandH * 0.03f, w * 0.195f, branchJoinY + 2f * dp, w * 0.268f, branchJoinY - 6f * dp);
-        path.lineTo(w * 0.262f, branchJoinY + 7f * dp);
-        path.cubicTo(w * 0.190f, branchJoinY + 16f * dp, w * 0.130f, branchJoinY + 24f * dp, w * 0.168f, treeBaseY + 14f * dp);
-        path.close();
-        fill.setColor(pal.treeTrunk);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Subtle bark grooves
-        stroke.setStrokeWidth(lineW * 0.72f);
-        canvas.drawLine(w * 0.088f, treeBaseY - bandH * 0.06f, w * 0.090f, treeBaseY - bandH * 0.22f, stroke);
-        canvas.drawLine(w * 0.118f, treeBaseY - bandH * 0.02f, w * 0.114f, treeBaseY - bandH * 0.15f, stroke);
-        stroke.setStrokeWidth(lineW);
-
-        // Hanging wooden birdhouse clearly below the right branch in the open gap
-        float bhX = w * 0.215f;
-        float branchBottomY = branchJoinY + 9f * dp;
-        float bhTop = branchBottomY + 12f * dp;
-        float bhSwing = (!RedeemUi.reducedMotion(getContext())) ? (float) Math.sin(tSec * 1.15f) * 1.3f : 0f;
-        canvas.save();
-        canvas.rotate(bhSwing, bhX, branchBottomY);
-        canvas.drawLine(bhX, branchBottomY - 2f * dp, bhX, bhTop, stroke);
-        rect.set(bhX - 11f * dp, bhTop + 5f * dp, bhX + 11f * dp, bhTop + 26f * dp);
-        fill.setColor(0xFFCBB288);
-        canvas.drawRect(rect, fill);
-        canvas.drawRect(rect, stroke);
-        path.reset();
-        path.moveTo(bhX - 15f * dp, bhTop + 7f * dp);
-        path.lineTo(bhX, bhTop - 2f * dp);
-        path.lineTo(bhX + 15f * dp, bhTop + 7f * dp);
-        path.close();
-        fill.setColor(0xFF9C7B5C);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-        fill.setColor(pal.ink);
-        canvas.drawCircle(bhX, bhTop + 14f * dp, 3.6f * dp, fill);
-        canvas.drawLine(bhX, bhTop + 20f * dp, bhX + 6f * dp, bhTop + 20f * dp, stroke);
-        canvas.restore();
-
-        // Unified scalloped cloud-like canopy (no hard inner blob strokes!)
-        canvas.save();
-        canvas.rotate(sway, w * 0.12f, crownTopY + crownH * 0.72f);
-        buildScallopedCanopy(path, -14f * dp, crownTopY + crownH * 0.43f, crownW, crownH * 0.47f);
-        fill.setColor(pal.foliageMain);
-        canvas.drawPath(path, fill);
-
-        // Soft un-stroked shadow & sunlit highlight layers clipped inside canopy
-        canvas.save();
-        canvas.clipPath(path);
-        fill.setColor(pal.foliageDark);
-        canvas.drawOval(-24f * dp, crownTopY + crownH * 0.56f, crownW * 1.06f, crownTopY + crownH * 1.08f, fill);
-        canvas.drawOval(crownW * 0.46f, crownTopY + crownH * 0.46f, crownW * 1.12f, crownTopY + crownH * 0.96f, fill);
-        fill.setColor(pal.foliageLight);
-        canvas.drawOval(-16f * dp, crownTopY - crownH * 0.08f, crownW * 0.72f, crownTopY + crownH * 0.48f, fill);
-        canvas.drawOval(crownW * 0.36f, crownTopY + crownH * 0.08f, crownW * 0.92f, crownTopY + crownH * 0.54f, fill);
-        // Subtle organic leaf cluster accent ticks
-        stroke.setColor((pal.ink & 0x00FFFFFF) | 0x48000000);
-        stroke.setStrokeWidth(lineW * 0.78f);
-        subRect.set(w * 0.14f, crownTopY + crownH * 0.24f, w * 0.21f, crownTopY + crownH * 0.36f);
-        canvas.drawArc(subRect, 15f, 125f, false, stroke);
-        subRect.set(w * 0.05f, crownTopY + crownH * 0.44f, w * 0.12f, crownTopY + crownH * 0.55f);
-        canvas.drawArc(subRect, 30f, 115f, false, stroke);
-        subRect.set(w * 0.23f, crownTopY + crownH * 0.52f, w * 0.29f, crownTopY + crownH * 0.62f);
-        canvas.drawArc(subRect, 20f, 120f, false, stroke);
-        canvas.restore();
-
-        // Single crisp outer ink contour around entire canopy
-        stroke.setColor(pal.ink);
-        stroke.setStrokeWidth(lineW);
-        canvas.drawPath(path, stroke);
-
-        // Red apples balanced across the crown
-        for (float[] a : APPLE_OFFSETS) {
-            float ax = w * a[0];
-            float ay = crownTopY + crownH * (a[1] + 0.10f);
-            float ar = 7.4f * dp * a[2];
-            drawApple(canvas, ax, ay, ar, pal.ink, lineW * 0.85f);
+        stroke.setStrokeWidth(line);
+        fill.setColor(0x37333222);
+        c.drawOval(-.54f*size, -.10f*size, .54f*size, .07f*size, fill);
+        rect.set(-size*.31f, -size*.84f, size*.31f, -size*.05f);
+        c.drawArc(rect, 180, 180, false, stroke);
+        for (int i = -1; i <= 1; i++) {
+            float stem = i * size * .28f;
+            c.drawLine(0, -size*.25f, stem, -size*.53f, stroke);
+            drawDaisy(c, stem, -size*(i == 0 ? .64f : .51f), .15f*size, pal.ink);
         }
-        canvas.restore();
-    }
-
-    private void buildScallopedCanopy(Path out, float leftX, float cy, float width, float ry) {
-        out.reset();
-        float rightX = leftX + width;
-        float topY = cy - ry;
-        float botY = cy + ry;
-        out.moveTo(leftX, botY * 0.99f);
-        out.lineTo(leftX, topY + ry * 0.18f);
-        // Top scalloped cloud edge
-        out.quadTo(leftX + width * 0.12f, topY - ry * 0.28f, leftX + width * 0.28f, topY - ry * 0.08f);
-        out.quadTo(leftX + width * 0.48f, topY - ry * 0.34f, leftX + width * 0.66f, topY - ry * 0.04f);
-        out.quadTo(leftX + width * 0.85f, topY - ry * 0.14f, rightX * 0.92f, topY + ry * 0.26f);
-        // Right rounded scalloped edge
-        out.quadTo(rightX * 1.12f, topY + ry * 0.56f, rightX * 0.98f, cy + ry * 0.08f);
-        out.quadTo(rightX * 1.10f, cy + ry * 0.48f, rightX * 0.92f, botY - ry * 0.22f);
-        // Bottom scalloped underside
-        out.quadTo(leftX + width * 0.78f, botY + ry * 0.16f, leftX + width * 0.60f, botY - ry * 0.04f);
-        out.quadTo(leftX + width * 0.42f, botY + ry * 0.18f, leftX + width * 0.22f, botY - ry * 0.02f);
-        out.quadTo(leftX + width * 0.08f, botY + ry * 0.12f, leftX, botY * 0.99f);
-        out.close();
-    }
-
-    private void drawFoliageBlob(Canvas canvas, float cx, float cy, float rx, float ry,
-                                 int fillColor, int inkColor, float sw) {
-        path.reset();
-        int lobes = 9;
-        for (int i = 0; i <= lobes; i++) {
-            double ang = (Math.PI * 2.0 * i) / lobes;
-            float px = cx + (float) Math.cos(ang) * rx;
-            float py = cy + (float) Math.sin(ang) * ry;
-            if (i == 0) {
-                path.moveTo(px, py);
-            } else {
-                double mid = (Math.PI * 2.0 * (i - 0.5)) / lobes;
-                float mx = cx + (float) Math.cos(mid) * rx * 1.18f;
-                float my = cy + (float) Math.sin(mid) * ry * 1.18f;
-                path.quadTo(mx, my, px, py);
-            }
+        fill.setColor(0xffd59a5b);
+        rect.set(-.45f*size, -.4f*size, .45f*size, 0);
+        c.drawRoundRect(rect, size*.13f, size*.13f, fill);
+        c.drawRoundRect(rect, size*.13f, size*.13f, stroke);
+        stroke.setColor(0xff99633e);
+        for (int i = -2; i <= 2; i++) {
+            c.drawLine(size*(i*.15f-.04f), -size*.08f, size*(i*.15f+.04f), -size*.3f, stroke);
         }
-        path.close();
-        fill.setColor(fillColor);
-        canvas.drawPath(path, fill);
-        stroke.setColor(inkColor);
-        stroke.setStrokeWidth(sw);
-        canvas.drawPath(path, stroke);
-    }
-
-    private void drawApple(Canvas canvas, float cx, float cy, float r, int inkColor, float sw) {
-        // Stem
-        stroke.setColor(inkColor);
-        stroke.setStrokeWidth(Math.max(1f, 1.3f * dp));
-        canvas.drawLine(cx, cy - r * 0.75f, cx + r * 0.16f, cy - r * 1.45f, stroke);
-        // Tiny leaf
-        path.reset();
-        path.moveTo(cx + r * 0.1f, cy - r * 1.05f);
-        path.quadTo(cx + r * 0.85f, cy - r * 1.55f, cx + r * 0.95f, cy - r * 0.85f);
-        path.quadTo(cx + r * 0.45f, cy - r * 0.65f, cx + r * 0.1f, cy - r * 1.05f);
-        path.close();
-        fill.setColor(0xFF7DA363);
-        canvas.drawPath(path, fill);
-        stroke.setStrokeWidth(sw * 0.8f);
-        canvas.drawPath(path, stroke);
-        // Apple body
-        fill.setColor(0xFFD66451);
-        canvas.drawCircle(cx, cy, r, fill);
-        canvas.drawCircle(cx, cy, r, stroke);
-        // Warm highlight speck
-        fill.setColor(0x99FFE7DC);
-        canvas.drawOval(cx - r * 0.52f, cy - r * 0.52f, cx - r * 0.12f, cy - r * 0.10f, fill);
+        c.restore();
     }
 
     private void drawBottomMeadow(Canvas canvas, int w, int h, float meadowEdgeY,
@@ -870,7 +742,7 @@ final class OrchardLockBackdropView extends View {
 
         // Warm radial glow illuminating nearby grass & gardener
         if (glowStrength > 0.03f) {
-            float glowR = lh * 2.75f * pulse;
+            float glowR = lh * 2.45f;
             float gy = baseY - lh * 0.45f;
             if (Math.abs(cx - cachedLanternX) > 1f || Math.abs(gy - cachedLanternY) > 1f
                     || Math.abs(glowR - cachedLanternR) > 2f) {
@@ -882,7 +754,7 @@ final class OrchardLockBackdropView extends View {
                         new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
             }
             glowPaint.setShader(lanternShader);
-            glowPaint.setAlpha(Math.min(255, Math.round(255f * glowStrength)));
+            glowPaint.setAlpha(Math.min(255, Math.round(245f * glowStrength * pulse)));
             canvas.drawCircle(cx, gy, glowR, glowPaint);
             glowPaint.setShader(null);
             glowPaint.setAlpha(255);
@@ -931,138 +803,82 @@ final class OrchardLockBackdropView extends View {
         canvas.drawRoundRect(rect, 3f * dp, 3f * dp, stroke);
     }
 
-    private void drawGardener(Canvas canvas, int w, float sceneT, float footY, float bandH,
-                              OrchardLockTime.Palette pal, float lineW, float tSec) {
-        String id = state != null ? state.orchardGardener : FocusState.GARDENER_DORO;
-        boolean useRest = mode == Mode.SLEEP || resting;
-        boolean blinking = !useRest && SystemClock.uptimeMillis() < blinkEndMs;
-        Bitmap sprite = OrchardDoroArt.companion(getContext(), id, false, useRest, blinking);
-        if (sprite == null) return;
-
-        float s = Math.min(w * 0.34f, bandH * 0.72f);
-        float cx = w * 0.695f;
-        float breath = (mode == Mode.SLEEP && !RedeemUi.reducedMotion(getContext()))
-                ? (float) Math.sin(tSec * 1.15f) * 0.012f : 0f;
-
-        // Ground shadow oval anchoring feet onto meadow
-        fill.setColor(pal.lightBars ? 0x2A324136 : 0x4C000000);
-        rect.set(cx - s * 0.34f, footY - s * 0.06f, cx + s * 0.34f, footY + s * 0.05f);
-        canvas.drawOval(rect, fill);
-
-        canvas.save();
-        canvas.translate(cx, footY);
-        canvas.scale(1f - breath * 0.5f, 1f + breath);
-
-        if (mode == Mode.SLEEP) {
-            spritePaint.setColorFilter(SLEEP_DIM_TINT);
-        } else if (currentPhase == OrchardLockTime.Phase.NIGHT) {
-            spritePaint.setColorFilter(NIGHT_TINT);
-        } else if (currentPhase == OrchardLockTime.Phase.DUSK) {
-            spritePaint.setColorFilter(DUSK_TINT);
-        } else {
-            spritePaint.setColorFilter(null);
+    private Bitmap seatedPose(String id, boolean sleeping) {
+        int resource = switch (OrchardDoroArt.gardener(id)) {
+            case DORO -> sleeping ? R.drawable.doro_sleep : R.drawable.doro_read;
+            case PHOEBE -> sleeping ? R.drawable.phoebe_sleep : R.drawable.phoebe_read;
+            case FISH -> sleeping ? R.drawable.fish_sleep : R.drawable.fish_read;
+            case XIAOSI -> sleeping ? R.drawable.xiaosi_sleep : R.drawable.xiaosi_read;
+        };
+        if (poseId != resource) {
+            pose = android.graphics.BitmapFactory.decodeResource(getResources(), resource);
+            poseId = resource;
         }
-        rect.set(-s * 0.50f, -s * 0.925f, s * 0.50f, s * 0.075f);
-        canvas.drawBitmap(sprite, null, rect, spritePaint);
-        spritePaint.setColorFilter(null);
-
-        // Mode-specific foreground companion props (never cover eyes/face!)
-        if (mode == Mode.FOCUS) {
-            if (!useRest) {
-                drawOpenStorybook(canvas, s, pal.ink, lineW, tSec);
-            } else {
-                drawClosedBookBeside(canvas, s, pal.ink, lineW);
-            }
-        } else if (mode == Mode.PURPOSE) {
-            drawFoldedMap(canvas, s, pal.ink, lineW);
-        } else {
-            drawCozyBlanket(canvas, s, pal.ink, lineW);
-        }
-        canvas.restore();
+        return pose;
     }
 
-    private void drawOpenStorybook(Canvas canvas, float s, int inkColor, float lineW, float tSec) {
-        float bx = 0f;
-        float by = -s * 0.19f;
-        float bw = s * 0.21f;
-        float bh = s * 0.18f;
-        stroke.setColor(inkColor);
-        stroke.setStrokeWidth(Math.max(1f, lineW * 0.88f));
-
+    private void drawGardener(Canvas canvas, int w, float footY, float bandH,
+                              OrchardLockTime.Palette pal, float lineW, float tSec) {
+        String id = state.orchardGardener;
+        boolean sleep = mode == Mode.SLEEP;
+        boolean reading = mode == Mode.FOCUS && !resting;
+        boolean blink = SystemClock.uptimeMillis() < blinkEndMs;
+        Bitmap sprite = sleep || reading ? seatedPose(id, sleep)
+                : OrchardDoroArt.companion(getContext(), id, false, resting, blink);
+        if (sprite == null) return;
+        float s = Math.min(w * (sleep ? .43f : .415f), bandH * .78f);
+        float cx = w * .695f;
+        float breath = (float) Math.sin(tSec * (sleep ? 1.15f : 1.55f)) * (sleep ? .012f : .005f);
+        fill.setColor(pal.lightBars ? 0x38324136 : 0x50000000);
+        canvas.drawOval(cx - s*.44f, footY - s*.07f, cx + s*.44f, footY + s*.035f, fill);
         canvas.save();
-        canvas.rotate(-4f, bx, by);
-
-        // Hardcover outer back rim
-        path.reset();
-        path.moveTo(bx, by + bh * 0.56f);
-        path.lineTo(bx - bw * 0.98f, by + bh * 0.34f);
-        path.lineTo(bx - bw * 0.84f, by - bh * 0.52f);
-        path.lineTo(bx, by - bh * 0.32f);
-        path.lineTo(bx + bw * 0.84f, by - bh * 0.52f);
-        path.lineTo(bx + bw * 0.98f, by + bh * 0.34f);
-        path.close();
-        fill.setColor(0xFFCBBBA0);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Left cream page
-        path.reset();
-        path.moveTo(bx, by + bh * 0.45f);
-        path.quadTo(bx - bw * 0.46f, by + bh * 0.54f, bx - bw * 0.92f, by + bh * 0.25f);
-        path.lineTo(bx - bw * 0.78f, by - bh * 0.48f);
-        path.quadTo(bx - bw * 0.40f, by - bh * 0.25f, bx, by - bh * 0.34f);
-        path.close();
-        fill.setColor(0xFFFAF0D7);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Right cream page
-        path.reset();
-        path.moveTo(bx, by + bh * 0.45f);
-        path.quadTo(bx + bw * 0.46f, by + bh * 0.54f, bx + bw * 0.92f, by + bh * 0.25f);
-        path.lineTo(bx + bw * 0.78f, by - bh * 0.48f);
-        path.quadTo(bx + bw * 0.40f, by - bh * 0.25f, bx, by - bh * 0.34f);
-        path.close();
-        fill.setColor(0xFFF3E4C2);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Cute whale emblem on outer right cover
-        fill.setColor(0xFF6B8FB4);
-        canvas.drawOval(bx + bw * 0.16f, by - bh * 0.08f, bx + bw * 0.62f, by + bh * 0.22f, fill);
-        canvas.drawLine(bx + bw * 0.59f, by + bh * 0.08f, bx + bw * 0.72f, by - bh * 0.04f, stroke);
-
-        // Subtle periodic page flip every ~30s while running
-        if (running && !RedeemUi.reducedMotion(getContext())) {
-            long flipPhase = elapsedMs % PAGE_FLIP_CYCLE_MS;
-            if (flipPhase > PAGE_FLIP_CYCLE_MS - PAGE_FLIP_DURATION_MS) {
-                float p = (flipPhase - (PAGE_FLIP_CYCLE_MS - PAGE_FLIP_DURATION_MS)) / (float) PAGE_FLIP_DURATION_MS;
-                float foldX = bx + (float) Math.cos(p * Math.PI) * bw * 0.76f;
-                float liftY = -(float) Math.sin(p * Math.PI) * bh * 0.36f;
-                path.reset();
-                path.moveTo(bx, by + bh * 0.45f);
-                path.lineTo(foldX, by + bh * 0.22f + liftY);
-                path.lineTo(foldX * 0.92f, by - bh * 0.46f + liftY);
-                path.lineTo(bx, by - bh * 0.34f);
-                path.close();
-                fill.setColor(0xFFFFF8E8);
-                canvas.drawPath(path, fill);
-                canvas.drawPath(path, stroke);
-            }
+        canvas.translate(cx, footY);
+        canvas.scale(1f - breath * .5f, 1f + breath);
+        if (sleep && currentPhase == OrchardLockTime.Phase.NIGHT) spritePaint.setColorFilter(SLEEP_DIM_TINT);
+        else if (currentPhase == OrchardLockTime.Phase.NIGHT) spritePaint.setColorFilter(NIGHT_TINT);
+        else if (currentPhase == OrchardLockTime.Phase.DUSK) spritePaint.setColorFilter(DUSK_TINT);
+        float heel = sleep || reading ? .92f : .925f;
+        rect.set(-s*.50f, -s*heel, s*.50f, s*(1-heel));
+        canvas.drawBitmap(sprite, null, rect, spritePaint);
+        spritePaint.setColorFilter(null);
+        if (reading && running && !RedeemUi.reducedMotion(getContext())) {
+            long elapsed = elapsedMs + Math.max(0L, SystemClock.uptimeMillis() - elapsedSampleAt);
+            long left = PAGE_FLIP_CYCLE_MS - elapsed % PAGE_FLIP_CYCLE_MS;
+            if (left < PAGE_FLIP_DURATION_MS) drawPage(canvas, s, 1f - left / (float) PAGE_FLIP_DURATION_MS);
+        } else if (mode == Mode.FOCUS && resting) {
+            drawClosedBookBeside(canvas, s, pal.ink, lineW);
+        } else if (mode == Mode.PURPOSE) {
+            drawFoldedMap(canvas, s, pal.ink, lineW);
         }
-
-        // Tiny cream hand ovals holding left/right edges
-        fill.setColor(0xFFFCEFE4);
-        canvas.drawOval(bx - bw * 1.02f, by - bh * 0.06f, bx - bw * 0.76f, by + bh * 0.20f, fill);
-        canvas.drawOval(bx - bw * 1.02f, by - bh * 0.06f, bx - bw * 0.76f, by + bh * 0.20f, stroke);
-        canvas.drawOval(bx + bw * 0.76f, by - bh * 0.06f, bx + bw * 1.02f, by + bh * 0.20f, fill);
-        canvas.drawOval(bx + bw * 0.76f, by - bh * 0.06f, bx + bw * 1.02f, by + bh * 0.20f, stroke);
-
         canvas.restore();
+        if (!pal.lightBars && lanternShader != null) {
+            glowPaint.setShader(lanternShader);
+            glowPaint.setAlpha(sleep ? 65 : 115);
+            canvas.drawCircle(cachedLanternX, cachedLanternY, cachedLanternR, glowPaint);
+            glowPaint.setShader(null);
+            glowPaint.setAlpha(255);
+        }
+    }
+
+    private void drawPage(Canvas c, float s, float progress) {
+        float lift = (float) Math.sin(Math.PI * progress);
+        float edge = (float) Math.cos(Math.PI * progress) * s * .14f;
+        c.save();
+        c.translate(-s*.045f, -s*.315f);
+        path.rewind();
+        path.moveTo(0,0);
+        path.quadTo(edge*.6f,-s*.085f*lift,edge,-s*.13f*lift);
+        path.lineTo(edge,-s*.09f*lift);
+        path.quadTo(edge*.5f,-s*.015f,0,s*.02f);
+        fill.setColor(0xffffefd1);
+        fill.setAlpha((int)(lift*255));
+        c.drawPath(path,fill);
+        fill.setAlpha(255);
+        c.restore();
     }
 
     private void drawClosedBookBeside(Canvas canvas, float s, int inkColor, float lineW) {
-        float bx = -s * 0.44f;
+        float bx = s * 0.38f;
         float by = -s * 0.06f;
         stroke.setColor(inkColor);
         stroke.setStrokeWidth(Math.max(1f, lineW * 0.85f));
@@ -1099,45 +915,6 @@ final class OrchardLockBackdropView extends View {
         stroke.setColor(inkColor);
     }
 
-    private void drawCozyBlanket(Canvas canvas, float s, int inkColor, float lineW) {
-        float by = -s * 0.145f;
-        float bw = s * 0.29f;
-        float bh = s * 0.16f;
-        stroke.setColor(inkColor);
-        stroke.setStrokeWidth(Math.max(1f, lineW * 0.9f));
-
-        // Cozy draped blanket body tucked across lap & knees
-        path.reset();
-        path.moveTo(-bw, by + bh * 0.65f);
-        path.cubicTo(-bw * 1.06f, by - bh * 0.10f, -bw * 0.48f, by - bh * 0.56f, 0f, by - bh * 0.46f);
-        path.cubicTo(bw * 0.48f, by - bh * 0.56f, bw * 1.06f, by - bh * 0.10f, bw, by + bh * 0.65f);
-        path.quadTo(0f, by + bh * 0.84f, -bw, by + bh * 0.65f);
-        path.close();
-        fill.setColor(0xFFC9B5A4);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Soft folded cream quilt collar along top rim
-        path.reset();
-        path.moveTo(-bw * 0.84f, by - bh * 0.16f);
-        path.quadTo(0f, by - bh * 0.52f, bw * 0.84f, by - bh * 0.16f);
-        path.quadTo(0f, by - bh * 0.24f, -bw * 0.84f, by - bh * 0.16f);
-        path.close();
-        fill.setColor(0xFFE7DACB);
-        canvas.drawPath(path, fill);
-        canvas.drawPath(path, stroke);
-
-        // Gentle knitted stripe & stitch accent
-        stroke.setColor(0x88836C5A);
-        stroke.setStrokeWidth(2.0f * dp);
-        path.reset();
-        path.moveTo(-bw * 0.80f, by + bh * 0.26f);
-        path.quadTo(0f, by + bh * 0.44f, bw * 0.80f, by + bh * 0.26f);
-        canvas.drawPath(path, stroke);
-        stroke.setColor(inkColor);
-        stroke.setStrokeWidth(lineW);
-    }
-
     private void drawMeadowDetails(Canvas canvas, int w, int h, float meadowEdgeY,
                                    float bandH, OrchardLockTime.Palette pal, float lineW,
                                    boolean showGardener) {
@@ -1154,9 +931,17 @@ final class OrchardLockBackdropView extends View {
         }
         drawGrassTuft(canvas, w * 0.89f, meadowEdgeY + 4f * dp, 8f * dp, pal.foliageDark, pal.ink);
 
+        // Scatter short grass along the contour, with a second row behind the flowers.
+        for (int i = 0; i < 47; i++) {
+            float u = (i + .25f) / 47f;
+            float y = meadowEdgeY + ((i * 29 % 11) - 6) * dp;
+            stroke.setColor((i % 4 == 0 ? pal.foliageLight : pal.foliageDark));
+            canvas.drawLine(w * u, y, w * u + (i % 5 - 2) * dp, y - (2 + i % 5) * dp, stroke);
+        }
+
         // Little white daisies with yellow centers along foreground ridge
         for (float[] d : DAISY_SPECS) {
-            drawDaisy(canvas, w * d[0], meadowEdgeY + (d[1] - 0.94f) * bandH * 0.8f, 4.8f * dp * d[2], pal.ink);
+            drawDaisy(canvas, w * d[0], meadowEdgeY + (d[1] - 0.94f) * bandH * 0.8f, 6.5f * dp * d[2], pal.ink);
         }
 
         // Subtle dark-green hand-drawn tufts flanking bottom pebble buttons (matches target-night.png)
