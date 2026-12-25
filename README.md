@@ -35,10 +35,10 @@ Android 本地专注工具，支持 Android 8.1（API 27）及更高版本。产
 
 ## 软件更新
 
-1. 打开应用时会在后台优先检查 [Gitee 正式版本](https://gitee.com/jiansz/focusgarden/releases)，检查失败时改查 [GitHub](https://github.com/Jansongzi/FocusGarden/releases/latest)。「设置 → 检查更新」可手动检查。「设置 → 反馈与开源交流 → Gitee 国内下载」可打开 Gitee 发布页。
-2. 应用优先从 Gitee 下载。下载或校验失败时，使用 GitHub 同一版本的安装包。应用校验安装包大小、可用的 SHA-256 摘要、包名、签名证书与版本号。首次安装需在系统设置允许松时请求安装后即可覆盖升级并保留数据。
+1. 打开应用时会在后台检查 [Gitee 正式版本](https://gitee.com/jiansz/focusgarden/releases)和 [GitHub](https://github.com/Jansongzi/FocusGarden/releases/latest)。「设置 → 检查更新」可手动检查。「设置 → 反馈与开源交流 → Gitee 国内下载」可打开 Gitee 发布页。
+2. 两端都可用时取较新版本。仅在标签、文件名和 SHA-256 一致时优先从 Gitee 下载，失败后改用 GitHub。单源可用时仅在手动检查中显示结果，不确认已是最新。应用校验安装包大小、可用的 SHA-256 摘要、包名、签名证书与版本号。首次安装需在系统设置允许松时请求安装后即可覆盖升级并保留数据。
 
-发布新版时，在 `version.properties` 同时提升 `versionName` 和 `versionCode`，使用同一签名密钥构建一次，将同一份 `FocusGarden-vX.Y.Z.apk` 先上传到 Gitee，再上传到 GitHub 的同名正式 Release。在 Gitee 发布说明末尾另起一行写入 `SHA-256: <64 位十六进制摘要>`，应用用它验证 APK。发布后检查两个源的版本和 APK 摘要一致。
+发布新版时，在 `version.properties` 同时提升 `versionName` 和 `versionCode`，使用同一签名密钥构建一次，将同一份 `FocusGarden-vX.Y.Z.apk` 先上传到 Gitee，再上传到 GitHub 的同名正式 Release。在两端发布说明开头单独一行写入 `Version-Code: 55`（数字替换为实际 APK 的 versionCode，下一行留空），旧版缺失时按版本名称检查。两端说明末尾另起一行写入 `SHA-256: <64 位十六进制摘要>`，应用用它验证 APK。发布后检查两个源的版本和 APK 摘要一致。
 
 ## 构建
 
@@ -75,6 +75,7 @@ adb shell am instrument -w -e phase verify com.focusgarden.storagecheck/com.focu
 classes="$(mktemp -d)"
 javac --release 17 -cp "$ANDROID_SDK_ROOT/platforms/android-35/android.jar" -d "$classes" \
   app/src/main/java/com/focusgarden/app/ShopCatalog.java \
+  app/src/main/java/com/focusgarden/app/GuardHistory.java \
   app/src/main/java/com/focusgarden/app/FocusState.java \
   app/src/main/java/com/focusgarden/app/RuleLock.java \
   app/src/main/java/com/focusgarden/app/EarlyWakeChallenge.java \
@@ -97,3 +98,8 @@ java -cp "$classes" com.focusgarden.app.RuleLockCheck
 全屏与正方形拦截素材及自律/目的/早睡可选全屏背景（`res/drawable-nodpi/block_*.jpg`、`res/raw/block_square_*.gif`）为内置系统素材，状态/导航图标为本项目的 Android 矢量资源。
 
 > 早期遗留的 `pond_at_dusk.png`、`timer_default_background.jpg`、`pond_overcast.xml`、`artwork.xml` 与旧版小芽拦截插画已于素材库升级后移除。
+
+
+### 严格守护模式
+
+在「设置 → 强力守护 → 防绕过保护」开启。默认仅记录，旧存档没有守护历史时从首次观测开始。开关关闭并连续确认 60 秒后，超出部分不产生正计时或倒计时收益。若与早睡锁机重叠，本轮不发早睡奖励。当日宝箱不再新增达标进度，04:00 换日，已经取得的时间和奖励保留。断开服务但仍有授权、长时间未观测、进程重启和读不到开关状态均不推定违规。系统不提供开关变更者身份。洞察中的完整率只计算有连续观测的时段。

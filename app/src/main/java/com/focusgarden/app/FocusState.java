@@ -49,7 +49,10 @@ final class FocusState {
     static final int DEFAULT_SLEEP_PROTECTION_START_MINUTE = 23 * 60 + 30;
     static final int DEFAULT_SLEEP_PROTECTION_END_MINUTE = 5 * 60;
     static final int MIN_EARLY_SLEEP_REWARD_MINUTES = 15;
-    static final int MAX_EARLY_SLEEP_REWARD_MINUTES = 45;
+    static final int MAX_EARLY_SLEEP_REWARD_MINUTES = 30;
+    static final int MIN_DAILY_CAP_MINUTES = 5;
+    static final int MAX_DAILY_CAP_MINUTES = 120;
+    static final int MAX_TODO_DAILY_CAP_MINUTES = MAX_REWARDED_TODOS_PER_DAY * TODO_REWARD_MINUTES;
     static final int MODE_SWITCH_COST_MINUTES = 30;
     static final int DAILY_CAP_CHANGE_COST_MINUTES = 30;
     static final int INDULGENT_UNLOCK_DAYS = 3;
@@ -203,7 +206,7 @@ final class FocusState {
              String createdDate, String doneDate, long createdMs, boolean daily) {
             this.id = id;
             this.title = title;
-            this.rewardMinutes = rewardMinutes;
+            this.rewardMinutes = Math.max(0, Math.min(TODO_REWARD_MINUTES, rewardMinutes));
             this.done = done;
             this.claimed = claimed;
             this.createdDate = createdDate == null ? "" : createdDate;
@@ -339,7 +342,7 @@ final class FocusState {
             this.stageStartedMs = startedMs;
             this.createdMs = startedMs;
             this.targetHours = Math.max(1, Math.min(8760, targetHours));
-            this.rewardMinutes = Math.max(5, Math.min(480, rewardMinutes));
+            this.rewardMinutes = Math.max(5, Math.min(MAX_ABSTINENCE_UI_REWARD_MINUTES, rewardMinutes));
             this.completedCount = Math.max(0, completedCount);
             this.relapseCount = Math.max(0, relapseCount);
             this.longestMs = Math.max(0L, longestMs);
@@ -465,6 +468,7 @@ final class FocusState {
     long sleepLockBypassEndMs;
     String earlySleepPendingClaimDate = "";
     int earlySleepRewardMinutes = MIN_EARLY_SLEEP_REWARD_MINUTES;
+    int earlySleepPendingRewardMinutes;
     long acknowledgedSleepProtectionEnd;
     long pendingLearningMs;
     int todoDailyCapMinutes = 30;
@@ -523,6 +527,7 @@ final class FocusState {
     boolean floatingBall;
     boolean persistentNotification = true;
     boolean excludeFromRecents;
+    final GuardHistory guard = new GuardHistory();
     boolean guardSettingsDuringFocus;
     final RuleLock ruleLock = new RuleLock();
     final List<RuleLock.CustomScheme> ruleLockSchemes = new ArrayList<>();
@@ -911,6 +916,11 @@ final class FocusState {
         long clearedCredit = creditMs;
         creditMs = 0L;
         creditRemainder = 0;
+        if (sleepScheduleIssue(sleepStart, sleepEnd) != SleepScheduleIssue.NONE) {
+            int[] norm = normalizeSleepSchedule(sleepStart, sleepEnd);
+            sleepStart = norm[0];
+            sleepEnd = norm[1];
+        }
         restoreTemporaryModeIfExpired(todayStr, now);
         lastResetDate = todayStr;
         if (clearedCredit > 0L) {
@@ -977,7 +987,7 @@ final class FocusState {
         if (stats.signedIn) return false;
         stats.signedIn = true;
         long gain = DAILY_SIGN_IN_MINUTES * MINUTE;
-        grant(stats, gain, date, now);
+        grant(stats, gain, date, now, zone);
         logEvent(date, now, "SIGN_IN", "每日签到", "领取 " + DAILY_SIGN_IN_MINUTES + " 分钟可用时长", gain);
         return true;
     }
@@ -1042,6 +1052,18 @@ final class FocusState {
     }
 
     long eligibleDisciplineMs(long start, long end, ZoneId zone) {
+        long total = 0;
+        for (var span : guard.spans) {
+            if (span.start() >= end) break;
+            if (span.excludedFrom() == 0 || span.end() <= start) continue;
+            total += outsideSleepMs(start, Math.min(end, span.excludedFrom()), zone);
+            start = Math.max(start, span.end());
+            if (start >= end) return total;
+        }
+        return total + outsideSleepMs(start, end, zone);
+    }
+
+    private long outsideSleepMs(long start, long end, ZoneId zone) {
         if (end <= start) return 0L;
         int startMinute = sleepProtectionStartMinute();
         int endMinute = sleepProtectionEndMinute();
@@ -2135,6 +2157,7 @@ final class FocusState {
     }
 
     void pauseOffline(long now, ZoneId zone) {
+        guard.beforeSettlement.run();
         if (offlineStartMs > 0L) {
             offlineEligibleAccumulatedMs += eligibleDisciplineMs(offlineStartMs, now, zone);
             offlineAccumulatedMs += Math.max(0L, now - offlineStartMs);
@@ -2144,6 +2167,7 @@ final class FocusState {
     }
 
     long stopOffline(long now, ZoneId zone) {
+        guard.beforeSettlement.run();
         syncResetDay(now, zone);
         long elapsed = offlineElapsed(now);
         long eligible = offlineEligibleMs(now, zone);
@@ -2189,6 +2213,7 @@ final class FocusState {
     }
 
     long claimOffline(long now, ZoneId zone) {
+        guard.beforeSettlement.run();
         syncResetDay(now, zone);
         if (rateMode == RateMode.LAY_FLAT) return 0L;
         long live = offlineElapsed(now);
@@ -2212,7 +2237,7 @@ final class FocusState {
         offlineUnredeemedMs = Math.max(0L, offlineUnredeemedMs - consumed);
         Day stats = day(d);
         stats.offlineEarnedMs += granted;
-        grant(stats, granted, d, now);
+        grant(stats, granted, d, now, zone);
         logEvent(d, now, "OFFLINE", "兑换自律模式奖励",
                 "结算自律 " + timeLabel(consumed), granted);
         recordDisciplineStatsDay(now, zone);
@@ -2353,17 +2378,19 @@ final class FocusState {
         String date = date(now, zone);
         Day stats = day(date);
         stats.learningEarnedMs += granted;
-        grant(stats, granted, date, now);
+        grant(stats, granted, date, now, zone);
         logEvent(date, now, "LEARNING", "兑换正向学习时长", calculation + "整分钟到账，剩余待兑换 " + timeLabel(pendingLearningMs), granted);
         return granted;
     }
 
-    private void grant(Day day, long value, String date, long now) {
+    private void grant(Day day, long value, String date, long now, ZoneId zone) {
         creditMs += value;
         day.earnedMs += value;
         if (value <= 0L || day.indulgentEligibleEarnedMs >= INDULGENT_DAILY_GOAL_MS
                 || !rateMode.isNormal() || !hasIndulgentLockProtection()) return;
 
+        // Keep earned credit and any previously unlocked chest. Only stop new progress for this day.
+        if (guard.interrupted(logicDayStartMs(LocalDate.parse(date), zone), now)) return;
         day.indulgentEligibleEarnedMs += Math.min(value, INDULGENT_DAILY_GOAL_MS - day.indulgentEligibleEarnedMs);
         if (day.indulgentEligibleEarnedMs == INDULGENT_DAILY_GOAL_MS) {
             disciplinedProgress++;
@@ -2439,7 +2466,7 @@ final class FocusState {
         long raw = Math.max(0, habit.rewardMinutes) * MINUTE;
         long reward = rateMode == RateMode.LAY_FLAT ? 0L : Math.min(raw, capLeft);
         day.habitEarnedMs += reward;
-        if (reward > 0L) grant(day, reward, date, now);
+        if (reward > 0L) grant(day, reward, date, now, zone);
         String detail = "连续 " + habit.streak(today) + " 天" + (reward < raw ? " · 今日习惯已达上限" : "");
         logEvent(date, now, "HABIT", "习惯打卡 · " + habit.name, detail, reward);
         recordDisciplineStatsDay(now, zone);
@@ -2466,7 +2493,49 @@ final class FocusState {
         return minute >= SLEEP_END_MIN_MINUTE && minute <= SLEEP_END_MAX_MINUTE;
     }
 
-    enum SleepScheduleIssue { NONE, INVALID, START_OUT_OF_RANGE, END_OUT_OF_RANGE, TOO_SHORT, TOO_LONG }
+    enum SleepScheduleIssue { NONE, INVALID, START_OUT_OF_RANGE, END_OUT_OF_RANGE, TOO_SHORT, TOO_LONG, NOT_AFTER_NOW }
+
+    static boolean inSleepWindow(int start, int end, int minuteOfDay) {
+        int m = Math.floorMod(minuteOfDay, 24 * 60);
+        int s = Math.floorMod(start, 24 * 60);
+        int e = Math.floorMod(end, 24 * 60);
+        return s < e ? m >= s && m < e : m >= s || m < e;
+    }
+
+    static int[] normalizeSleepSchedule(int start, int end) {
+        int s = clampSleepStart(start);
+        int e = clampSleepEnd(end);
+        int dur = sleepDurationMinutes(s, e);
+        if (dur < MIN_SLEEP_DURATION_MINUTES) {
+            e = clampSleepEnd((s + MIN_SLEEP_DURATION_MINUTES) % (24 * 60));
+        } else if (dur > MAX_SLEEP_DURATION_MINUTES) {
+            e = clampSleepEnd((s + MAX_SLEEP_DURATION_MINUTES) % (24 * 60));
+        }
+        return new int[]{s, e};
+    }
+
+    static int clampDailyCap(int value, int max) {
+        return Math.max(MIN_DAILY_CAP_MINUTES, Math.min(max, value));
+    }
+
+    static int normalizeStepsPerReward(int steps) {
+        return steps == 1000 ? 1000 : 2000;
+    }
+
+    static int normalizeStepRewardMinutes(int mins) {
+        return mins == 10 ? 10 : 5;
+    }
+
+    int setEarlySleepRewardMinutes(int minutes) {
+        earlySleepRewardMinutes = Math.max(MIN_EARLY_SLEEP_REWARD_MINUTES,
+                Math.min(MAX_EARLY_SLEEP_REWARD_MINUTES, minutes));
+        return earlySleepRewardMinutes;
+    }
+
+    int pendingEarlySleepRewardMinutes() {
+        int raw = earlySleepPendingRewardMinutes > 0 ? earlySleepPendingRewardMinutes : earlySleepRewardMinutes;
+        return Math.max(MIN_EARLY_SLEEP_REWARD_MINUTES, Math.min(MAX_EARLY_SLEEP_REWARD_MINUTES, raw));
+    }
 
     static SleepScheduleIssue sleepScheduleIssue(int start, int end) {
         if (start < 0 || start >= 24 * 60 || end < 0 || end >= 24 * 60 || start == end) {
@@ -2480,18 +2549,18 @@ final class FocusState {
         return SleepScheduleIssue.NONE;
     }
 
-    /** Paid delay during an active lock allows pushing bedtime up to 23:59. */
+    /** Paid delay must still obey 20:00-23:30 / 05:00-08:30 / 6-10h rules. */
     static SleepScheduleIssue sleepDelayIssue(int start, int end) {
-        if (start < 0 || start >= 24 * 60 || end < 0 || end >= 24 * 60 || start == end) {
-            return SleepScheduleIssue.INVALID;
-        }
-        if (start < SLEEP_START_MIN_MINUTE || start > 24 * 60 - 1) {
-            return SleepScheduleIssue.START_OUT_OF_RANGE;
-        }
-        if (!isValidSleepEnd(end)) return SleepScheduleIssue.END_OUT_OF_RANGE;
-        int duration = sleepDurationMinutes(start, end);
-        if (duration < MIN_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_SHORT;
-        if (duration > MAX_SLEEP_DURATION_MINUTES) return SleepScheduleIssue.TOO_LONG;
+        return sleepScheduleIssue(start, end);
+    }
+
+    /** Paid delay during an active lock must be within rules and strictly after current local minute. */
+    static SleepScheduleIssue sleepDelayIssue(int start, int end, long now, ZoneId zone) {
+        SleepScheduleIssue issue = sleepScheduleIssue(start, end);
+        if (issue != SleepScheduleIssue.NONE) return issue;
+        ZonedDateTime zdt = Instant.ofEpochMilli(now).atZone(zone);
+        int curMin = zdt.getHour() * 60 + zdt.getMinute();
+        if (inSleepWindow(start, end, curMin)) return SleepScheduleIssue.NOT_AFTER_NOW;
         return SleepScheduleIssue.NONE;
     }
 
@@ -2503,8 +2572,19 @@ final class FocusState {
         return isValidSleepDuration(startMinute, endMinute);
     }
 
+    static boolean isSleepStartAfterLatest(int minute) {
+        int m = Math.floorMod(minute, 24 * 60);
+        return m > SLEEP_START_MAX_MINUTE || m < 12 * 60;
+    }
+
+    static int rollbackLateSleepStart(int minute) {
+        int m = Math.floorMod(minute, 24 * 60);
+        return isSleepStartAfterLatest(m) ? SLEEP_START_MAX_MINUTE : m;
+    }
+
     static int clampSleepStart(int minute) {
-        return Math.max(SLEEP_START_MIN_MINUTE, Math.min(SLEEP_START_MAX_MINUTE, minute));
+        int m = rollbackLateSleepStart(minute);
+        return Math.max(SLEEP_START_MIN_MINUTE, Math.min(SLEEP_START_MAX_MINUTE, m));
     }
 
     static int clampSleepEnd(int minute) {
@@ -2555,7 +2635,7 @@ final class FocusState {
         if (earlySleepFailed.contains(date) || !earlySleepDays.add(date)) return false;
         long reward = Math.max(0, earlySleepRewardMinutes) * MINUTE;
         Day day = day(date);
-        grant(day, reward, date, now);
+        grant(day, reward, date, now, zone);
         String target = String.format(Locale.ROOT, "%02d:%02d", sleepStart / 60, sleepStart % 60);
         logEvent(date, now, "SLEEP", "早睡挑战打卡", "目标入睡 " + target, reward);
         recordDisciplineStatsDay(now, zone);
@@ -2601,11 +2681,18 @@ final class FocusState {
         sleepTargetEndMs = computeNextSleepEndMs(now, zone);
     }
 
+    boolean sleepGuardInterrupted(long end, ZoneId zone) {
+        LocalDate night = Instant.ofEpochMilli(end).atZone(zone).toLocalDate();
+        if (sleepStart > sleepEnd) night = night.minusDays(1);
+        return guard.interrupted(sleepBoundary(night, sleepStart, zone), end);
+    }
+
     boolean evaluateEarlySleep(long now, ZoneId zone) {
         String curLogicDate = date(now, zone);
         if (earlySleepPendingClaimDate != null && !earlySleepPendingClaimDate.isEmpty()
                 && curLogicDate.compareTo(earlySleepPendingClaimDate) > 0) {
             earlySleepPendingClaimDate = "";
+            earlySleepPendingRewardMinutes = 0;
         }
         if (!bedtime || sleepStart == sleepEnd) {
             if (sleepTargetEndMs != 0L) {
@@ -2620,13 +2707,22 @@ final class FocusState {
         }
         if (now < sleepTargetEndMs) return false;
 
+        guard.beforeSettlement.run();
         long completedEnd = sleepTargetEndMs;
         sleepTargetEndMs = computeNextSleepEndMs(now, zone);
         String targetDate = date(completedEnd, zone);
         if (earlySleepFailed.contains(targetDate) || earlySleepDays.contains(targetDate)) return true;
 
+        if (sleepGuardInterrupted(completedEnd, zone)) {
+            earlySleepFailed.add(targetDate);
+            logEvent(targetDate, completedEnd, "SLEEP", "早睡守护中断", "严格模式下确认无障碍关闭，本次不发放奖励", 0L);
+            return true;
+        }
+
         if (targetDate.equals(curLogicDate)) {
             earlySleepPendingClaimDate = targetDate;
+            earlySleepPendingRewardMinutes = Math.max(MIN_EARLY_SLEEP_REWARD_MINUTES,
+                    Math.min(MAX_EARLY_SLEEP_REWARD_MINUTES, earlySleepRewardMinutes));
             earlySleepWakeDates.add(EarlyWakeChallenge.date(completedEnd, zone).toString());
             logEvent(curLogicDate, now, "SLEEP", "完成夜间锁机 · 待领取奖励", "请主动领取早睡奖励", 0L);
         }
@@ -2647,11 +2743,12 @@ final class FocusState {
         if (rateMode == RateMode.LAY_FLAT) return 0L;
         if (!hasPendingEarlySleepReward(now, zone)) return 0L;
         String d = date(now, zone);
+        long reward = pendingEarlySleepRewardMinutes() * MINUTE;
         earlySleepPendingClaimDate = "";
+        earlySleepPendingRewardMinutes = 0;
         earlySleepDays.add(d);
-        long reward = Math.max(0, earlySleepRewardMinutes) * MINUTE;
         Day day = day(d);
-        if (reward > 0L) grant(day, reward, d, now);
+        if (reward > 0L) grant(day, reward, d, now, zone);
         logEvent(d, now, "SLEEP", "领取早睡挑战奖励", "完成夜间锁机后主动领取", reward);
         recordDisciplineStatsDay(now, zone);
         return reward;
@@ -2688,6 +2785,7 @@ final class FocusState {
         if (!earlySleepDays.contains(wakeDate)) earlySleepFailed.add(wakeDate);
         if (curDate.equals(earlySleepPendingClaimDate) || wakeDate.equals(earlySleepPendingClaimDate)) {
             earlySleepPendingClaimDate = "";
+            earlySleepPendingRewardMinutes = 0;
         }
         sleepTargetEndMs = computeNextSleepEndMs(Math.max(now, winEnd) + MINUTE, zone);
         return true;
@@ -2695,7 +2793,7 @@ final class FocusState {
 
     boolean delayActiveSleepLock(int newSleepStart, int newSleepEnd, long now, ZoneId zone) {
         if (isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) return false;
-        if (sleepDelayIssue(newSleepStart, newSleepEnd) != SleepScheduleIssue.NONE) return false;
+        if (sleepDelayIssue(newSleepStart, newSleepEnd, now, zone) != SleepScheduleIssue.NONE) return false;
         long prevWinEnd = currentSleepWindowEndMs(now, zone);
         long prevTarget = sleepTargetEndMs;
         if (!spendTime(SLEEP_CONFIG_COST_MINUTES * MINUTE, "CONFIG",
@@ -2711,6 +2809,7 @@ final class FocusState {
         }
         if (!earlySleepDays.contains(wakeDate)) earlySleepFailed.add(wakeDate);
         earlySleepPendingClaimDate = "";
+        earlySleepPendingRewardMinutes = 0;
         long afterBase = Math.max(now, Math.max(prevWinEnd, prevTarget) + MINUTE);
         sleepTargetEndMs = computeNextSleepEndMs(afterBase, zone);
         return true;
@@ -2729,14 +2828,23 @@ final class FocusState {
         if (activeWinEnd > 0L) {
             String winWakeDate = date(activeWinEnd, zone);
             if (!earlySleepDays.contains(winWakeDate)) earlySleepFailed.add(winWakeDate);
-            if (winWakeDate.equals(earlySleepPendingClaimDate)) earlySleepPendingClaimDate = "";
+            if (winWakeDate.equals(earlySleepPendingClaimDate)) {
+                earlySleepPendingClaimDate = "";
+                earlySleepPendingRewardMinutes = 0;
+            }
         }
         if (prevTarget > 0L) {
             String prevWakeDate = date(prevTarget, zone);
             if (!earlySleepDays.contains(prevWakeDate)) earlySleepFailed.add(prevWakeDate);
-            if (prevWakeDate.equals(earlySleepPendingClaimDate)) earlySleepPendingClaimDate = "";
+            if (prevWakeDate.equals(earlySleepPendingClaimDate)) {
+                earlySleepPendingClaimDate = "";
+                earlySleepPendingRewardMinutes = 0;
+            }
         }
-        if (date.equals(earlySleepPendingClaimDate)) earlySleepPendingClaimDate = "";
+        if (date.equals(earlySleepPendingClaimDate)) {
+            earlySleepPendingClaimDate = "";
+            earlySleepPendingRewardMinutes = 0;
+        }
         if (disableBedtime) {
             if (bedtime) checkpointDisciplineReward(now, zone);
             bedtime = false;
@@ -2887,7 +2995,7 @@ final class FocusState {
     int abstinenceConfigCostForMinutes(Abstinence existing, int targetMinutes, int rewardMinutes, String customReward) {
         if (existing == null) return 0;
         int clampedTarget = Math.max(60, Math.min(8760 * 60, targetMinutes));
-        int clampedReward = Math.max(5, Math.min(480, rewardMinutes));
+        int clampedReward = Math.max(5, Math.min(MAX_ABSTINENCE_UI_REWARD_MINUTES, rewardMinutes));
         boolean raisesTimeReward = customReward.isEmpty()
                 && (!existing.customReward.isEmpty() || clampedReward > existing.rewardMinutes);
         if (clampedTarget < existing.targetMinutes() || raisesTimeReward) {
@@ -2933,7 +3041,7 @@ final class FocusState {
         String trimmed = name.trim();
         if (trimmed.isEmpty()) return;
         int clampedTarget = Math.max(60, Math.min(8760 * 60, targetMinutes));
-        int clampedReward = Math.max(5, Math.min(480, rewardMinutes));
+        int clampedReward = Math.max(5, Math.min(MAX_ABSTINENCE_UI_REWARD_MINUTES, rewardMinutes));
         if (!canModifyAbstinence(a, clampedTarget, clampedReward, customReward,
                 linkedPackages == null ? a.linkedPackages : linkedPackages, now)) return;
         boolean backdatedOrShortened = protectBackdate
@@ -3046,7 +3154,7 @@ final class FocusState {
         String creditDay = date(now, zone);
         Day stats = day(creditDay);
         stats.wakeEarnedMs += reward;
-        grant(stats, reward, creditDay, now);
+        grant(stats, reward, creditDay, now, zone);
         logEvent(creditDay, now, "WAKE", "领取早起挑战奖励", plan.task.label, reward);
         recordDisciplineStatsDay(now, zone);
         return reward;
@@ -3084,7 +3192,7 @@ final class FocusState {
         String date = date(now, zone);
         Day stats = day(date);
         stats.areaEarnedMs += reward;
-        grant(stats, reward, date, now);
+        grant(stats, reward, date, now, zone);
         logEvent(date, now, "AREA", "领取区域打卡奖励", "", reward);
         recordDisciplineStatsDay(now, zone);
         return reward;
@@ -3130,7 +3238,7 @@ final class FocusState {
         long timerMs = (!hiddenCards.contains("timer") && canClaimOffline(now, zone))
                 ? (claimableOfflineMs(now, zone) / MINUTE) * MINUTE : 0L;
         long sleepMs = (!hiddenCards.contains("sleep") && hasPendingEarlySleepReward(now, zone))
-                ? Math.max(0, earlySleepRewardMinutes) * MINUTE : 0L;
+                ? pendingEarlySleepRewardMinutes() * MINUTE : 0L;
         long todoMs = !hiddenCards.contains("todos") ? pendingTodoRewardMs(now, today) : 0L;
         long abstinenceMs = !hiddenCards.contains("habits") ? pendingAbstinenceRewardMs(now, zone) : 0L;
         int units = !hiddenCards.contains("steps") ? claimableStepUnits(today) : 0;
@@ -3234,7 +3342,7 @@ final class FocusState {
         Day day = day(d);
         day.checkIns++;
         day.habitEarnedMs += reward;
-        grant(day, reward, d, now);
+        grant(day, reward, d, now, zone);
         String capNote = reward < raw ? "（受每日戒断 " + habitDailyCapMinutes + "m 上限约束）" : "";
         logEvent(d, now, "HABIT", "达成戒断目标 · " + a.name,
                 "已坚持 " + a.targetMinutes() + " 分钟（第 " + a.completedCount + " 次达成）" + capNote, reward);
@@ -3708,7 +3816,7 @@ final class FocusState {
         long sum = 0L;
         int counted = 0;
         for (Todo todo : todos.values()) {
-            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now)) continue;
+            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now) || !todoDateReached(todo, today)) continue;
             if (counted >= slotsLeft || sum >= capLeft) break;
             sum += Math.min(todo.rewardMinutes * MINUTE, capLeft - sum);
             counted++;
@@ -3732,7 +3840,7 @@ final class FocusState {
         long total = 0L;
         int count = 0;
         for (Todo todo : todos.values()) {
-            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now)) continue;
+            if (!todo.done || todo.claimed || todo.rewardMinutes <= 0 || !todoMature(todo, now) || !todoDateReached(todo, today)) continue;
             if (count >= slotsLeft || capLeft <= 0L) break;
             long raw = todo.rewardMinutes * MINUTE;
             long give = Math.min(raw, capLeft);
@@ -3746,7 +3854,7 @@ final class FocusState {
         Day day = day(d);
         day.todoEarnedMs += total;
         day.todoClaimedCount += count;
-        grant(day, total, d, now);
+        grant(day, total, d, now, zone);
         logEvent(d, now, "TODO", "领取待办奖励", "完成 " + count + " 项待办", total);
         recordDisciplineStatsDay(now, zone);
         return total;
@@ -3881,7 +3989,7 @@ final class FocusState {
         if (reward <= 0L) return 0L;
         day.stepsClaimed += consumed;
         day.stepsEarnedMs += reward;
-        grant(day, reward, today.toString(), now);
+        grant(day, reward, today.toString(), now, zone);
         logEvent(today.toString(), now, "STEPS", "兑换步数奖励", "兑换 " + consumed + " 步", reward);
         recordDisciplineStatsDay(now, zone);
         return reward;
@@ -3969,6 +4077,7 @@ final class FocusState {
     }
 
     private void checkpointCountdown(long end, ZoneId zone) {
+        guard.beforeSettlement.run();
         long start = phaseRewardCursor > 0L ? phaseRewardCursor : phaseEnd - phaseDuration;
         if (end <= start) return;
         phaseEligibleMs += eligibleDisciplineMs(start, end, zone);
@@ -4006,7 +4115,7 @@ final class FocusState {
                 totalDisciplineSessions++;
                 checkpointCountdown(completedAt, zone);
                 long earned = rewardByMode(phaseEligibleMs);
-                grant(stats, earned, d, completedAt);
+                grant(stats, earned, d, completedAt, zone);
                 stats.focusEarnedMs += earned;
                 logEvent(d, completedAt, "FOCUS", "完成自律倒计时",
                         (phaseDuration / MINUTE) + " 分钟倒计时 · 有效收益时长 " + (phaseEligibleMs / MINUTE) + " 分钟", earned);
@@ -4068,6 +4177,8 @@ final class FocusState {
         earlySleepDays.remove(d);
         earlySleepFailed.remove(d);
         earlySleepPendingClaimDate = d;
+        earlySleepPendingRewardMinutes = Math.max(MIN_EARLY_SLEEP_REWARD_MINUTES,
+                Math.min(MAX_EARLY_SLEEP_REWARD_MINUTES, earlySleepRewardMinutes));
         logEvent(d, now, "DEBUG", "模拟多源可兑换奖励", "注入自律、早睡与步数待领奖励", 0L);
     }
 }

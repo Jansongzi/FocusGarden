@@ -22,7 +22,6 @@ final class UpdatePanel {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean checking;
     private boolean manualCheck;
-    private boolean ignoreAutomaticResult;
     private Dialog progress;
     private Dialog panel;
     private GitHubUpdates.Release deferredRelease;
@@ -51,7 +50,7 @@ final class UpdatePanel {
                 if (activity.getPackageManager().canRequestPackageInstalls()) {
                     install();
                 } else {
-                    showPendingDialog(current);
+                    showPendingDialog(current, false);
                 }
                 return;
             }
@@ -97,21 +96,17 @@ final class UpdatePanel {
         deferredRelease = null;
         PackageInfo current = GitHubUpdates.installed(activity);
         GitHubUpdates.cleanupObsoletePending(activity, current);
-        if (GitHubUpdates.hasPending(activity, current)) {
-            ignoreAutomaticResult = checking;
-            showPendingDialog(current);
-            return;
-        }
         check(true);
     }
 
-    private void showPendingDialog(PackageInfo current) {
+    private void showPendingDialog(PackageInfo current, boolean offline) {
         String version = current.versionName;
         String pendingVer = GitHubUpdates.pendingVersion(activity, current);
         String downloadedLabel = formatVersion(pendingVer);
         String message = downloadedLabel.isEmpty()
                 ? "当前版本 v" + version + "\n已下载新版安装包，可以直接覆盖安装，或删除后重新检查。"
                 : "当前版本 v" + version + "\n已下载 " + downloadedLabel + " 安装包，可以直接覆盖安装，或删除后重新检查。";
+        if (offline) message = "未能确认最新版本，以下为本地缓存。\n" + message;
         Dialog[] dialogRef = new Dialog[1];
         LinearLayout extraActions = GardenUi.column(activity);
         TextView recheck = GardenUi.secondaryButton(activity, "重新检查最新版本");
@@ -156,7 +151,7 @@ final class UpdatePanel {
         checking = true;
         new Thread(() -> {
             try {
-                GitHubUpdates.Release release = GitHubUpdates.latestUpdate(GitHubUpdates.installed(activity).versionName);
+                GitHubUpdates.Release release = GitHubUpdates.latestUpdate();
                 activity.runOnUiThread(() -> finishCheck(release, null));
             } catch (Exception e) {
                 activity.runOnUiThread(() -> finishCheck(null, errorMessage(e)));
@@ -167,9 +162,7 @@ final class UpdatePanel {
     private void finishCheck(GitHubUpdates.Release release, String error) {
         checking = false;
         boolean manual = manualCheck;
-        boolean suppressed = ignoreAutomaticResult;
         manualCheck = false;
-        ignoreAutomaticResult = false;
         transitioning = true;
         if (progress != null) {
             progress.dismiss();
@@ -181,13 +174,26 @@ final class UpdatePanel {
             return;
         }
         if (error != null) {
-            if (manual && activity.isResumedForUpdate()) message("暂时无法完成", error);
+            if (manual && activity.isResumedForUpdate()) {
+                PackageInfo current = GitHubUpdates.installed(activity);
+                if (GitHubUpdates.hasPending(activity, current)) showPendingDialog(current, true);
+                else message("暂时无法完成", error);
+            }
             else if (manual) returnAfterClose = null;
             transitioning = false;
             return;
         }
-        String installed = GitHubUpdates.installed(activity).versionName;
-        if (UpdateRules.compare(release.version(), installed) <= 0) {
+        PackageInfo current = GitHubUpdates.installed(activity);
+        String installed = current.versionName;
+        if (!release.newerThan(installed, GitHubUpdates.code(current))) {
+            if (!release.unavailable().isEmpty()) {
+                if (manual && activity.isResumedForUpdate()) {
+                    if (GitHubUpdates.hasPending(activity, current)) showPendingDialog(current, true);
+                    else message("未能确认最新版本", release.unavailable() + " 暂时无法访问，请稍后重新检查更新。");
+                }
+                transitioning = false;
+                return;
+            }
             GitHubUpdates.clearPending(activity);
             if (manual && activity.isResumedForUpdate()) {
                 panel = GardenUi.infoDialog(activity, R.drawable.ic_check, GardenUi.GREEN_SOFT, GardenUi.GREEN,
@@ -203,7 +209,7 @@ final class UpdatePanel {
             showRelease(release);
         } else {
             if (manual) returnAfterClose = null;
-            if (!suppressed) {
+            if (release.unavailable().isEmpty()) {
                 deferredRelease = release;
                 presentWhenReady();
             }
@@ -211,15 +217,21 @@ final class UpdatePanel {
         transitioning = false;
     }
 
+    private static String notice(GitHubUpdates.Release release) {
+        return release.unavailable().isEmpty() ? "" :
+                release.unavailable() + " 暂时无法访问，以下为单个更新源的结果。\n\n";
+    }
+
     private void showRelease(GitHubUpdates.Release release) {
         PackageInfo current = GitHubUpdates.installed(activity);
-        String expectedSha = release.assets().size() == 1 ? release.assets().get(0).sha() : "";
-        boolean pendingMatches = GitHubUpdates.hasPendingForRelease(activity, current, release.version(), expectedSha);
-        if (!pendingMatches && GitHubUpdates.hasPending(activity, current)) {
+        GitHubUpdates.Asset target = release.assets().size() == 1 ? release.assets().get(0) : null;
+        if (!release.newerThan(current.versionName, GitHubUpdates.code(current))) return;
+        boolean pendingMatches = GitHubUpdates.hasPendingForRelease(activity, current, release.version(), target);
+        if (!pendingMatches && release.unavailable().isEmpty() && GitHubUpdates.hasPending(activity, current)) {
             GitHubUpdates.clearPending(activity);
         }
         if (pendingMatches) {
-            String trimmedNotes = release.notes().trim();
+            String trimmedNotes = notice(release) + release.notes().trim();
             String detail = trimmedNotes.isEmpty()
                     ? "该版本安装包已下载并校验完成，可直接覆盖安装；如安装异常也可删除并重新下载。"
                     : trimmedNotes + "\n\n该版本安装包已下载到本地，可直接覆盖安装；如安装异常也可删除并重新下载。";
@@ -259,6 +271,7 @@ final class UpdatePanel {
         }
         String notes = release.notes().trim().isEmpty()
                 ? "已检测到新版松时，可点击下方按钮下载安装。" : release.notes();
+        notes = notice(release) + notes;
         if (release.assets().size() == 1) {
             GitHubUpdates.Asset asset = release.assets().get(0);
             panel = GardenUi.confirmDialog(activity, R.drawable.ic_info, GardenUi.BLUE_SOFT, GardenUi.BLUE,
@@ -307,7 +320,7 @@ final class UpdatePanel {
 
     private void downloadAsset(GitHubUpdates.Asset asset, String releaseVersion, boolean forceRedownload) {
         if (!forceRedownload && GitHubUpdates.hasPendingForRelease(
-                activity, GitHubUpdates.installed(activity), releaseVersion, asset.sha())) {
+                activity, GitHubUpdates.installed(activity), releaseVersion, asset)) {
             showDownloadedReadyDialog(asset, releaseVersion);
             return;
         }

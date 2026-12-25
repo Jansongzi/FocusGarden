@@ -20,6 +20,11 @@ import java.util.UUID;
 
 final class FocusStore {
     private static FocusStore instance;
+    private GuardMonitor monitor;
+
+    void sampleGuard() {
+        if (monitor != null) monitor.run();
+    }
     FocusState state;
     private final Context appContext;
     private final SharedPreferences preferences;
@@ -33,7 +38,11 @@ final class FocusStore {
     private String recoveryNotice;
 
     static synchronized FocusStore get(Context context) {
-        if (instance == null) instance = new FocusStore(context.getApplicationContext());
+        if (instance == null) {
+            instance = new FocusStore(context.getApplicationContext());
+            if (!instance.appContext.getPackageName().endsWith(".storagecheck"))
+                instance.monitor = new GuardMonitor(instance, instance.appContext);
+        }
         return instance;
     }
 
@@ -59,6 +68,9 @@ final class FocusStore {
 
     private FocusState emptyState() {
         FocusState fresh = new FocusState();
+        fresh.guard.beforeSettlement = () -> {
+            if (monitor != null) monitor.sampleForSettlement();
+        };
         fresh.indulgentLockPermissions = () -> KeepAliveManager.hasIndulgentLockPermissions(appContext);
         return fresh;
     }
@@ -189,6 +201,7 @@ final class FocusStore {
         walkingPlan = null;
         fullTime = now;
         protectedState = false;
+        restored.guard.beforeSettlement = state.guard.beforeSettlement;
         restored.indulgentLockPermissions = state.indulgentLockPermissions;
         state = restored;
         return true;
@@ -350,8 +363,15 @@ final class FocusStore {
         }
         state.acknowledgedSleepProtectionEnd = root.optLong("acknowledgedSleepProtectionEnd");
         state.pendingLearningMs = Math.max(0L, root.optLong("pendingLearningMs"));
-        state.sleepStart = root.optInt("sleepStart", 1380);
-        state.sleepEnd = root.optInt("sleepEnd", 420);
+        int rawSleepStart = root.optInt("sleepStart", 1380);
+        int rawSleepEnd = root.optInt("sleepEnd", 420);
+        int[] normSleep = FocusState.normalizeSleepSchedule(rawSleepStart, rawSleepEnd);
+        state.sleepStart = normSleep[0];
+        state.sleepEnd = normSleep[1];
+        if ((root.has("sleepStart") && state.sleepStart != rawSleepStart)
+                || (root.has("sleepEnd") && state.sleepEnd != rawSleepEnd)) {
+            needSave = true;
+        }
         state.sleepTargetEndMs = Math.max(0L, root.optLong("sleepTargetEndMs", 0L));
         if (state.bedtime && state.sleepTargetEndMs == 0L) {
             state.sleepTargetEndMs = state.computeNextSleepEndMs(
@@ -365,13 +385,30 @@ final class FocusStore {
         }
         state.sleepLockBypassEndMs = Math.max(0L, root.optLong("sleepLockBypassEndMs", 0L));
         state.earlySleepPendingClaimDate = root.optString("earlySleepPendingClaimDate", "");
+        int rawEarlySleepReward = root.optInt("earlySleepRewardMinutes", FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES);
         state.earlySleepRewardMinutes = Math.max(FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES,
-                Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES,
-                        root.optInt("earlySleepRewardMinutes", FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES)));
-        state.todoDailyCapMinutes = root.optInt("todoDailyCapMinutes", 30);
-        state.habitDailyCapMinutes = root.optInt("habitDailyCapMinutes", 25);
+                Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES, rawEarlySleepReward));
+        if (root.has("earlySleepRewardMinutes") && state.earlySleepRewardMinutes != rawEarlySleepReward) {
+            needSave = true;
+        }
+        int rawPendingSleepReward = root.optInt("earlySleepPendingRewardMinutes", 0);
+        state.earlySleepPendingRewardMinutes = rawPendingSleepReward <= 0 ? 0
+                : Math.max(FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES,
+                        Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES, rawPendingSleepReward));
+        if (root.has("earlySleepPendingRewardMinutes") && state.earlySleepPendingRewardMinutes != rawPendingSleepReward) {
+            needSave = true;
+        }
+        int rawTodoCap = root.optInt("todoDailyCapMinutes", 30);
+        state.todoDailyCapMinutes = FocusState.clampDailyCap(rawTodoCap, FocusState.MAX_TODO_DAILY_CAP_MINUTES);
+        if (root.has("todoDailyCapMinutes") && state.todoDailyCapMinutes != rawTodoCap) needSave = true;
+        int rawHabitCap = root.optInt("habitDailyCapMinutes", 25);
+        state.habitDailyCapMinutes = FocusState.clampDailyCap(rawHabitCap, FocusState.MAX_DAILY_CAP_MINUTES);
+        if (root.has("habitDailyCapMinutes") && state.habitDailyCapMinutes != rawHabitCap) needSave = true;
+        loadGuard(root.optJSONObject("guardHistory"), state.guard);
         state.screenRest.load(root.optJSONObject("screenRest"));
-        state.stepDailyCapMinutes = root.optInt("stepDailyCapMinutes", 30);
+        int rawStepCap = root.optInt("stepDailyCapMinutes", 30);
+        state.stepDailyCapMinutes = FocusState.clampDailyCap(rawStepCap, FocusState.MAX_DAILY_CAP_MINUTES);
+        if (root.has("stepDailyCapMinutes") && state.stepDailyCapMinutes != rawStepCap) needSave = true;
         state.themeMode = Math.max(0, Math.min(2, root.optInt("themeMode", FocusState.THEME_SYSTEM)));
         state.appLanguage = AppLanguage.clamp(root.optInt("appLanguage", FocusState.LANG_ZH_CN));
         int defaultPalette = legacyBeforeOnboarding ? FocusState.PALETTE_BLUE : FocusState.PALETTE_SAGE;
@@ -477,8 +514,12 @@ final class FocusStore {
             }
         }
 
-        state.stepsPerReward = root.optInt("stepsPerReward", 2000);
-        state.stepRewardMinutes = root.optInt("stepRewardMinutes", 5);
+        int rawStepsPerReward = root.optInt("stepsPerReward", 2000);
+        state.stepsPerReward = FocusState.normalizeStepsPerReward(rawStepsPerReward);
+        if (root.has("stepsPerReward") && state.stepsPerReward != rawStepsPerReward) needSave = true;
+        int rawStepReward = root.optInt("stepRewardMinutes", 5);
+        state.stepRewardMinutes = FocusState.normalizeStepRewardMinutes(rawStepReward);
+        if (root.has("stepRewardMinutes") && state.stepRewardMinutes != rawStepReward) needSave = true;
         state.stepBaselineDate = root.optString("stepBaselineDate", "");
         state.stepLastCounter = (float) root.optDouble("stepLastCounter", -1.0);
         state.stepBoot = root.optInt("stepBoot", -1);
@@ -613,12 +654,13 @@ final class FocusStore {
         for (Iterator<String> i = keys(abstinences); i.hasNext();) {
             String id = i.next();
             JSONObject row = abstinences.getJSONObject(id);
+            int rawAbsReward = row.optInt("rewardMinutes", 30);
             FocusState.Abstinence abs = new FocusState.Abstinence(
                     id,
                     row.optString("name", ""),
                     row.optLong("startedMs", System.currentTimeMillis()),
                     row.optInt("targetHours", 24),
-                    row.optInt("rewardMinutes", 30),
+                    rawAbsReward,
                     row.optInt("completedCount", 0),
                     row.optInt("relapseCount", 0),
                     row.optLong("longestMs", 0L),
@@ -627,6 +669,7 @@ final class FocusStore {
                     row.optDouble("dailySavingYuan", 0.0),
                     row.optInt("iconIndex", 0)
             );
+            if (row.has("rewardMinutes") && abs.rewardMinutes != rawAbsReward) needSave = true;
             abs.extraTargetMinutes = Math.max(0, Math.min(abs.targetHours == 8760 ? 0 : 59, row.optInt("extraTargetMinutes")));
             abs.customReward = row.optString("customReward", "");
             abs.blockPrompt = row.optString("blockPrompt", "");
@@ -695,17 +738,20 @@ final class FocusStore {
         for (Iterator<String> i = keys(todos); i.hasNext();) {
             String id = i.next();
             JSONObject row = todos.getJSONObject(id);
-            state.todos.put(id, new FocusState.Todo(
+            int rawTodoReward = row.optInt("reward", 5);
+            FocusState.Todo loadedTodo = new FocusState.Todo(
                     id,
                     row.optString("title", ""),
-                    row.optInt("reward", 5),
+                    rawTodoReward,
                     row.optBoolean("done"),
                     row.optBoolean("claimed"),
                     row.optString("createdDate", ""),
                     row.optString("doneDate", ""),
                     row.optLong("createdMs", 0L),
                     row.optBoolean("daily", false)
-            ));
+            );
+            if (row.has("reward") && loadedTodo.rewardMinutes != rawTodoReward) needSave = true;
+            state.todos.put(id, loadedTodo);
             state.todos.get(id).scheduledDate = row.optString("scheduledDate", "");
         }
 
@@ -919,6 +965,12 @@ final class FocusStore {
                 plan.completedAt = row.optLong("completedAt");
                 plan.frozen = row.optBoolean("frozen");
                 plan.claimed = row.optBoolean("claimed");
+                if (!day.isBefore(EarlyWakeChallenge.date(System.currentTimeMillis(), zone))
+                        && plan.checkedInAt == 0L && plan.completedAt == 0L && !plan.claimed
+                        && !EarlyWakeChallenge.isValidTargetMinute(target)) {
+                    plan = new EarlyWakeChallenge.Plan(day, zone, EarlyWakeChallenge.clampTargetMinute(target),
+                            margin, task, digest);
+                }
                 plan.openingReminderSent = row.optBoolean("openingReminderSent");
                 plan.steps = Math.max(0, Math.min(EarlyWakeChallenge.GOAL_STEPS, row.optInt("steps")));
                 plan.stepBoot = row.optInt("stepBoot", -1);
@@ -1092,11 +1144,38 @@ final class FocusStore {
 
     void debugReplaceState(JSONObject root) throws JSONException {
         if (!BuildConfig.DEBUG) throw new SecurityException("Debug only");
-        FocusState fresh = new FocusState();
-        fresh.indulgentLockPermissions = state.indulgentLockPermissions;
+        FocusState fresh = emptyState();
         load(root, fresh, imageDirectory(appContext));
         state = fresh;
         save();
+    }
+
+    static JSONObject saveGuard(GuardHistory guard) throws JSONException {
+        JSONArray rows = new JSONArray();
+        for (var s : guard.spans) rows.put(new JSONArray().put(s.start()).put(s.end())
+                .put(s.status().name()).put(s.excludedFrom()));
+        return new JSONObject().put("strict", guard.strict).put("spans", rows);
+    }
+
+    static void loadGuard(JSONObject data, GuardHistory guard) {
+        if (data == null) return;
+        guard.strict = data.optBoolean("strict", false);
+        JSONArray rows = data.optJSONArray("spans");
+        if (rows == null) return;
+        long previous = 0;
+        for (int i = Math.max(0, rows.length() - 1024); i < rows.length(); i++) {
+            JSONArray row = rows.optJSONArray(i);
+            if (row == null) continue;
+            long start = row.optLong(0), end = row.optLong(1), excluded = row.optLong(3);
+            if (start <= 0 || start < previous || end <= start || end > System.currentTimeMillis()) continue;
+            GuardHistory.Status status;
+            try { status = GuardHistory.Status.valueOf(row.optString(2)); }
+            catch (IllegalArgumentException invalid) { continue; }
+            if (status == GuardHistory.Status.UNKNOWN) continue;
+            if (status != GuardHistory.Status.OFF || excluded < start || excluded >= end) excluded = 0;
+            guard.spans.add(new GuardHistory.Span(start, end, status, excluded));
+            previous = end;
+        }
     }
 
     static JSONObject encode(FocusState state) throws JSONException {
@@ -1188,9 +1267,11 @@ final class FocusStore {
                 .put("bedtimeSuspendedOn", state.bedtimeSuspendedOn)
                 .put("globalAllowlist", new JSONArray(state.globalAllowlist))
                 .put("earlySleepPendingClaimDate", state.earlySleepPendingClaimDate)
+                .put("earlySleepPendingRewardMinutes", state.earlySleepPendingRewardMinutes)
                 .put("earlySleepRewardMinutes", state.earlySleepRewardMinutes)
                 .put("todoDailyCapMinutes", state.todoDailyCapMinutes)
                 .put("habitDailyCapMinutes", state.habitDailyCapMinutes)
+                .put("guardHistory", saveGuard(state.guard))
                 .put("screenRest", state.screenRest.save())
                 .put("stepDailyCapMinutes", state.stepDailyCapMinutes)
                 .put("themeMode", state.themeMode)

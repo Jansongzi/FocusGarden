@@ -196,8 +196,10 @@ public final class KeepAliveService extends Service implements SensorEventListen
     private String notifSignature(FocusState state) {
         String title = state.offlineRunning() ? "自律模式 · 正计时进行中"
                 : state.active() ? "自律模式 · 倒计时进行中"
-                : "松时后台守护中";
-        String body = state.isLayFlat() ? "受限应用额度不限"
+                : FocusService.isConnected() ? "松时后台守护中" : "守护未连接";
+        String body = state.guard.paused() ? "无障碍已关闭 · 自律收益暂停"
+                : !FocusService.isConnected() ? "守护未连接 · 暂时无法拦截应用"
+                : state.isLayFlat() ? "受限应用额度不限"
                 : "受限应用剩余 " + GardenUi.duration(state.creditMs);
         String sub = state.offlineRunning()
                 ? "已持续自律 " + GardenUi.duration(state.offlineElapsed(System.currentTimeMillis()))
@@ -230,8 +232,10 @@ public final class KeepAliveService extends Service implements SensorEventListen
         ensureNotificationChannel();
         String title = state.offlineRunning() ? "自律模式 · 正计时进行中"
                 : state.active() ? "自律模式 · 倒计时进行中"
-                : "松时后台守护中";
-        String body = state.isLayFlat() ? "受限应用额度不限"
+                : FocusService.isConnected() ? "松时后台守护中" : "守护未连接";
+        String body = state.guard.paused() ? "无障碍已关闭 · 自律收益暂停"
+                : !FocusService.isConnected() ? "守护未连接 · 暂时无法拦截应用"
+                : state.isLayFlat() ? "受限应用额度不限"
                 : "受限应用剩余 " + GardenUi.duration(state.creditMs);
         String sub = state.offlineRunning()
                 ? "已持续自律 " + GardenUi.duration(state.offlineElapsed(System.currentTimeMillis()))

@@ -57,8 +57,29 @@ final class GitHubUpdates {
     private static final String KEY_DOWNLOADED_SHA = "downloadedSha";
     private static final String UPDATE_FILE = "focus-garden-update.apk";
 
-    record Asset(String name, URL url, long size, String sha) {}
-    record Release(String version, String notes, List<Asset> assets) {}
+    record Asset(String name, URL url, long size, String sha, long build, URL mirror) {
+        Asset(String name, URL url, long size, String sha) { this(name, url, size, sha, 0, null); }
+    }
+    private static final Pattern BUILD = Pattern.compile("(?im)^Version-Code:[ \\t]*([1-9][0-9]{0,9})[ \\t]*\\r?$");
+    record Release(String version, String notes, List<Asset> assets, String unavailable) {
+        Release(String version, String notes, List<Asset> assets) {
+            this(version, notes, assets, "");
+        }
+        Release {
+            Matcher match = BUILD.matcher(notes);
+            if (match.find()) {
+                long build = Long.parseLong(match.group(1));
+                List<Asset> tagged = new ArrayList<>();
+                for (Asset a : assets) tagged.add(new Asset(a.name, a.url, a.size, a.sha, build, a.mirror));
+                assets = Collections.unmodifiableList(tagged);
+                notes = match.replaceAll("").trim();
+            }
+        }
+        long build() { return assets.isEmpty() ? 0 : assets.get(0).build; }
+        boolean newerThan(String installed, long installedCode) {
+            return build() > 0 ? build() > installedCode : UpdateRules.compare(version, installed) > 0;
+        }
+    }
 
     static PackageInfo installed(Context context) {
         try {
@@ -83,6 +104,11 @@ final class GitHubUpdates {
     }
 
     static File pending(Context context) {
+        String sha = pendingSha(context);
+        if (sha.matches("[a-f0-9]{64}")) {
+            File staged = new File(updatesDir(context), sha + ".apk");
+            if (staged.isFile()) return staged;
+        }
         File persistent = pendingFile(context);
         if (persistent.isFile()) return persistent;
         File legacy = legacyPending(context);
@@ -91,7 +117,7 @@ final class GitHubUpdates {
     }
 
     static Uri installUri(Context context) {
-        return Uri.parse("content://" + context.getPackageName() + ".updates/update.apk");
+        return Uri.parse("content://" + context.getPackageName() + ".updates/update-" + pendingSha(context) + ".apk");
     }
 
     static String repository(Context context) {
@@ -109,15 +135,7 @@ final class GitHubUpdates {
                 || code(archive) <= code(current)) {
             return false;
         }
-        if (current.versionName != null && archive.versionName != null
-                && !current.versionName.isEmpty() && !archive.versionName.isEmpty()) {
-            try {
-                if (UpdateRules.compare(archive.versionName, current.versionName) <= 0) return false;
-            } catch (IllegalArgumentException ignored) {
-                return false;
-            }
-        }
-        return true;
+        return code(archive) == downloaded && !pendingSha(context).isEmpty();
     }
 
     static String pendingVersion(Context context, PackageInfo current) {
@@ -137,38 +155,22 @@ final class GitHubUpdates {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DOWNLOADED_SHA, "");
     }
 
-    static boolean isPendingUpToDate(String installedVersion, String pendingVersion, String releaseVersion) {
-        return isPendingUpToDate(installedVersion, pendingVersion, releaseVersion, "", "");
+    static boolean matchesRelease(String pending, String release, String digest, String expected) {
+        return pending != null && release != null
+                && pending.replaceFirst("^[vV]", "").equals(release.replaceFirst("^[vV]", ""))
+                && expected != null && !expected.isEmpty() && expected.equalsIgnoreCase(digest);
     }
 
-    static boolean isPendingUpToDate(String installedVersion, String pendingVersion, String releaseVersion,
-                                     String pendingSha, String releaseSha) {
-        if (installedVersion == null || pendingVersion == null || releaseVersion == null) return false;
-        if (installedVersion.isEmpty() || pendingVersion.isEmpty() || releaseVersion.isEmpty()) return false;
-        try {
-            if (UpdateRules.compare(pendingVersion, installedVersion) <= 0) return false;
-            if (UpdateRules.compare(pendingVersion, releaseVersion) < 0) return false;
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-        if (releaseSha != null && !releaseSha.isEmpty() && pendingSha != null && !pendingSha.isEmpty()) {
-            return releaseSha.equalsIgnoreCase(pendingSha);
-        }
-        return true;
-    }
-
-    static boolean hasPendingForRelease(Context context, PackageInfo current, String releaseVersion) {
-        return hasPendingForRelease(context, current, releaseVersion, "");
-    }
-
-    static boolean hasPendingForRelease(Context context, PackageInfo current, String releaseVersion, String expectedSha) {
-        return hasPending(context, current)
-                && isPendingUpToDate(current.versionName, pendingVersion(context, current), releaseVersion,
-                pendingSha(context), expectedSha);
+    static boolean hasPendingForRelease(Context context, PackageInfo current, String version, Asset asset) {
+        if (asset == null || !hasPending(context, current)) return false;
+        long stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_DOWNLOADED_CODE, 0);
+        return (asset.build == 0 || stored == asset.build)
+                && matchesRelease(pendingVersion(context, current), version, pendingSha(context), asset.sha);
     }
 
     static void clearPending(Context context) {
         try {
+            Files.deleteIfExists(pending(context).toPath());
             Files.deleteIfExists(pendingFile(context).toPath());
         } catch (IOException ignored) {
         }
@@ -200,33 +202,44 @@ final class GitHubUpdates {
 
     static PackageInfo validatePending(Context context) throws IOException {
         try {
-            return validate(context, pending(context));
+            File file = pending(context);
+            PackageInfo archive = validate(context, file);
+            if (!hasPending(context, installed(context)) || !pendingSha(context).equals(sha256File(file)))
+                throw new IOException("安装包校验失败，请重新下载");
+            return archive;
         } catch (IOException e) {
             clearPending(context);
             throw e;
         }
     }
 
-    static Release latestUpdate(String installedVersion) throws Exception {
-        return latestUpdate(installedVersion, () -> giteeRelease("latest"), () -> latest(DEFAULT_REPOSITORY));
+    static Release latestUpdate() throws Exception {
+        return latestUpdate(() -> giteeRelease("latest"), () -> latest(DEFAULT_REPOSITORY));
     }
 
-    static Release latestUpdate(String installedVersion, Callable<Release> domestic, Callable<Release> github)
-            throws Exception {
-        return trySources(() -> {
-            Release release = domestic.call();
-            int comparison = UpdateRules.compare(release.version, installedVersion);
-            if (comparison < 0) {
-                throw new IOException("国内更新源版本落后");
-            }
-            try {
-                Release alternate = github.call();
-                if (UpdateRules.compare(alternate.version, release.version) > 0) return alternate;
-            } catch (Exception ignored) {
-                // Keep domestic release when GitHub is unavailable.
-            }
-            return release;
-        }, github);
+    static Release latestUpdate(Callable<Release> domestic, Callable<Release> github) throws Exception {
+        Release cn;
+        try {
+            cn = domestic.call();
+        } catch (Exception domesticError) {
+            Release gh = github.call();
+            return new Release(gh.version, gh.notes, gh.assets, "Gitee");
+        }
+        Release gh;
+        try {
+            gh = github.call();
+        } catch (Exception githubError) {
+            return new Release(cn.version, cn.notes, cn.assets, "GitHub");
+        }
+        int order = cn.build() > 0 && gh.build() > 0
+                ? Long.compare(gh.build(), cn.build()) : UpdateRules.compare(gh.version, cn.version);
+        if (order != 0) return order > 0 ? gh : cn;
+        if (cn.assets.size() != 1 || gh.assets.size() != 1 || !cn.version.equals(gh.version)) return gh;
+        Asset a = cn.assets.get(0), b = gh.assets.get(0);
+        if (!a.name.equals(b.name) || a.sha.isEmpty() || !a.sha.equalsIgnoreCase(b.sha)) return gh;
+        // Only these two verified URLs are interchangeable. Never synthesize a mirror URL.
+        Asset mirrored = new Asset(a.name, a.url, a.size, a.sha, Math.max(a.build, b.build), b.url);
+        return new Release(cn.version, cn.notes, Collections.singletonList(mirrored));
     }
 
     static <T> T trySources(Callable<T> domestic, Callable<T> github) throws Exception {
@@ -324,8 +337,6 @@ final class GitHubUpdates {
         try {
             return latestFromWeb(repository);
         } catch (IOException webError) {
-            String msg = webError.getMessage();
-            if ("暂无正式版本".equals(msg) || "暂无可用的正式版本".equals(msg)) throw webError;
             try {
                 return latestFromApi(repository);
             } catch (Exception ignored) {
@@ -363,6 +374,7 @@ final class GitHubUpdates {
 
         List<Asset> assets = githubAssetsFromWeb(repository, version);
 
+        if (assets.isEmpty()) throw new IOException("GitHub 暂无可用安装包");
         String notes = "";
         try {
             String atom = readText(new URL("https://github.com/" + repository + "/releases.atom"),
@@ -482,45 +494,22 @@ final class GitHubUpdates {
     }
 
     static void downloadUpdate(Context context, Asset asset, String release) throws Exception {
-        boolean fromGitee = "gitee.com".equals(asset.url.getHost());
-        if (!asset.name.equals("FocusGarden-" + release + ".apk")) {
+        if (asset.build > 0 && asset.build <= code(installed(context)))
+            throw new IOException("当前版本已安装或版本码更高，请重新检查更新");
+        if ("github.com".equals(asset.url.getHost())) {
             download(context, asset, release, GITHUB_DOWNLOAD_HOSTS);
-            return;
+        } else if (asset.mirror == null) {
+            download(context, asset, release, GITEE_DOWNLOAD_HOSTS);
+        } else {
+            trySources(() -> {
+                download(context, asset, release, GITEE_DOWNLOAD_HOSTS);
+                return null;
+            }, () -> {
+                Asset mirror = new Asset(asset.name, asset.mirror, asset.size, asset.sha, asset.build, null);
+                download(context, mirror, release, GITHUB_DOWNLOAD_HOSTS);
+                return null;
+            });
         }
-        trySources(() -> {
-            Asset domestic = fromGitee ? asset : giteeAsset(release, asset);
-            download(context, domestic, release, GITEE_DOWNLOAD_HOSTS);
-            return null;
-        }, () -> {
-            download(context, fromGitee ? githubAsset(release, asset.name) : asset, release, GITHUB_DOWNLOAD_HOSTS);
-            return null;
-        });
-    }
-
-    private static Asset giteeAsset(String version, Asset github) throws Exception {
-        if (!github.sha.isEmpty()) {
-            return new Asset(github.name, giteeDownloadUrl(version, github.name), github.size, github.sha);
-        }
-        Release gitee = giteeRelease("tags/" + version);
-        if (!version.equals(gitee.version)) throw new IOException("国内更新源版本不匹配");
-        return gitee.assets.get(0);
-    }
-
-    private static Asset githubAsset(String release, String name) throws Exception {
-        try {
-            return findAsset(githubAssetsFromWeb(DEFAULT_REPOSITORY, release), name);
-        } catch (Exception webError) {
-            Release github = githubReleaseFromApi(DEFAULT_REPOSITORY, "tags/" + release);
-            if (!release.equals(github.version)) throw new IOException("GitHub 备用源版本不匹配");
-            return findAsset(github.assets, name);
-        }
-    }
-
-    private static Asset findAsset(List<Asset> assets, String name) throws IOException {
-        for (Asset asset : assets) {
-            if (name.equals(asset.name)) return asset;
-        }
-        throw new IOException("GitHub 备用源暂无同版本安装包");
     }
 
     private static void download(Context context, Asset asset, String release, Set<String> hosts) throws Exception {
@@ -536,7 +525,7 @@ final class GitHubUpdates {
             } finally {
                 connection.disconnect();
             }
-            stage(context, temp, release);
+            stage(context, temp, release, asset.build);
         } finally {
             Files.deleteIfExists(temp.toPath());
         }
@@ -566,17 +555,18 @@ final class GitHubUpdates {
         }
     }
 
-    static void stage(Context context, File apk, String release) throws Exception {
+    static void stage(Context context, File apk, String release, long expectedCode) throws Exception {
         PackageInfo archive = validate(context, apk);
+        if (expectedCode > 0 && code(archive) != expectedCode) throw new IOException("安装包版本码与发布信息不一致");
         if (UpdateRules.compare(archive.versionName, release) != 0) throw new IOException("安装包版本与发布标签不一致");
         String sha = sha256File(apk);
-        File target = pendingFile(context);
+        File previous = pending(context);
+        File target = new File(updatesDir(context), sha + ".apk");
         try {
             Files.move(apk.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException ignored) {
             Files.move(apk.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
-        Files.deleteIfExists(legacyPending(context).toPath());
         String downloadedVersion = archive.versionName == null || archive.versionName.isEmpty()
                 ? release : archive.versionName;
         boolean saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -584,11 +574,19 @@ final class GitHubUpdates {
                 .putString(KEY_DOWNLOADED_VERSION, downloadedVersion)
                 .putString(KEY_DOWNLOADED_SHA, sha)
                 .commit();
-        if (!saved) throw new IOException("无法保存下载状态");
+        if (!saved) {
+            clearPending(context);
+            throw new IOException("无法保存下载状态");
+        }
+        if (!previous.equals(target)) previous.delete();
+        pendingFile(context).delete();
+        legacyPending(context).delete();
     }
 
-    private static String sha256File(File file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    private static String sha256File(File file) throws IOException {
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
         try (InputStream in = Files.newInputStream(file.toPath())) {
             byte[] buf = new byte[32768];
             int len;
@@ -605,16 +603,9 @@ final class GitHubUpdates {
         }
         Set<Signature> expected = signers(current);
         if (expected.isEmpty() || !expected.equals(signers(archive))) throw new IOException("安装包签名与当前版本不同");
-        if (code(archive) <= code(current)) throw new IOException("本地安装包与当前版本相同或更低，已自动清理");
-        if (current.versionName != null && archive.versionName != null
-                && !current.versionName.isEmpty() && !archive.versionName.isEmpty()) {
-            try {
-                if (UpdateRules.compare(archive.versionName, current.versionName) <= 0) {
-                    throw new IOException("本地安装包版本号与当前版本相同或更低，已自动清理");
-                }
-            } catch (IllegalArgumentException ignored) {
-                throw new IOException("本地安装包版本号格式异常，已自动清理");
-            }
+        if (code(archive) <= code(current)) {
+            throw new IOException("安装包未升级，请重新检查更新。当前 v" + current.versionName + " (" + code(current)
+                    + ")，下载 v" + archive.versionName + " (" + code(archive) + ")");
         }
         if (archive.applicationInfo != null && archive.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT) {
             throw new IOException("此版本需要更新的 Android 系统");
@@ -626,7 +617,7 @@ final class GitHubUpdates {
         return Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
     }
 
-    private static long code(PackageInfo info) {
+    static long code(PackageInfo info) {
         return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
     }
 
@@ -658,6 +649,8 @@ final class GitHubUpdates {
     private static HttpsURLConnection openSingle(URL url, Set<String> hosts, boolean api) throws IOException {
         if (!validHost(url, hosts)) throw new IOException("更新地址无效");
         HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
+        c.setUseCaches(false);
+        c.setRequestProperty("Cache-Control", "no-cache");
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(GITEE_DOWNLOAD_HOSTS.contains(url.getHost()) ? 5000 : 12000);
         c.setReadTimeout(url.getPath().startsWith("/api/v5/") ? 6000 : 16000);

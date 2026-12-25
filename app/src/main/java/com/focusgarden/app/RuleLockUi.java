@@ -599,8 +599,17 @@ final class RuleLockUi {
                     });
                     customB.setOnClickListener(v -> {
                         tapHaptic(v);
-                        FocusSheets.askNumberSheet(activity, "自定义延长天数", "1 到 89 天", perItemDelta[0],
-                                1, RuleLock.MAX_DAYS - 1, value -> {
+                        long checkNow = System.currentTimeMillis();
+                        int maxAllowed = RuleLock.MAX_DAYS - 1;
+                        if (!picked.isEmpty()) {
+                            for (RuleLock.Item it : picked) {
+                                maxAllowed = Math.min(maxAllowed, lock.remainingExtendableDays(it, checkNow));
+                            }
+                        }
+                        maxAllowed = Math.max(1, Math.min(RuleLock.MAX_DAYS - 1, maxAllowed));
+                        int initVal = Math.max(1, Math.min(maxAllowed, perItemDelta[0]));
+                        FocusSheets.askNumberSheet(activity, "自定义延长天数", "1 到 " + maxAllowed + " 天", initVal,
+                                1, maxAllowed, value -> {
                                     perItemDelta[0] = value;
                                     refresh.run();
                                 });

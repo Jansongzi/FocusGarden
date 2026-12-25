@@ -999,7 +999,7 @@ final class FocusStateCheck {
         // Daytime and cross-midnight schedules work with arbitrary minutes.
         for (boolean overnight : new boolean[]{false, true}) {
             var custom = new FocusState();
-            int rewardMinutes = overnight ? 45 : 15;
+            int rewardMinutes = overnight ? 30 : 15;
             custom.earlySleepRewardMinutes = rewardMinutes;
             custom.sleepStart = overnight ? 23 * 60 + 57 : 8 * 60 + 13;
             custom.sleepEnd = overnight ? 6 * 60 + 43 : 15 * 60 + 47;
@@ -1043,21 +1043,94 @@ final class FocusStateCheck {
         equal(false, lockExit.hasPendingEarlySleepReward(at("2026-11-28T07:05:00Z"), UTC));
 
         var sleepFail = new FocusState();
-        sleepFail.sleepStart = 1380;
-        sleepFail.sleepEnd = 420;
+        sleepFail.sleepStart = 22 * 60 + 30;
+        sleepFail.sleepEnd = 7 * 60;
         sleepFail.creditMs = 40 * MINUTE;
-        sleepFail.enableBedtime(at("2026-11-27T22:00:00Z"), UTC);
-        equal(true, sleepFail.delayActiveSleepLock(1435, 420, at("2026-11-27T23:30:00Z"), UTC)); // push start to 23:55
+        sleepFail.enableBedtime(at("2026-11-27T21:00:00Z"), UTC);
+        // Delay past 23:30 or not after current minute must be rejected without charging 35m.
+        equal(false, sleepFail.delayActiveSleepLock(23 * 60 + 55, 7 * 60, at("2026-11-27T22:45:00Z"), UTC));
+        equal(false, sleepFail.delayActiveSleepLock(22 * 60 + 30, 7 * 60, at("2026-11-27T22:45:00Z"), UTC));
+        equal(false, sleepFail.delayActiveSleepLock(23 * 60 + 30, 7 * 60, at("2026-11-28T00:30:00Z"), UTC));
+        equal(40 * MINUTE, sleepFail.creditMs);
+        // Valid delay within 20:00-23:30 and strictly after current local minute succeeds.
+        equal(true, sleepFail.delayActiveSleepLock(23 * 60 + 30, 7 * 60, at("2026-11-27T22:45:00Z"), UTC));
         equal(5 * MINUTE, sleepFail.creditMs);
-        equal(1435, sleepFail.sleepStart);
-        equal(false, sleepFail.isSleepLocked(at("2026-11-27T23:31:00Z"), UTC));
+        equal(23 * 60 + 30, sleepFail.sleepStart);
+        equal(false, sleepFail.isSleepLocked(at("2026-11-27T22:46:00Z"), UTC));
         equal(true, sleepFail.earlySleepFailedOn(LocalDate.parse("2026-11-27")));
         equal(false, sleepFail.hasPendingEarlySleepReward(at("2026-11-28T07:05:00Z"), UTC));
         // Next clean overnight cycle completes properly
         equal(true, sleepFail.evaluateEarlySleep(at("2026-11-29T07:05:00Z"), UTC));
         equal(true, sleepFail.hasPendingEarlySleepReward(at("2026-11-29T07:05:00Z"), UTC));
 
+        // Pending early sleep reward is locked in at completion and cannot be raised before claiming.
+        var lockReward = new FocusState();
+        lockReward.sleepStart = 23 * 60;
+        lockReward.sleepEnd = 7 * 60;
+        lockReward.setEarlySleepRewardMinutes(15);
+        lockReward.enableBedtime(at("2026-11-24T22:00:00Z"), UTC);
+        equal(true, lockReward.evaluateEarlySleep(at("2026-11-25T07:00:00Z"), UTC));
+        lockReward.setEarlySleepRewardMinutes(30);
+        equal(15, lockReward.pendingEarlySleepRewardMinutes());
+        equal(15 * MINUTE, lockReward.redeemSummary(at("2026-11-25T07:05:00Z"), UTC).sleepMs());
+        equal(15 * MINUTE, lockReward.claimPendingEarlySleep(at("2026-11-25T07:05:00Z"), UTC));
+        equal(0, lockReward.earlySleepPendingRewardMinutes);
+
+        // Full sleep schedule normalization & bounds tests.
+        int[] n1 = FocusState.normalizeSleepSchedule(1435, 300);
+        equal(23 * 60 + 30, n1[0]);
+        equal(5 * 60 + 30, n1[1]);
+        int[] n2 = FocusState.normalizeSleepSchedule(15 * 60, 10 * 60);
+        equal(20 * 60, n2[0]);
+        equal(6 * 60, n2[1]);
+        int[] n3 = FocusState.normalizeSleepSchedule(30, 420);
+        equal(23 * 60 + 30, n3[0]);
+        equal(7 * 60, n3[1]);
+
+        // Abstinence reward cap (30m), Todo reward cap (10m) & future date guard, daily cap / step normalizers.
+        var clampedAbs = new FocusState.Abstinence("ca", "test", noon, 24, 120, 0, 0, 0L, false, "", 0.0, 0);
+        equal(30, clampedAbs.rewardMinutes);
+        var capState = new FocusState();
+        capState.addAbstinence("ca2", "test2", noon, 24, 10);
+        capState.updateAbstinenceMinutes("ca2", "test2", noon, 24 * 60, 90, "", 0.0, 0, null, noon, false, "");
+        equal(30, capState.abstinences.get("ca2").rewardMinutes);
+        var clampedTodo = new FocusState.Todo("ct", "todo", 50, true, false, "2026-11-22", "2026-11-22", noon - 4L * 60 * MINUTE);
+        equal(10, clampedTodo.rewardMinutes);
+        clampedTodo.scheduledDate = "2026-11-23";
+        capState.todos.put("ct", clampedTodo);
+        equal(0L, capState.pendingTodoRewardMs(noon, LocalDate.parse("2026-11-22")));
+        equal(0L, capState.claimTodos(noon, UTC));
+        equal(30, FocusState.clampDailyCap(120, FocusState.MAX_TODO_DAILY_CAP_MINUTES));
+        equal(5, FocusState.clampDailyCap(1, FocusState.MAX_DAILY_CAP_MINUTES));
+        equal(120, FocusState.clampDailyCap(200, FocusState.MAX_DAILY_CAP_MINUTES));
+        equal(1000, FocusState.normalizeStepsPerReward(1000));
+        equal(2000, FocusState.normalizeStepsPerReward(500));
+        equal(10, FocusState.normalizeStepRewardMinutes(10));
+        equal(5, FocusState.normalizeStepRewardMinutes(99));
+
         // Sleep schedule range bounds (20:00-23:30 / 05:00-08:30) & 6-10h validation
+        equal(15, FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES);
+        equal(30, FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES);
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(23 * 60 + 30));
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(23 * 60 + 31));
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(23 * 60 + 55));
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(0));
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(30));
+        equal(23 * 60 + 30, FocusState.rollbackLateSleepStart(2 * 60));
+        equal(20 * 60, FocusState.rollbackLateSleepStart(20 * 60));
+        equal(22 * 60, FocusState.rollbackLateSleepStart(22 * 60));
+        equal(23 * 60 + 30, FocusState.clampSleepStart(30));
+        equal(20 * 60, FocusState.clampSleepStart(19 * 60));
+        var lateReset1 = new FocusState();
+        lateReset1.lastResetDate = "2026-11-27";
+        lateReset1.sleepStart = 23 * 60 + 55;
+        lateReset1.syncResetDay(at("2026-11-28T04:00:00Z"), UTC);
+        equal(23 * 60 + 30, lateReset1.sleepStart);
+        var lateReset2 = new FocusState();
+        lateReset2.lastResetDate = "2026-11-27";
+        lateReset2.sleepStart = 30;
+        lateReset2.syncResetDay(at("2026-11-28T04:00:00Z"), UTC);
+        equal(23 * 60 + 30, lateReset2.sleepStart);
         equal(true, FocusState.isValidSleepStart(20 * 60));
         equal(true, FocusState.isValidSleepStart(21 * 60));
         equal(true, FocusState.isValidSleepStart(23 * 60 + 30));
@@ -1070,8 +1143,12 @@ final class FocusStateCheck {
         equal(false, FocusState.isValidSleepEnd(8 * 60 + 31));
         equal(FocusState.SleepScheduleIssue.START_OUT_OF_RANGE, FocusState.sleepScheduleIssue(23 * 60 + 40, 7 * 60));
         equal(FocusState.SleepScheduleIssue.END_OUT_OF_RANGE, FocusState.sleepScheduleIssue(22 * 60, 9 * 60));
-        equal(FocusState.SleepScheduleIssue.NONE, FocusState.sleepDelayIssue(23 * 60 + 55, 7 * 60));
+        equal(FocusState.SleepScheduleIssue.START_OUT_OF_RANGE, FocusState.sleepDelayIssue(23 * 60 + 55, 7 * 60));
         equal(FocusState.SleepScheduleIssue.START_OUT_OF_RANGE, FocusState.sleepDelayIssue(19 * 60, 5 * 60));
+        equal(FocusState.SleepScheduleIssue.NOT_AFTER_NOW,
+                FocusState.sleepDelayIssue(22 * 60 + 30, 7 * 60, at("2026-11-27T22:45:00Z"), UTC));
+        equal(FocusState.SleepScheduleIssue.NOT_AFTER_NOW,
+                FocusState.sleepDelayIssue(23 * 60 + 30, 7 * 60, at("2026-11-28T00:30:00Z"), UTC));
         equal(600, FocusState.sleepDurationMinutes(21 * 60, 7 * 60));
         equal(true, FocusState.isValidSleepDuration(21 * 60, 7 * 60));
         equal(601, FocusState.sleepDurationMinutes(21 * 60, 7 * 60 + 1));

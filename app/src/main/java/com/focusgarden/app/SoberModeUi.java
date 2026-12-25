@@ -373,6 +373,8 @@ final class SoberModeUi {
     static final class Timer extends Dialog {
         private final TimerScene scene;
         private final TextView clock;
+        private final TextView modeTitle;
+        private final LinearLayout lockBadge;
         private final LinearLayout appsHost;
         private final Map<String, String> apps;
         private int lastAppTitleColor;
@@ -385,8 +387,10 @@ final class SoberModeUi {
 
             LinearLayout header = row(activity);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            weight(header, scene.trackPrimary(text(activity, "目的模式", 24, TimerScene.TITLE, true)));
-            header.addView(scene.lockStatus("锁机中"));
+            modeTitle = scene.trackPrimary(text(activity, "目的模式", 24, TimerScene.TITLE, true));
+            weight(header, modeTitle);
+            lockBadge = scene.lockStatus("锁机中");
+            header.addView(lockBadge);
             scene.layout.addView(header);
             scene.attachHeaderAnchor(header);
 
@@ -453,6 +457,9 @@ final class SoberModeUi {
         void update(long remaining) {
             scene.refreshTime();
             scene.backdrop.setModeState(true, false, 0L);
+            boolean connected = FocusService.isConnected();
+            lockBadge.setVisibility(connected ? View.VISIBLE : View.GONE);
+            MainActivity.setTextIfChanged(modeTitle, connected ? "目的模式" : "目的模式 · 守护未连接");
             MainActivity.setTextIfChanged(clock, clockText(remaining));
         }
     }

@@ -2970,8 +2970,9 @@ public final class MainActivity extends Activity implements SensorEventListener 
         boolean failed = state.earlySleepFailedOn(today);
         int streak = state.earlySleepStreak(today);
 
+        int shownReward = pendingReward ? state.pendingEarlySleepRewardMinutes() : state.earlySleepRewardMinutes;
         String subTxt = failed ? "今日挑战失败 · 连续 " + streak + " 天"
-                : pendingReward ? "昨晚达标 · 待领 +" + state.earlySleepRewardMinutes + "分"
+                : pendingReward ? "昨晚达标 · 待领 +" + shownReward + "分"
                 : "连续早睡 " + streak + " 天";
         TextView sub = text(this, subTxt, 12, MUTED, false);
         final RedeemUi.Pressable3DButton[] btnRef = new RedeemUi.Pressable3DButton[1];
@@ -2982,7 +2983,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         LinearLayout topInfo = row(this);
         weight(topInfo, titleWithInfo(this, "早睡打卡与锁机", 14, INK,
                 "早睡挑战", "到点全屏锁机，坚持整夜后次日手动领奖；中途退出或改期耗 35 分且判失败。"));
-        TextView sleepTopSt = text(this, pendingReward ? "待领 +" + state.earlySleepRewardMinutes + "分"
+        TextView sleepTopSt = text(this, pendingReward ? "待领 +" + shownReward + "分"
                 : (done ? "已领 +" + state.earlySleepRewardMinutes + "分" : "达标 +" + state.earlySleepRewardMinutes + "分"),
                 12, pendingReward ? GREEN : MUTED, pendingReward);
         sleepTopSt.setSingleLine(true);
@@ -4254,8 +4255,60 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
     }
 
+    private LinearLayout guardSummary(long now) {
+        ZoneId zone = ZoneId.systemDefault();
+        long start = FocusState.logicDayStartMs(FocusState.logicDate(now, zone), zone);
+        GuardHistory guard = state.guard;
+        var summary = guard.summary(start, now);
+        String ratio = summary.observed() == 0 ? "—" : String.format(Locale.ROOT, "%.1f%%",
+                100.0 * summary.connected() / summary.observed());
+        LinearLayout card = column(this);
+        card.setPadding(dp(this, 16), dp(this, 14), dp(this, 16), dp(this, 14));
+        card.setBackground(touchCard(this, CARD, BORDER, 18));
+        LinearLayout head = row(this);
+        weight(head, text(this, "今日守护完整率", 15, INK, true));
+        head.addView(text(this, ratio, 17, BLUE, true));
+        space(head, 6);
+        head.addView(iconView(this, R.drawable.ic_chevron_right, 16, MUTED));
+        card.addView(head);
+        gap(card, 6);
+        card.addView(text(this, "已观测 " + duration(summary.observed()) + " · 中断 "
+                + summary.interruptions() + " 次 · " + duration(summary.interrupted()), 13, MUTED, false));
+        card.setOnClickListener(v -> {
+            LinearLayout list = column(this);
+            list.addView(text(this, "每日 04:00 起，按已连接时长占可确认时长的比例统计。未运行、休眠漏采和状态不明的时间不参与计算。系统无法确认是谁关闭了开关。", 14, INK_SUB, false));
+            gap(list, 10);
+            list.addView(text(this, guard.strict ? "严格守护模式已开启" : "严格守护模式已关闭", 14, BLUE, true));
+            list.addView(text(this, "今日确认超过宽限期的时长 " + duration(summary.excluded()), 13, MUTED, false));
+            int rows = 0;
+            for (int i = guard.spans.size() - 1; i >= 0 && rows < 50; i--) {
+                var span = guard.spans.get(i);
+                if (span.status() == GuardHistory.Status.CONNECTED) continue;
+                String label = span.status() == GuardHistory.Status.OFF
+                        ? "无障碍开关关闭" : "权限仍开启，服务断开";
+                String from = Instant.ofEpochMilli(span.start()).atZone(zone).format(GUARD_TIME);
+                String to = Instant.ofEpochMilli(span.end()).atZone(zone).format(GUARD_TIME);
+                gap(list, 14);
+                list.addView(text(this, label + " · " + duration(span.end() - span.start()), 14, INK, true));
+                list.addView(text(this, from + " – " + to, 12, MUTED, false));
+                list.addView(text(this, span.excludedFrom() > 0
+                        ? "严格模式生效 " + duration(span.end() - span.excludedFrom()) : "未影响收益", 12, MUTED, false));
+                rows++;
+            }
+            if (rows == 0) list.addView(text(this, "暂无守护中断记录", 14, MUTED, false));
+            bottomSheet(this, "守护中断记录", "最近 31 天 · 最多显示 50 条", list);
+        });
+        return card;
+    }
+
+    private static final DateTimeFormatter GUARD_TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.ROOT);
+
     private void insightsStats(LinearLayout target, LocalDate today, FocusState data) {
         long now = System.currentTimeMillis();
+        if (data == state) {
+            target.addView(guardSummary(now));
+            gap(target, 12);
+        }
         DisciplineInsights.populate(this, target, data, today, now, disciplinePeriod, customDisciplineRange, period -> {
             if (disciplinePeriod == period) return;
             trendIndex = -1;

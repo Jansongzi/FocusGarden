@@ -230,6 +230,13 @@ final class FocusSheets {
         int[] lastAppTitleColor = {0};
         int[] lastModeTab = {-1};
         boolean[] showedActiveTimer = {false};
+        Dialog[] allAppsDialog = {null};
+        dialog.setOnDismissListener(d -> {
+            if (allAppsDialog[0] != null && allAppsDialog[0].isShowing()) {
+                allAppsDialog[0].dismiss();
+            }
+            allAppsDialog[0] = null;
+        });
 
         Runnable[] rebuildSetup = new Runnable[1];
         Runnable applyPaletteToControls = () -> {
@@ -261,6 +268,10 @@ final class FocusSheets {
             boolean activeOffline = state.offlineActive();
             boolean active = activeCountdown || activeOffline;
             if (showedActiveTimer[0] && !active) {
+                if (allAppsDialog[0] != null && allAppsDialog[0].isShowing()) {
+                    allAppsDialog[0].dismiss();
+                }
+                allAppsDialog[0] = null;
                 dialog.dismiss();
                 return;
             }
@@ -280,7 +291,7 @@ final class FocusSheets {
             idleTools.setVisibility(active ? View.GONE : View.VISIBLE);
             scene.refreshHeaderAnchor();
             idleBtns.setVisibility(active ? View.GONE : View.VISIBLE);
-            lockStatus.setVisibility(locked ? View.VISIBLE : View.GONE);
+            lockStatus.setVisibility(locked && FocusService.isConnected() ? View.VISIBLE : View.GONE);
             runningCol.setVisibility(active ? View.VISIBLE : View.GONE);
             runningBtns.setVisibility(activeOffline ? View.VISIBLE : View.GONE);
             countdownLock.setVisibility(activeCountdown ? View.VISIBLE : View.GONE);
@@ -304,8 +315,8 @@ final class FocusSheets {
                     displayedApps.putAll(apps);
                     learningArea.removeAllViews();
                     gap(learningArea, 10);
-                    learningArea.addView(TimerScene.appShortcuts(activity, apps, label, "暂未添加学习应用",
-                            pal.textPrimary, pal.textSecondary, pkg -> {
+                    Map<String, String> appsSnapshot = new LinkedHashMap<>(apps);
+                    Consumer<String> launchLearningApp = pkg -> {
                         Intent launch = activity.getPackageManager().getLaunchIntentForPackage(pkg);
                         if (launch != null) {
                             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -313,7 +324,11 @@ final class FocusSheets {
                         } else {
                             Toast.makeText(activity, "该学习应用已不可用", Toast.LENGTH_SHORT).show();
                         }
-                    }), -1, -2);
+                    };
+                    learningArea.addView(TimerScene.appShortcuts(activity, appsSnapshot, label, "暂未添加学习应用",
+                            pal.textPrimary, pal.textSecondary, pal.controlFill, pal.controlStroke, 4,
+                            () -> showAllLearningAppsDialog(activity, appsSnapshot, allAppsDialog, launchLearningApp),
+                            launchLearningApp), -1, -2);
                 }
             }
 
@@ -353,6 +368,10 @@ final class FocusSheets {
                 MainActivity.setTextIfChanged(detail, activeCountdown && !locked ? "休息中" : "");
                 MainActivity.setTextIfChanged(startBtn, "开启自律倒计时");
                 claimOfflineBtn.setVisibility(View.GONE);
+            }
+            if (locked && !FocusService.isConnected()) {
+                MainActivity.setTextIfChanged(detail, state.guard.paused()
+                        ? "无障碍已关闭 · 自律收益暂停" : "守护未连接 · 暂时无法拦截应用");
             }
         };
 
@@ -451,6 +470,56 @@ final class FocusSheets {
         refresh.run();
         scene.show(dialog);
         return new FocusTimer(dialog, refresh);
+    }
+
+    private static void showAllLearningAppsDialog(Activity activity, Map<String, String> apps,
+                                                  Dialog[] dialogRef, Consumer<String> onLaunch) {
+        if (dialogRef[0] != null && dialogRef[0].isShowing()) {
+            dialogRef[0].dismiss();
+        }
+        LinearLayout grid = column(activity);
+        int cols = 4;
+        int colIdx = 0;
+        LinearLayout currentRow = null;
+        for (var entry : apps.entrySet()) {
+            if (colIdx == 0) {
+                if (currentRow != null) gap(grid, 10);
+                currentRow = row(activity);
+                currentRow.setGravity(Gravity.TOP);
+                grid.addView(currentRow, -1, -2);
+            }
+            String pkg = entry.getKey();
+            String appName = entry.getValue();
+            LinearLayout tile = column(activity);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setBackground(touch(activity, android.graphics.Color.TRANSPARENT, 12));
+            tile.setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), dp(activity, 6));
+            tile.addView(appIcon(activity, pkg, 48, 13));
+            gap(tile, 6);
+            TextView title = text(activity, appName, 12, INK, false);
+            title.setGravity(Gravity.CENTER);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(title, -1, -2);
+            TimerScene.markButton(tile, "打开" + appName);
+            tile.setOnClickListener(v -> {
+                tapHaptic(v);
+                if (dialogRef[0] != null && dialogRef[0].isShowing()) {
+                    dialogRef[0].dismiss();
+                }
+                onLaunch.accept(pkg);
+            });
+            currentRow.addView(tile, new LinearLayout.LayoutParams(0, -2, 1f));
+            colIdx = (colIdx + 1) % cols;
+        }
+        if (currentRow != null && colIdx > 0) {
+            for (int i = colIdx; i < cols; i++) {
+                currentRow.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+        }
+        dialogRef[0] = cardDialog(activity, R.drawable.ic_tile, BLUE_SOFT, BLUE,
+                "全部正向应用", "点击图标直接打开", grid, null, "关闭", false, true, null);
     }
 
     private static TextView durationOption(Context context, String title, boolean selected, OrchardLockTime.Palette pal) {
@@ -661,6 +730,26 @@ final class FocusSheets {
             addLine(guardList);
 
             protection.removeAllViews();
+            protection.addView(toggleGuardRow(activity, "严格守护模式", "严格守护模式",
+                    "关闭无障碍持续 60 秒后，暂停新增自律收益。恢复后继续计入，不补发中断时段。早睡期间中断则本轮无奖励，当日不再累计宝箱进度。系统断连或状态不明不扣收益。已获得的奖励不变。",
+                    state.guard.strict, (sw, on) -> {
+                        long at = System.currentTimeMillis();
+                        if (on && !FocusService.isConnected()) {
+                            sw.setChecked(false, false);
+                            Toast.makeText(activity, "请先连接无障碍服务", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (!on && (state.offlineActive() || state.active() || state.soberActive(at)
+                                || state.isSleepLocked(at, ZoneId.systemDefault()))) {
+                            sw.setChecked(true, false);
+                            Toast.makeText(activity, "请在本轮计时或锁机结束后关闭", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        state.guard.strict = on;
+                        FocusStore.get(activity).sampleGuard();
+                        onChanged.run();
+                    }));
+            addLine(protection);
             // Toggle: Device Admin
             protection.addView(toggleGuardRow(activity, "防冲动卸载",
                     "防卸载保护", "需先取消设备管理器授权才可卸载。", adminOk, (sw, on) -> {
@@ -979,7 +1068,12 @@ final class FocusSheets {
             LocalDate min = FocusState.today().plusDays(1);
             LocalDate current = scheduled[0].isBefore(min) ? min : scheduled[0];
             DatePickerDialog picker = new DatePickerDialog(activity, (view, year, month, day) -> {
-                scheduled[0] = LocalDate.of(year, month + 1, day);
+                LocalDate picked = LocalDate.of(year, month + 1, day);
+                if (!picked.isAfter(FocusState.today())) {
+                    Toast.makeText(activity, "待办最早可设为下一个重置日", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                scheduled[0] = picked;
                 dateBtn.setText("待办日期 · " + scheduled[0]);
             }, current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth());
             picker.getDatePicker().setMinDate(min.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
@@ -1355,15 +1449,11 @@ final class FocusSheets {
         Runnable[] rebuildRewards = new Runnable[1];
         rebuildRewards[0] = () -> {
             rewardOptions.removeAllViews();
-            LinearLayout lowerRewards = row(activity);
-            rewardOptions.addView(lowerRewards, -1, -2);
-            gap(rewardOptions, 8);
-            LinearLayout higherRewards = row(activity);
-            rewardOptions.addView(higherRewards, -1, -2);
+            LinearLayout rewardRow = row(activity);
+            rewardOptions.addView(rewardRow, -1, -2);
             for (int minutes = FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES;
                     minutes <= FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES; minutes += 5) {
                 int mins = minutes;
-                LinearLayout rewardRow = mins <= 30 ? lowerRewards : higherRewards;
                 if (rewardRow.getChildCount() > 0) space(rewardRow, 8);
                 boolean active = state.earlySleepRewardMinutes == mins;
                 TextView c = pillButton(activity, "+" + mins + "分", active ? BLUE_SOFT : SURFACE_SUBTLE,
@@ -1379,7 +1469,7 @@ final class FocusSheets {
                             "早睡奖励从 " + state.earlySleepRewardMinutes + " 分钟改为 " + mins + " 分钟",
                             cost, forcePaid, () -> !RuleLockUi.rejectIfLocked(activity, state, RuleLock.Item.EARLY_SLEEP),
                             () -> {
-                                state.earlySleepRewardMinutes = mins;
+                                state.setEarlySleepRewardMinutes(mins);
                                 onChanged.run();
                                 rebuildRewards[0].run();
                                 if (refreshClaim[0] != null) refreshClaim[0].run();
@@ -1439,7 +1529,7 @@ final class FocusSheets {
                 manualClaimBtn.setVisibility(View.VISIBLE);
                 manualClaimBtn.setText(layFlat
                         ? "躺平中暂不可领"
-                        : "领取早睡奖励 (+" + state.earlySleepRewardMinutes + " 分钟)");
+                        : "领取早睡奖励 (+" + state.pendingEarlySleepRewardMinutes() + " 分钟)");
                 manualClaimBtn.setBackground(layFlat
                         ? shape(activity, BLUE_DISABLED_BG, 14) : touch(activity, BLUE, 14));
                 manualClaimBtn.setTextColor(layFlat ? BLUE_DISABLED_TEXT : ON_ACCENT);
@@ -1532,6 +1622,10 @@ final class FocusSheets {
                 }
                 case INVALID -> {
                     hint.setText("请选择不同的入睡和起床时间");
+                    hint.setTextColor(RED);
+                }
+                case NOT_AFTER_NOW -> {
+                    hint.setText("延后的入睡时间需晚于当前时间且不超过 23:30");
                     hint.setTextColor(RED);
                 }
             }
@@ -2361,12 +2455,25 @@ final class FocusSheets {
             }
             if (durationFields.getVisibility() == View.VISIBLE) {
                 int[] amount = new int[values.length];
+                boolean parseOk = true;
                 for (int i = 0; i < values.length; i++) {
                     String raw = values[i].getText().toString().trim();
-                    amount[i] = raw.isEmpty() ? 0 : Integer.parseInt(raw);
+                    try {
+                        amount[i] = raw.isEmpty() ? 0 : Integer.parseInt(raw);
+                    } catch (NumberFormatException e) {
+                        parseOk = false;
+                        break;
+                    }
+                }
+                if (!parseOk || amount[0] < 0 || amount[1] < 0 || amount[2] < 0
+                        || amount[1] > 23 || amount[2] > 59) {
+                    OnboardingUi.showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
+                            "请检查目标时长", "支持 1 小时至 365 天，小时填 0–23，分钟填 0–59。",
+                            null, "知道啦", null);
+                    return;
                 }
                 int minutes = (amount[0] * 24 + amount[1]) * 60 + amount[2];
-                if (amount[1] > 23 || amount[2] > 59 || minutes < 60 || minutes > 8760 * 60) {
+                if (minutes < 60 || minutes > 8760 * 60) {
                     OnboardingUi.showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
                             "请检查目标时长", "支持 1 小时至 365 天，小时填 0–23，分钟填 0–59。",
                             null, "知道啦", null);
@@ -3071,8 +3178,8 @@ final class FocusSheets {
 
             capsWrap.removeAllViews();
             capsWrap.addView(rateRow(activity, "待办每日上限", null,
-                    state.todoDailyCapMinutes + " 分", () -> askNumberSheet(activity, "待办每日上限（分钟）", "5 到 120 分钟",
-                            state.todoDailyCapMinutes, 5, 120, n -> {
+                    state.todoDailyCapMinutes + " 分", () -> askNumberSheet(activity, "待办每日上限（分钟）", "5 到 30 分钟",
+                            state.todoDailyCapMinutes, FocusState.MIN_DAILY_CAP_MINUTES, FocusState.MAX_TODO_DAILY_CAP_MINUTES, n -> {
                                 int cost = state.dailyCapChangeCostMinutes(state.todoDailyCapMinutes, n);
                                 confirmPaidChange(activity, state, "cap_todo", "调整待办每日上限",
                                         "待办每日上限由 " + state.todoDailyCapMinutes + " 分改为 " + n + " 分", cost, false,

@@ -600,6 +600,8 @@ final class OnboardingUi {
                     "休息时间有点长啦", "睡眠时段最长 10 小时，试试调整入睡或起床时间。", null, "知道啦", null);
             case INVALID -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
                     "请重新选个作息吧", "请选择不同的入睡和起床时间。跨午夜时，会在次日解锁。", null, "知道啦", null);
+            case NOT_AFTER_NOW -> showMascotPrompt(activity, R.drawable.dialog_mascot_sleep_pause,
+                    "无法延后到该时间", "延后的入睡时间需晚于当前时间且不超过 23:30；若已过 23:30，请使用「主动退出」。", null, "知道啦", null);
             case NONE -> { }
         }
     }

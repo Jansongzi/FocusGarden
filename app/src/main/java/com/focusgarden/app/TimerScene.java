@@ -335,6 +335,60 @@ final class TimerScene {
         return section;
     }
 
+    static LinearLayout appShortcuts(Context context, Map<String, String> packages, String label, String empty,
+                                     int titleColor, int labelColor, int expandBg, int expandStroke,
+                                     int maxVisible, Runnable onExpand, Consumer<String> onLaunch) {
+        if (onExpand == null || maxVisible <= 0 || packages.size() <= maxVisible) {
+            return appShortcuts(context, packages, label, empty, titleColor, labelColor, onLaunch);
+        }
+        LinearLayout section = column(context);
+        TextView header = caption(context, label, 14);
+        header.setTextColor(titleColor);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        section.addView(header, -1, -2);
+        gap(section, 10);
+
+        LinearLayout strip = row(context);
+        strip.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        int shown = 0;
+        for (var entry : packages.entrySet()) {
+            if (shown >= maxVisible) break;
+            LinearLayout tile = buildAppTile(context, entry.getKey(), entry.getValue(), labelColor, onLaunch);
+            strip.addView(tile, new LinearLayout.LayoutParams(0, -2, 1f));
+            shown++;
+        }
+        LinearLayout expandTile = buildExpandTile(context, titleColor, labelColor, expandBg, expandStroke, onExpand);
+        strip.addView(expandTile, new LinearLayout.LayoutParams(0, -2, 1f));
+        section.addView(strip, -1, -2);
+        return section;
+    }
+
+    private static LinearLayout buildExpandTile(Context context, int titleColor, int labelColor,
+                                                int expandBg, int expandStroke, Runnable onExpand) {
+        LinearLayout tile = column(context);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setBackground(touch(context, Color.TRANSPARENT, 12));
+        tile.setPadding(dp(context, 2), dp(context, 4), dp(context, 2), dp(context, 4));
+        FrameLayout iconBox = new FrameLayout(context);
+        iconBox.setBackground(cardBg(context, expandBg, expandStroke, 12));
+        ImageView icon = iconView(context, R.drawable.ic_expand, 20, titleColor);
+        iconBox.addView(icon, new FrameLayout.LayoutParams(dp(context, 20), dp(context, 20), Gravity.CENTER));
+        tile.addView(iconBox, dp(context, 44), dp(context, 44));
+        gap(tile, 6);
+        TextView title = caption(context, "展开全部", 11);
+        title.setTextColor(labelColor);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(title, -1, -2);
+        markButton(tile, "展开全部正向应用");
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.setOnClickListener(v -> {
+            tapHaptic(v);
+            onExpand.run();
+        });
+        return tile;
+    }
+
     private static LinearLayout buildAppTile(Context context, String pkg, String appName,
                                              int labelColor, Consumer<String> onLaunch) {
         LinearLayout tile = column(context);

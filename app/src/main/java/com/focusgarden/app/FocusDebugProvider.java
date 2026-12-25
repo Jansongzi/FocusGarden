@@ -561,6 +561,8 @@ public final class FocusDebugProvider extends ContentProvider {
                 state.earlySleepDays.remove(todayStr);
                 state.earlySleepFailed.remove(todayStr);
                 state.earlySleepPendingClaimDate = todayStr;
+                state.earlySleepPendingRewardMinutes = Math.max(FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES,
+                        Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES, state.earlySleepRewardMinutes));
                 yield "已生成今日早睡待领奖励";
             }
             case "seed_redeemables" -> {

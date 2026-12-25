@@ -83,22 +83,31 @@ final class UpdateRulesCheck {
         var previous = GitHubUpdates.parseGiteeReleasesPage(giteePage, "v1.6.7");
         if (!"b".repeat(64).equals(previous.assets().get(0).sha()))
             throw new AssertionError("Gitee web release must resolve the requested tag");
+        var asset = new GitHubUpdates.Asset("FocusGarden-v1.6.8.apk",
+                new java.net.URL("https://github.com/owner/repo/releases/download/v1.6.8/FocusGarden-v1.6.8.apk"),
+                1024, checksum);
         var githubOnly = new GitHubUpdates.Release("v1.6.9", "", List.of());
-        if (GitHubUpdates.latestUpdate("1.6.8", () -> domestic, () -> githubOnly) != githubOnly)
-            throw new AssertionError("An equal Gitee version must not hide a GitHub-only update");
-        if (GitHubUpdates.latestUpdate("1.6.8", () -> domestic, () -> {
-            throw new IOException("GitHub unavailable");
-        }) != domestic)
-            throw new AssertionError("An equal Gitee version still confirms current if GitHub is unavailable");
-        if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> {
-            throw new IOException("GitHub unavailable");
-        }) != domestic)
-            throw new AssertionError("Domestic update must still be used when GitHub is unavailable");
-        if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> githubOnly) != githubOnly)
+        if (GitHubUpdates.latestUpdate(() -> domestic, () -> githubOnly) != githubOnly)
             throw new AssertionError("A newer GitHub version must beat a lagging Gitee version");
-        var sameGithub = new GitHubUpdates.Release("v1.6.8", "", List.of());
-        if (GitHubUpdates.latestUpdate("1.6.7", () -> domestic, () -> sameGithub) != domestic)
-            throw new AssertionError("Domestic update remains preferred when versions match");
+        var partial = GitHubUpdates.latestUpdate(() -> domestic, () -> { throw new IOException(); });
+        if (!partial.unavailable().equals("GitHub") || !partial.newerThan("1.6.7", 1)
+                || partial.newerThan("1.6.8", 2)) throw new AssertionError("Gitee alone cannot confirm latest");
+        if (!GitHubUpdates.latestUpdate(() -> { throw new IOException(); }, () -> githubOnly)
+                .unavailable().equals("Gitee")) throw new AssertionError("Missing domestic status");
+        var same = new GitHubUpdates.Release("v1.6.8", "", List.of(asset));
+        var merged = GitHubUpdates.latestUpdate(() -> domestic, () -> same).assets().get(0);
+        if (!merged.url().getHost().equals("gitee.com") || !asset.url().equals(merged.mirror()))
+            throw new AssertionError("Matching builds should use domestic download and exact mirror");
+        var replaced = new GitHubUpdates.Release("v1.6.8", "",
+                List.of(new GitHubUpdates.Asset(asset.name(), asset.url(), 1024, "b".repeat(64))));
+        if (GitHubUpdates.latestUpdate(() -> domestic, () -> replaced) != replaced)
+            throw new AssertionError("Different files must not be mirrored");
+        var repack = new GitHubUpdates.Release("v1.9.6", "Version-Code: 53\r\n更新", List.of(asset));
+        var withdrawn = new GitHubUpdates.Release("v1.9.7", "Version-Code: 52", List.of(asset));
+        if (!repack.newerThan("1.9.5", 50) || !repack.newerThan("1.9.6", 51)
+                || !repack.newerThan("1.9.7", 52) || repack.newerThan("1.9.6", 53)
+                || GitHubUpdates.latestUpdate(() -> repack, () -> withdrawn) != repack)
+            throw new AssertionError("Published build codes must handle repacks and rollback");
         try {
             GitHubUpdates.parseGiteeReleasesPage(giteePage.replace(
                     "/releases/download/v1.6.8/FocusGarden-v1.6.8.apk", "/archive/refs/tags/v1.6.8.zip"), null);
@@ -112,24 +121,13 @@ final class UpdateRulesCheck {
         if (!checksum.equals(mdDomestic.assets().get(0).sha()))
             throw new AssertionError("Markdown-formatted Gitee SHA-256 line should be parsed");
 
-        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3"))
-            throw new AssertionError("Matching pending APK must satisfy release");
-        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "v1.8.3", "1.8.3"))
-            throw new AssertionError("Version prefix differences must still match");
-        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.4", "v1.8.3"))
-            throw new AssertionError("Newer pending APK must satisfy older release");
-        if (GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.4"))
-            throw new AssertionError("Outdated pending APK must not satisfy newer release");
-        if (GitHubUpdates.isPendingUpToDate("1.8.3", "1.8.3", "v1.8.3"))
-            throw new AssertionError("Already-installed version must not count as pending");
-        if (GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3", "a".repeat(64), "b".repeat(64)))
-            throw new AssertionError("Mismatched SHA-256 pending APK must not be reused");
-        if (!GitHubUpdates.isPendingUpToDate("1.8.2", "1.8.3", "v1.8.3", "a".repeat(64), "A".repeat(64)))
-            throw new AssertionError("Matching SHA-256 pending APK should be reused case-insensitively");
-        if (GitHubUpdates.isPendingUpToDate("1.8.2", "", "v1.8.3")
-                || GitHubUpdates.isPendingUpToDate("1.8.2", null, "v1.8.3")
-                || GitHubUpdates.isPendingUpToDate("1.8.2", "bad", "v1.8.3"))
-            throw new AssertionError("Invalid pending version must be rejected");
+        if (!GitHubUpdates.matchesRelease("1.9.6", "v1.9.6", checksum, checksum.toUpperCase())
+                || GitHubUpdates.matchesRelease("1.9.7", "v1.9.6", checksum, checksum)
+                || GitHubUpdates.matchesRelease("1.9.5", "v1.9.6", checksum, checksum)
+                || GitHubUpdates.matchesRelease("1.9.6", "v1.9.6", "", checksum)
+                || GitHubUpdates.matchesRelease("1.9.6", "v1.9.6", checksum, "")
+                || GitHubUpdates.matchesRelease("1.9.6", "v1.9.6", checksum, "b".repeat(64)))
+            throw new AssertionError("Reuse requires exact version and nonempty matching hashes");
 
         System.out.println("PASS: repository, stable version comparison, digest validation, web release parsing and update source priority");
     }

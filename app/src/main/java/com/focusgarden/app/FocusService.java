@@ -139,6 +139,7 @@ public final class FocusService extends AccessibilityService {
         windows = getSystemService(WindowManager.class);
         store = FocusStore.get(this);
         connected = this;
+        store.sampleGuard();
         KeepAliveManager.refreshStatusAsync(this, null);
         store.state.recordHeartbeat(System.currentTimeMillis());
         store.save();
@@ -1146,6 +1147,7 @@ public final class FocusService extends AccessibilityService {
         main.removeCallbacks(finishLockedWake);
         if (connected == this) {
             connected = null;
+            if (store != null) store.sampleGuard();
             KeepAliveManager.refreshStatusAsync(this, null);
         }
         cancelRefresh();

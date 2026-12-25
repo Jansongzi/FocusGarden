@@ -63,6 +63,25 @@ final class FocusBackupRestore {
         state.soberPausedMs = 0L;
         state.soberVaultPaid = 0L;
         state.soberPaidOn = "";
+        int[] normSleep = FocusState.normalizeSleepSchedule(state.sleepStart, state.sleepEnd);
+        state.sleepStart = normSleep[0];
+        state.sleepEnd = normSleep[1];
+        state.earlySleepRewardMinutes = Math.max(FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES,
+                Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES, state.earlySleepRewardMinutes));
+        state.earlySleepPendingRewardMinutes = state.earlySleepPendingRewardMinutes <= 0 ? 0
+                : Math.max(FocusState.MIN_EARLY_SLEEP_REWARD_MINUTES,
+                        Math.min(FocusState.MAX_EARLY_SLEEP_REWARD_MINUTES, state.earlySleepPendingRewardMinutes));
+        state.todoDailyCapMinutes = FocusState.clampDailyCap(state.todoDailyCapMinutes, FocusState.MAX_TODO_DAILY_CAP_MINUTES);
+        state.habitDailyCapMinutes = FocusState.clampDailyCap(state.habitDailyCapMinutes, FocusState.MAX_DAILY_CAP_MINUTES);
+        state.stepDailyCapMinutes = FocusState.clampDailyCap(state.stepDailyCapMinutes, FocusState.MAX_DAILY_CAP_MINUTES);
+        state.stepsPerReward = FocusState.normalizeStepsPerReward(state.stepsPerReward);
+        state.stepRewardMinutes = FocusState.normalizeStepRewardMinutes(state.stepRewardMinutes);
+        for (FocusState.Abstinence abs : state.abstinences.values()) {
+            abs.rewardMinutes = Math.max(5, Math.min(FocusState.MAX_ABSTINENCE_UI_REWARD_MINUTES, abs.rewardMinutes));
+        }
+        for (FocusState.Todo todo : state.todos.values()) {
+            todo.rewardMinutes = Math.max(0, Math.min(FocusState.TODO_REWARD_MINUTES, todo.rewardMinutes));
+        }
         if (!state.isRuleLocked(RuleLock.Item.EARLY_SLEEP, now)) {
             state.bedtime = false;
             state.sleepTargetEndMs = 0L;

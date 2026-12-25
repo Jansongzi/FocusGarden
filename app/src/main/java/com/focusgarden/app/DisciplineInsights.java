@@ -240,11 +240,17 @@ final class DisciplineInsights {
                                  LocalDate max, Consumer<LocalDate> onSelected) {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate date = initial.isAfter(max) ? max : initial;
+        if (min != null && date.isBefore(min)) date = min;
         DatePickerDialog picker = new DatePickerDialog(context,
-                (view, y, m, d) -> onSelected.accept(LocalDate.of(y, m + 1, d)),
+                (view, y, m, d) -> {
+                    LocalDate picked = LocalDate.of(y, m + 1, d);
+                    if (min != null && picked.isBefore(min)) picked = min;
+                    if (picked.isAfter(max)) picked = max;
+                    onSelected.accept(picked);
+                },
                 date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
         picker.setTitle(title);
-        picker.getDatePicker().setMaxDate(max.atStartOfDay(zone).toInstant().toEpochMilli());
+        picker.getDatePicker().setMaxDate(max.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L);
         if (min != null) picker.getDatePicker().setMinDate(min.atStartOfDay(zone).toInstant().toEpochMilli());
         picker.show();
     }

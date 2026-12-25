@@ -66,6 +66,11 @@ public final class StorageCheck extends Instrumentation {
         var state = store.state;
         check(!store.protectedState() && state.creditMs == 900000 && state.vaultMs == 1200000
                 && state.days.get(old).spentMs == 1234 && state.rules.containsKey("test"), "legacy migration");
+        check(!state.guard.strict && state.guard.spans.isEmpty(), "old saves start in record-only mode");
+        state.guard.strict = true;
+        long probe = System.currentTimeMillis() - 180000;
+        for (int i = 0; i <= 8; i++)
+            state.guard.observe(probe + 15000L*i, 15000L*i, GuardHistory.Status.OFF);
         state.lastResetDate = today.toString();
         state.rules.put("study", new FocusState.Rule("Study", FocusState.Category.LEARNING));
         var plan = new EarlyWakeChallenge.Plan(today, zone, 420, 10, EarlyWakeChallenge.Task.WALK, "");
@@ -86,6 +91,8 @@ public final class StorageCheck extends Instrumentation {
         var export = FocusStore.savedSnapshot(c);
         check(new JSONObject(export.stateJson()).getLong("credit") == 887655, "export counters");
         store = reopen(c);
+        check(store.state.guard.strict && !store.state.guard.paused()
+                && store.state.guard.summary(probe, probe + 180000).excluded() == 60000, "guard history restart");
         check(store.state.creditMs == 887655 && store.state.days.get(old).spentMs == 1234
                 && store.state.pendingLearningMs == state.pendingLearningMs && state.pendingLearningMs > 0
                 && store.state.day(today.toString()).steps == 8

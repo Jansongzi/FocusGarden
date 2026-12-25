@@ -356,7 +356,7 @@ final class TimeShopUi {
     }
 
     static View createMiniAwning(Context context) {
-        return new AwningView(context, 14, 7, 2, 2);
+        return new AwningView(context, 13, 7, 2, 2);
     }
 
     static View createCoinBadge(Context context) {
@@ -413,7 +413,7 @@ final class TimeShopUi {
             }
 
             // Tiny awning stripe accent at top
-            int stripes = 4;
+            int stripes = 5;
             float sw = w / stripes;
             for (int i = 0; i < stripes; i++) {
                 fill.setColor((i % 2 == 0) ? ShopColors.awningBlue() : ShopColors.awningCream());
@@ -473,7 +473,7 @@ final class TimeShopUi {
         private final int shadowOffDp;
 
         AwningView(Context context) {
-            this(context, 10, 12, 4, 3);
+            this(context, 9, 12, 4, 3);
         }
 
         AwningView(Context context, int stripes, int minBodyDp, int bottomPadDp, int shadowOffDp) {
@@ -497,15 +497,15 @@ final class TimeShopUi {
             float bodyBottom = Math.max(dp(ctx, minBodyDp), h - ry - dp(ctx, bottomPadDp));
 
             shadowPath.reset();
-            shadowPath.moveTo(0f, bodyBottom + dp(ctx, Math.max(1, bottomPadDp - 1)));
-            for (int i = 0; i < stripes; i++) {
+            shadowPath.moveTo(0f, 0f);
+            shadowPath.lineTo(w, 0f);
+            shadowPath.lineTo(w, bodyBottom + dp(ctx, shadowOffDp));
+            for (int i = stripes - 1; i >= 0; i--) {
                 float cx = i * stripeW + rx;
                 oval.set(cx - rx, bodyBottom - ry + dp(ctx, shadowOffDp),
                         cx + rx, bodyBottom + ry + dp(ctx, shadowOffDp));
-                shadowPath.arcTo(oval, 180f, -180f, i == 0);
+                shadowPath.arcTo(oval, 0f, 180f, false);
             }
-            shadowPath.lineTo(w, 0f);
-            shadowPath.lineTo(0f, 0f);
             shadowPath.close();
             paint.setColor(ShopColors.awningTrim());
             canvas.drawPath(shadowPath, paint);
@@ -757,23 +757,36 @@ final class TimeShopUi {
                 }
             }
 
-            // 2. Scalloped striped awning at top
-            int stripes = 10;
+            // 2. Scalloped striped awning at top (odd stripe count ends green/accent on both sides)
+            int stripes = 9;
             float awningH = 32f * d;
             float stripeW = w / stripes;
             float rx = stripeW * 0.5f;
             float ry = Math.min(rx, awningH * 0.38f);
             float bodyBottom = awningH - ry - 3f * d;
 
+            // Signboard dimensions computed first so twine hangers tuck behind the awning scallops
+            boolean clerkVisible = showClerk();
+            float signW = Math.min(w * 0.66f, 232f * d);
+            float signH = 39f * d;
+            float signCx = w * 0.50f;
+            float signTopY = awningH + 7f * d;
+
+            // Twine hangers (drawn behind awning)
+            stroke.setColor(inkColor);
+            stroke.setStrokeWidth(1.0f * d);
+            canvas.drawLine(signCx - signW * 0.36f, bodyBottom, signCx - signW * 0.36f, signTopY, stroke);
+            canvas.drawLine(signCx + signW * 0.36f, bodyBottom, signCx + signW * 0.36f, signTopY, stroke);
+
             shadowPath.reset();
-            shadowPath.moveTo(0f, bodyBottom + 3f * d);
-            for (int i = 0; i < stripes; i++) {
+            shadowPath.moveTo(0f, 0f);
+            shadowPath.lineTo(w, 0f);
+            shadowPath.lineTo(w, bodyBottom + 3f * d);
+            for (int i = stripes - 1; i >= 0; i--) {
                 float cx = i * stripeW + rx;
                 subRect.set(cx - rx, bodyBottom - ry + 3f * d, cx + rx, bodyBottom + ry + 3f * d);
-                shadowPath.arcTo(subRect, 180f, -180f, i == 0);
+                shadowPath.arcTo(subRect, 0f, 180f, false);
             }
-            shadowPath.lineTo(w, 0f);
-            shadowPath.lineTo(0f, 0f);
             shadowPath.close();
             fill.setColor(ShopColors.awningTrim());
             canvas.drawPath(shadowPath, fill);
@@ -797,15 +810,33 @@ final class TimeShopUi {
                 fill.setColor((i % 2 == 0) ? blue : cream);
                 canvas.drawRect(i * stripeW, 0f, (i + 1) * stripeW + 0.5f, awningH + 2f * d, fill);
             }
+            fill.setShader(new LinearGradient(0f, 0f, 0f, bodyBottom + ry,
+                    0x1AFFFFFF, 0x16000000, Shader.TileMode.CLAMP));
+            canvas.drawRect(0f, 0f, w, bodyBottom + ry, fill);
+            fill.setShader(null);
+            stroke.setColor(isDark() ? 0x26000000 : 0x1E3A3128);
+            stroke.setStrokeWidth(0.7f * d);
+            for (int i = 1; i < stripes; i++) {
+                float sx = i * stripeW;
+                canvas.drawLine(sx, 0f, sx, bodyBottom, stroke);
+            }
             canvas.restore();
 
+            // Stroke only the scalloped bottom edge so top/side edges stay clean inside clipToOutline
+            shadowPath.reset();
+            shadowPath.moveTo(w, bodyBottom);
+            for (int i = stripes - 1; i >= 0; i--) {
+                float cx = i * stripeW + rx;
+                subRect.set(cx - rx, bodyBottom - ry, cx + rx, bodyBottom + ry);
+                shadowPath.arcTo(subRect, 0f, 180f, false);
+            }
             stroke.setColor(inkColor);
             stroke.setStrokeWidth(inkW);
-            canvas.drawPath(path, stroke);
+            canvas.drawPath(shadowPath, stroke);
 
             // Warm fairy-lamp bulbs tucked beneath the awning scallops at night / dark mode
             if (night) {
-                for (int i = 1; i < stripes; i += 2) {
+                for (int i : new int[]{1, 3, 6, 8}) {
                     float bx = i * stripeW;
                     float by = bodyBottom + ry * 0.85f;
                     fill.setColor(0x44FCD880);
@@ -823,17 +854,6 @@ final class TimeShopUi {
             float counterBotY = h - 4f * d;
 
             // 3. Hanging wooden signboard ("时光杂货铺")
-            boolean clerkVisible = showClerk();
-            float signW = clerkVisible ? Math.min(w * 0.46f, 156f * d) : Math.min(w * 0.54f, 178f * d);
-            float signH = 39f * d;
-            float signCx = clerkVisible ? w * 0.67f : w * 0.50f;
-            float signTopY = awningH + 7f * d;
-
-            // Twine hangers
-            stroke.setColor(inkColor);
-            stroke.setStrokeWidth(1.0f * d);
-            canvas.drawLine(signCx - signW * 0.36f, awningH - 4f * d, signCx - signW * 0.36f, signTopY, stroke);
-            canvas.drawLine(signCx + signW * 0.36f, awningH - 4f * d, signCx + signW * 0.36f, signTopY, stroke);
 
             // Board drop shadow & wood plate
             rect.set(signCx - signW * 0.5f, signTopY + 2f * d, signCx + signW * 0.5f, signTopY + signH + 2f * d);
@@ -3888,7 +3908,12 @@ final class TimeShopUi {
                 : "今日已计入 " + eligibleMs / FocusState.MINUTE + " / "
                         + FocusState.INDULGENT_DAILY_GOAL_MS / FocusState.MINUTE + " 分钟";
         parent.addView(text(activity, dailyStatus, 12, ShopColors.muted(), true), -1, -2);
-        if (eligibleMs < FocusState.INDULGENT_DAILY_GOAL_MS && !state.hasIndulgentLockProtection()) {
+        if (eligibleMs < FocusState.INDULGENT_DAILY_GOAL_MS
+                && state.guard.interrupted(FocusState.logicDayStartMs(FocusState.today(), ZoneId.systemDefault()),
+                System.currentTimeMillis())) {
+            parent.addView(text(activity, "严格守护中断，今日宝箱进度已暂停，04:00 恢复。", 11,
+                    ShopColors.muted(), false), -1, -2);
+        } else if (eligibleMs < FocusState.INDULGENT_DAILY_GOAL_MS && !state.hasIndulgentLockProtection()) {
             parent.addView(text(activity, "请在「强力守护」开启宝箱所需的锁机保护。", 11,
                     ShopColors.muted(), false), -1, -2);
         }

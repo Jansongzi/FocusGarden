@@ -311,10 +311,19 @@ final class SleepLockUi extends Dialog {
                     "继续早睡");
             return;
         }
+        long nowCheck = System.currentTimeMillis();
+        java.time.ZonedDateTime curZdt = java.time.Instant.ofEpochMilli(nowCheck).atZone(ZoneId.systemDefault());
+        int curMin = curZdt.getHour() * 60 + curZdt.getMinute();
+        if (FocusState.inSleepWindow(FocusState.SLEEP_START_MAX_MINUTE, state.sleepEnd, curMin)) {
+            haptic(v, state.hapticFeedback, HapticKind.REJECT);
+            OnboardingUi.showSleepScheduleError(activity, FocusState.SleepScheduleIssue.NOT_AFTER_NOW);
+            return;
+        }
         tapHaptic(v);
         FocusSheets.pickSleepStartClock(activity, state.sleepStart, newStart -> {
-            if (newStart == state.sleepStart || showRuleLockToast(v, System.currentTimeMillis())) return;
-            FocusState.SleepScheduleIssue issue = FocusState.sleepDelayIssue(newStart, state.sleepEnd);
+            long pickNow = System.currentTimeMillis();
+            if (newStart == state.sleepStart || showRuleLockToast(v, pickNow)) return;
+            FocusState.SleepScheduleIssue issue = FocusState.sleepDelayIssue(newStart, state.sleepEnd, pickNow, ZoneId.systemDefault());
             if (issue != FocusState.SleepScheduleIssue.NONE) {
                 haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
                 OnboardingUi.showSleepScheduleError(activity, issue);
@@ -333,7 +342,12 @@ final class SleepLockUi extends Dialog {
                                     Toast.LENGTH_SHORT).show();
                         } else {
                             haptic(activity.getWindow().getDecorView(), state.hapticFeedback, HapticKind.REJECT);
-                            Toast.makeText(activity, "可支配时间不足 35 分钟", Toast.LENGTH_SHORT).show();
+                            if (!state.canAfford(costMs)) {
+                                Toast.makeText(activity, "可支配时间不足 35 分钟", Toast.LENGTH_SHORT).show();
+                            } else {
+                                OnboardingUi.showSleepScheduleError(activity,
+                                        FocusState.sleepDelayIssue(newStart, state.sleepEnd, now, ZoneId.systemDefault()));
+                            }
                         }
                     });
         });
@@ -402,8 +416,9 @@ final class SleepLockUi extends Dialog {
                 "已连续早睡 " + streak + " 天 · 今晚安静休息");
         String reward = state.sleepTargetEndMs == endMs && endMs > now
                 ? "醒来后可领取 +" : "完成完整时段可领取 +";
-        MainActivity.setTextIfChanged(scheduleView,
-                clock(state.sleepStart) + " – " + clock(state.sleepEnd)
+        MainActivity.setTextIfChanged(lockText, FocusService.isConnected() ? "夜间锁机中" : "守护未连接");
+        MainActivity.setTextIfChanged(scheduleView, state.sleepGuardInterrupted(endMs, zone)
+                ? "早睡守护中断 · 本轮无奖励" : clock(state.sleepStart) + " – " + clock(state.sleepEnd)
                         + " · " + reward + state.earlySleepRewardMinutes + " 分钟");
         String wakeAction = EarlyWakeUi.sleepLockEntry(state, now, zone);
         wakeButton.setVisibility(wakeAction.isEmpty() ? View.GONE : View.VISIBLE);
